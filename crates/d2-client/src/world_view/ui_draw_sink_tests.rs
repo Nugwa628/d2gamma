@@ -220,27 +220,27 @@ fn rectangles_clamp_to_the_surface_and_refuse_reversed_edges() {
         .unwrap();
     assert_eq!((sp.x, sp.y), (0, 0));
     assert_eq!(sp.frame.set, rect_key(639, 479));
-    let sp = rect_sprite(&r(-5, -5, 10_000, 10_000), FrameSize::D2RUST, &a)
+    let sp = rect_sprite(&r(-5, -5, 10_000, 10_000), FrameSize::D2GAMMA, &a)
         .unwrap()
         .unwrap();
     assert_eq!(sp.frame.set, rect_key(799, 599));
     // x0 = x1 (after the clamp) or y0 = y1: nothing, before any y test.
     assert_eq!(
-        rect_sprite(&r(5, 9, 5, 3), FrameSize::D2RUST, &a).unwrap(),
+        rect_sprite(&r(5, 9, 5, 3), FrameSize::D2GAMMA, &a).unwrap(),
         None
     );
     assert_eq!(
-        rect_sprite(&r(900, 0, 1000, 5), FrameSize::D2RUST, &a).unwrap(),
+        rect_sprite(&r(900, 0, 1000, 5), FrameSize::D2GAMMA, &a).unwrap(),
         None
     );
     assert_eq!(
-        rect_sprite(&r(0, 4, 5, 4), FrameSize::D2RUST, &a).unwrap(),
+        rect_sprite(&r(0, 4, 5, 4), FrameSize::D2GAMMA, &a).unwrap(),
         None
     );
     // y1 < y0: fatal 0x32; x1 < x0: the base game faults.
-    assert!(rect_sprite(&r(0, 9, 5, 3), FrameSize::D2RUST, &a).is_err());
-    assert!(rect_sprite(&r(9, 0, 3, 5), FrameSize::D2RUST, &a).is_err());
-    assert!(ensure_rects(&[UiDraw::Rect(r(0, 9, 5, 3))], FrameSize::D2RUST, &mut a).is_err());
+    assert!(rect_sprite(&r(0, 9, 5, 3), FrameSize::D2GAMMA, &a).is_err());
+    assert!(rect_sprite(&r(9, 0, 3, 5), FrameSize::D2GAMMA, &a).is_err());
+    assert!(ensure_rects(&[UiDraw::Rect(r(0, 9, 5, 3))], FrameSize::D2GAMMA, &mut a).is_err());
 }
 
 #[test]
@@ -487,7 +487,7 @@ fn the_play_frame_is_800_by_600_unless_chosen_once() {
     use crate::rules::camera::PlayFrameError;
     use crate::ui::layout::Screen;
     // Not set in this process: the 800 × 600 default everywhere.
-    assert_eq!(FrameSize::play(), FrameSize::D2RUST);
+    assert_eq!(FrameSize::play(), FrameSize::D2GAMMA);
     assert_eq!(Screen::play(), Screen::R800);
     assert_eq!(crate::world_view::play_view(), scene::Rect::FRAME);
     // Only the two resolution modes; refusing leaves the default.
@@ -501,7 +501,7 @@ fn the_play_frame_is_800_by_600_unless_chosen_once() {
             height: 768
         }))
     );
-    assert_eq!(FrameSize::play(), FrameSize::D2RUST);
+    assert_eq!(FrameSize::play(), FrameSize::D2GAMMA);
     // The 640 × 480 screen: shift (0, 0), panels at the 640 positions.
     let low = Screen::R640;
     assert_eq!((low.sx(), low.sy()), (0, 0));

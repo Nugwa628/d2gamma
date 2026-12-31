@@ -17,7 +17,7 @@
 //! 357) are added to the object tables in [`object_tables`], by
 //! `objects.txt` row index and the columns the game reads.
 //!
-//! The seams D2RUST does not implement yet are answered by [`Night`] (the
+//! The seams D2Gamma does not implement yet are answered by [`Night`] (the
 //! action wiring's `Pending`: the interact range answers
 //! "in range", the routes handed back are logged, sends are collected)
 //! and by the shared e2e rest (`e2e_support::Rest`: NPC, vendor and
@@ -821,7 +821,7 @@ fn cairn_stone_inits_on_the_created_quest_control() {
     assert!(x.portal_timer, "X +0x44 := 1");
     assert_eq!(fx.mode(stone), 2, "object mode := 2");
     // The mode's 0x0E. Run inside the allocation, the init's 0x0E
-    // would go out on the next client pass; D2RUST runs the queued init
+    // would go out on the next client pass; D2Gamma runs the queued init
     // after this tick, so it comes one tick
     // later (finding N-3). Both ticks
     // are collected; the tick itself is not asserted.

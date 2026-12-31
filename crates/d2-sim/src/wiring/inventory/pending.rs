@@ -192,14 +192,13 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> MovePending for InvDesk<'_, '_, H, 
             || self.is_portal_scroll(item)
             // A used quest item.
             || (self.item_unit(item).is_some()
-                && matches!(&self.code(item), b"ass " | b"xyz " | b"tr2 "))
+                && matches!(&self.code(item), b"ass " | b"xyz " | b"tr2 " | b"toa "))
             // The last key of a stack a locked chest or door used.
             || (self.item_unit(item).is_some()
                 && self.code(item) == crate::items::moves::handlers::KEY_CODE)
-            // A potion drunk from the grid.
-            || (self.item_unit(item).is_some()
-                && super::potion::classify(self.code(item)).is_some())
-            // An item a mod game's use function used (MS7c).
+            || self
+                .use_entry(item)
+                .is_some_and(|(n, _)| matches!(n, 3..=6 | 8..=11))
             || self.mod_use_entry(item)
         {
             return self.remove_used_item(player, item);
@@ -242,12 +241,32 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> MovePending for InvDesk<'_, '_, H, 
         }
     }
     fn quest_tr2_used(&mut self, player: Owner) {
-        self.rest.quest_tr2_used(player)
+        let Some(p) = self.unit_of(player) else {
+            return;
+        };
+        let Some(guid) = self.econ.units.get(p).map(|r| r.guid) else {
+            return;
+        };
+        let bonus = self.rest.tr2_bonus(player);
+        let msgs = {
+            let e = &mut *self.econ;
+            super::apply_resist_scroll_bonus(&mut *e.stats, &mut *e.hooks, p, guid, bonus)
+        };
+        for m in msgs {
+            self.send(player, m);
+        }
     }
-    /// A mod game's skill reset first (then the stats alone); D2RUST's
-    /// own when it has none.
     fn reset_skills_stats(&mut self, player: Owner) {
-        if let Some(p) = self.unit_of(player) {
+        let Some(p) = self.unit_of(player) else {
+            return;
+        };
+        // Moves lend skill lists into the rest, so temporarily bridge back to ActionHooks.
+        let lent = self.rest.take_player_skills(player);
+        let had_lent = lent.is_some();
+        if let Some(list) = lent {
+            self.econ.hooks.put_skill_list(p, list);
+        }
+        let (skills_done, stats_done) = {
             let e = &mut *self.econ;
             let mut sim = crate::units::hooks::Sim {
                 game: &mut *e.game,
@@ -255,12 +274,39 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> MovePending for InvDesk<'_, '_, H, 
                 stats: &mut *e.stats,
                 data: e.data,
             };
-            if e.hooks.mod_respec(&mut sim, p) {
-                self.rest.reset_stats(player);
-                return;
+            let sk = e.hooks.mod_respec(&mut sim, p) || e.hooks.reset_player_skills(&mut sim, p);
+            let st = e.hooks.reset_player_stats(&mut sim, p);
+            (sk, st)
+        };
+        if had_lent {
+            if let Some(list) = self.econ.hooks.take_skill_list(p) {
+                self.rest.put_player_skills(player, list);
             }
         }
+        if skills_done && stats_done {
+            return;
+        }
+        if skills_done {
+            self.rest.reset_stats(player);
+            return;
+        }
         self.rest.reset_skills_stats(player)
+    }
+    fn reset_stats(&mut self, player: Owner) {
+        let Some(p) = self.unit_of(player) else {
+            return;
+        };
+        let e = &mut *self.econ;
+        let mut sim = crate::units::hooks::Sim {
+            game: &mut *e.game,
+            units: &mut *e.units,
+            stats: &mut *e.stats,
+            data: e.data,
+        };
+        if e.hooks.reset_player_stats(&mut sim, p) {
+            return;
+        }
+        self.rest.reset_stats(player)
     }
     fn has_used_skill(&self, player: Owner) -> bool {
         self.rest.has_used_skill(player)
@@ -384,6 +430,12 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> MovePending for InvDesk<'_, '_, H, 
         self.rest.stat_refresh(u)
     }
     fn stat_refresh_unlink(&mut self, u: Owner, b: u32) {
+        if b != 0 {
+            if let Some(id) = self.unit_of(u) {
+                let e = &mut *self.econ;
+                e.stats.clamp_to_max(&mut *e.hooks, id);
+            }
+        }
         self.rest.stat_refresh_unlink(u, b)
     }
     /// The weapon-in-use link, then the stat
@@ -420,6 +472,8 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> MovePending for InvDesk<'_, '_, H, 
         }
         if let (Some(o), Some(i)) = (self.unit_of(owner), self.item_unit(item)) {
             self.unlink_item_stats(o, i);
+            let e = &mut *self.econ;
+            e.stats.clamp_to_max(&mut *e.hooks, o);
         }
     }
     /// Whether the item is active (counts for the owner's stats).
@@ -455,6 +509,8 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> MovePending for InvDesk<'_, '_, H, 
         if let (Some(o), Some(i)) = (self.unit_of(owner), self.item_unit(item)) {
             self.weapon_link_on(o, i, false);
             self.detach_item_stats(o, i);
+            let e = &mut *self.econ;
+            e.stats.clamp_to_max(&mut *e.hooks, o);
         }
         self.rest.body_leave_effects(owner, item)
     }
@@ -498,6 +554,21 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> MovePending for InvDesk<'_, '_, H, 
         self.rest.quest_item_dropped(item)
     }
     fn carry_one(&self, item: Guid) -> bool {
+        let Some(u) = self.item_unit(item) else {
+            return self.rest.carry_one(item);
+        };
+        let Some(it) = self.econ.items.get(u) else {
+            return self.rest.carry_one(item);
+        };
+        if it.quality != crate::items::q::UNIQUE {
+            return false;
+        }
+        let Ok(idx) = usize::try_from(it.file_index) else {
+            return false;
+        };
+        if let Some(r) = self.econ.tables.uniques.get(idx) {
+            return r.carry1;
+        }
         self.rest.carry_one(item)
     }
     fn held_test_units(&self, player: Owner) -> Vec<Owner> {
@@ -596,18 +667,19 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> MovePending for InvDesk<'_, '_, H, 
         if self.use_entry(item).is_some() {
             return self.dispatch_use(player, item, target, 0, 0);
         }
-        // Potions on the player (healing, mana, rejuvenation, and the `vps`, `rvs`,
-        // `rvl` potions, D2RUST's own).
-        if target == player && self.use_potion(player, item) {
-            return true;
-        }
-        // Identify scrolls and tomes on an item.
         if self.use_identify(player, target, item) {
             return true;
         }
         self.rest.use_item(player, target, item)
     }
     fn charge_update(&mut self, player: Owner, item: Guid) {
+        if let (true, Some(p)) = (self.state.equip_rules, self.unit_of(player)) {
+            let s = self.book_item_skill(item);
+            if s != -1 && self.owns_skill(p, s) {
+                self.run_skill_decrement(p, s);
+                return;
+            }
+        }
         self.rest.charge_update(player, item)
     }
     fn remove_used(&mut self, player: Owner, item: Guid) {
@@ -729,5 +801,435 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> MovePending for InvDesk<'_, '_, H, 
             return deferred::store_item_message(self, item).unwrap_or_default();
         }
         self.rest.store_messages(client, item)
+    }
+}
+
+#[cfg(test)]
+mod respec_tests {
+    use super::*;
+    use crate::items::moves::{self, Owner};
+    use crate::skills::list::{ListEntry, SkillList, NATIVE};
+    use crate::units::hooks::{Sim, UnitHooks};
+    use crate::units::lifecycle::LifecycleHooks;
+    use crate::wiring::economy::Economy;
+    use crate::wiring::inventory::tests::{insert, inv_tables, item_tables, msg, Rest, World};
+    use crate::wiring::inventory::InvRest;
+
+    #[derive(Default)]
+    struct RespecHooks {
+        lists: std::collections::BTreeMap<UnitId, SkillList>,
+        skills_reset: Vec<UnitId>,
+        stats_reset: Vec<UnitId>,
+    }
+
+    impl crate::stats::StatHost for RespecHooks {}
+    impl UnitHooks for RespecHooks {}
+    impl LifecycleHooks for RespecHooks {
+        fn take_skill_list(&mut self, player: UnitId) -> Option<SkillList> {
+            self.lists.remove(&player)
+        }
+        fn put_skill_list(&mut self, player: UnitId, list: SkillList) {
+            self.lists.insert(player, list);
+        }
+        fn reset_player_skills(&mut self, sim: &mut Sim<'_>, player: UnitId) -> bool {
+            let Some(list) = self.lists.get_mut(&player) else {
+                return false;
+            };
+            let refund: i32 = list
+                .entries
+                .iter()
+                .filter(|e| e.skill != 0)
+                .map(|e| e.base)
+                .sum();
+            list.entries.retain(|e| e.skill == 0);
+            sim.stats.unit_add(self, player, 5, refund, 0);
+            self.skills_reset.push(player);
+            true
+        }
+        fn reset_player_stats(&mut self, sim: &mut Sim<'_>, player: UnitId) -> bool {
+            let cur = sim.stats.unit_base(player, 0, 0);
+            let d = 30 - cur;
+            sim.stats.unit_add(self, player, 4, -d, 0);
+            sim.stats.unit_add(self, player, 0, d, 0);
+            self.stats_reset.push(player);
+            true
+        }
+    }
+
+    struct LentSkillRest {
+        inner: Rest,
+        lent: std::collections::BTreeMap<Owner, SkillList>,
+    }
+
+    impl MovePending for LentSkillRest {
+        fn send(&mut self, player: Owner, bytes: Vec<u8>) {
+            self.inner.send(player, bytes)
+        }
+        fn has_used_skill(&self, _: Owner) -> bool {
+            false
+        }
+    }
+
+    impl InvRest for LentSkillRest {
+        fn pos(&self, u: Owner) -> (i32, i32) {
+            self.inner.pos(u)
+        }
+        fn set_pos(&mut self, u: Owner, x: i32, y: i32) {
+            self.inner.set_pos(u, x, y)
+        }
+        fn gold_request(
+            &self,
+            u: Owner,
+            gld: usize,
+        ) -> Option<(crate::items::ItemRequest, crate::wiring::economy::ItemSpawn)> {
+            self.inner.gold_request(u, gld)
+        }
+        fn item_active_on(&self, item: Guid, owner: Owner) -> bool {
+            self.inner.item_active_on(item, owner)
+        }
+        fn own_contribution(&self, item: Guid, owner: Owner, stat: u16) -> i32 {
+            self.inner.own_contribution(item, owner, stat)
+        }
+        fn one_or_two_handed(&self, unit: Owner, item: Guid) -> bool {
+            self.inner.one_or_two_handed(unit, item)
+        }
+        fn has_allowed_location(&self, item: Guid) -> bool {
+            self.inner.has_allowed_location(item)
+        }
+        fn quiver_kind(&self, item: Guid) -> bool {
+            self.inner.quiver_kind(item)
+        }
+        fn player_data_4c(&self, player: Owner) -> u32 {
+            self.inner.player_data_4c(player)
+        }
+        fn player_data_50(&self, player: Owner) -> u32 {
+            self.inner.player_data_50(player)
+        }
+        fn npc_talking(&self, npc: Owner, player: Owner) -> bool {
+            self.inner.npc_talking(npc, player)
+        }
+        fn player_trade_gate(&self, player: Owner) -> Option<bool> {
+            self.inner.player_trade_gate(player)
+        }
+        fn take_player_skills(&mut self, player: Owner) -> Option<SkillList> {
+            self.lent.remove(&player)
+        }
+        fn put_player_skills(&mut self, player: Owner, list: SkillList) {
+            self.lent.insert(player, list);
+        }
+    }
+
+    #[test]
+    fn token_of_absolution_resets_skills_stats_and_consumes_item() {
+        let mut it = item_tables();
+        let mut inv_t = inv_tables();
+        let toa = it.items.len();
+        let mut rec = it.items[crate::wiring::inventory::tests::KEY].clone();
+        rec.code = *b"toa ";
+        rec.stackable = 0;
+        it.items.push(rec);
+        let mut irec = inv_t.items[crate::wiring::inventory::tests::KEY];
+        irec.code = *b"toa ";
+        irec.useable = 1;
+        irec.stackable = 0;
+        inv_t.items.push(irec);
+
+        let mut w = World::with_tables(inv_t);
+        w.tables = it;
+        let g = w.cursor_item(toa);
+        assert_eq!(w.handle(&insert(g, 0, 0, 0)), Ok(0));
+        w.drain();
+
+        let p = w.player;
+        let me = w.me();
+        let mut hooks = RespecHooks::default();
+        w.stats.unit_set(&mut hooks, p, 0, 150, 0);
+        w.stats.unit_set(&mut hooks, p, 4, 0, 0);
+        w.stats.unit_set(&mut hooks, p, 5, 0, 0);
+
+        let list = SkillList {
+            entries: vec![
+                ListEntry {
+                    skill: 0,
+                    base: 1,
+                    owner: NATIVE,
+                    ..Default::default()
+                },
+                ListEntry {
+                    skill: 126,
+                    base: 12,
+                    owner: NATIVE,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let mut rest = LentSkillRest {
+            inner: Rest::default(),
+            lent: std::collections::BTreeMap::from([(me, list)]),
+        };
+
+        let use_msg = msg(0x20, &[g, 0, 0]);
+        {
+            let mut econ = Economy {
+                game: &mut w.game,
+                units: &mut w.units,
+                stats: &mut w.stats,
+                data: &w.data,
+                hooks: &mut hooks,
+                fields: &mut w.fields,
+                tables: &w.tables,
+                items: &mut w.items,
+            };
+            let mut desk = InvDesk::new(&mut econ, &w.inv, &mut w.state, &mut rest);
+            assert_eq!(moves::handle(&mut desk, me.guid, &use_msg), Some(Ok(0)));
+        }
+
+        // Lent skill list was bridged to hooks, cleared, and returned to rest.
+        assert_eq!(hooks.skills_reset, [p]);
+        assert_eq!(hooks.stats_reset, [p]);
+        assert!(hooks.lists.is_empty());
+        assert_eq!(rest.lent[&me].entries.len(), 1);
+        assert_eq!(rest.lent[&me].entries[0].skill, 0);
+
+        // Stats and skill points updated.
+        assert_eq!(w.stats.unit_total(p, 0, 0), 30);
+        assert_eq!(w.stats.unit_total(p, 4, 0), 120);
+        assert_eq!(w.stats.unit_total(p, 5, 0), 12);
+
+        // Token item was consumed and freed (0x9D action 5 sent).
+        assert!(w.unit(g).is_none());
+        assert!(rest
+            .inner
+            .sent
+            .iter()
+            .any(|(_, b)| b.first() == Some(&0x9D) && b.get(1) == Some(&5)));
+        assert_eq!(
+            w.game.sounds.get(p),
+            Some(crate::units::sound::SoundSlot {
+                event: 2,
+                target: Some(p),
+            })
+        );
+    }
+
+    #[test]
+    fn carry_one_unique_blocks_second_pickup() {
+        use crate::items::moves::ground::can_pick;
+        use crate::items::q;
+        use crate::items::tables::UniqueRec;
+
+        let mut w = World::new();
+        w.tables.uniques = vec![
+            UniqueRec {
+                code: *b"cm1 ",
+                enabled: true,
+                carry1: true,
+                ..Default::default()
+            },
+            UniqueRec {
+                code: *b"cm1 ",
+                enabled: true,
+                carry1: false,
+                ..Default::default()
+            },
+        ];
+        let g1 = w.cursor_item(0);
+        let u1 = w.unit(g1).unwrap();
+        {
+            let it = w.items.get_mut(u1).unwrap();
+            it.quality = q::UNIQUE;
+            it.file_index = 0;
+        }
+        assert_eq!(w.handle(&insert(g1, 0, 0, 0)), Ok(0));
+
+        let g2 = w.ground_item(0, 0, 0);
+        let u2 = w.unit(g2).unwrap();
+        {
+            let it = w.items.get_mut(u2).unwrap();
+            it.quality = q::UNIQUE;
+            it.file_index = 0;
+        }
+        let g3 = w.ground_item(0, 0, 0);
+        let u3 = w.unit(g3).unwrap();
+        {
+            let it = w.items.get_mut(u3).unwrap();
+            it.quality = q::UNIQUE;
+            it.file_index = 1;
+        }
+        let me = w.me();
+        assert!(!w.desk(|d| can_pick(d, me, g2)));
+        assert!(w.desk(|d| can_pick(d, me, g3)));
+    }
+
+    #[test]
+    fn scroll_of_resistance_grants_all_four_resists_and_sends_updates() {
+        let mut w = World::new();
+        let tr2 = w.inv.items.len();
+        w.inv
+            .items
+            .push(crate::items::inventory::tables::InvItemRec {
+                code: *b"tr2 ",
+                type_: 0,
+                invwidth: 1,
+                invheight: 1,
+                useable: 1,
+                ..Default::default()
+            });
+        let mut it = item_tables();
+        while it.items.len() <= tr2 {
+            it.items.push(crate::items::tables::ItemRec {
+                code: *b"tr2 ",
+                ..Default::default()
+            });
+        }
+        w.tables = it;
+        w.state.move_effects = true;
+        let g = w.cursor_item(tr2);
+        assert_eq!(w.handle(&insert(g, 0, 0, 0)), Ok(0));
+        w.drain();
+
+        let p = w.player;
+        let me = w.me();
+        w.rest.quest_flags.insert((me, 37, 8), true);
+        let use_msg = msg(0x20, &[g, 0, 0]);
+        assert_eq!(w.handle(&use_msg), Ok(0));
+        assert_eq!(w.rest.quest_flags.get(&(me, 37, 7)), Some(&true));
+        for stat in [39u16, 41, 43, 45] {
+            assert_eq!(w.stats.unit_total(p, stat, 0), 10, "stat {stat}");
+            assert!(
+                w.rest
+                    .sent
+                    .iter()
+                    .any(|(_, b)| b == &[0x1D, stat as u8, 10]),
+                "missing 0x1D for stat {stat}: {:?}",
+                w.rest.sent
+            );
+        }
+    }
+
+    #[test]
+    fn unequipping_plus_life_item_clamps_current_life_to_new_max() {
+        let mut w = World::new();
+        w.state.link_item_stats = true;
+        w.state.equip_rules = true;
+        let p = w.player;
+        w.stats.unit_set(&mut w.hooks, p, 7, 100 << 8, 0);
+        w.stats.unit_set(&mut w.hooks, p, 6, 100 << 8, 0);
+
+        let g = w.cursor_item(crate::wiring::inventory::tests::CAP);
+        let u = w.unit(g).unwrap();
+        w.set_stat(u, 7, 50 << 8);
+        assert_eq!(
+            w.handle(&crate::wiring::inventory::tests::body(0x1A, g, 1)),
+            Ok(0)
+        );
+        w.stats.unit_set(&mut w.hooks, p, 6, 150 << 8, 0);
+        assert_eq!(w.stats.unit_total(p, 7, 0), 150 << 8);
+        assert_eq!(w.stats.unit_total(p, 6, 0), 150 << 8);
+
+        assert_eq!(
+            w.handle(&crate::wiring::inventory::tests::unequip(1)),
+            Ok(0)
+        );
+        assert_eq!(w.stats.unit_total(p, 7, 0), 100 << 8);
+        assert_eq!(w.stats.unit_total(p, 6, 0), 100 << 8);
+    }
+
+    #[test]
+    fn belt_scroll_charge_update_decrements_skill_quantity() {
+        use crate::items::inventory::tables::InvBookRec;
+
+        struct SkillQtyRest {
+            inner: Rest,
+            qty: i32,
+        }
+        impl MovePending for SkillQtyRest {
+            fn send(&mut self, player: Owner, bytes: Vec<u8>) {
+                self.inner.send(player, bytes)
+            }
+            fn has_used_skill(&self, _: Owner) -> bool {
+                false
+            }
+        }
+        impl InvRest for SkillQtyRest {
+            fn item_active_on(&self, _: Guid, _: Owner) -> bool {
+                false
+            }
+            fn own_contribution(&self, _: Guid, _: Owner, _: u16) -> i32 {
+                0
+            }
+            fn one_or_two_handed(&self, _: Owner, _: Guid) -> bool {
+                false
+            }
+            fn has_allowed_location(&self, _: Guid) -> bool {
+                false
+            }
+            fn quiver_kind(&self, _: Guid) -> bool {
+                false
+            }
+            fn player_data_4c(&self, _: Owner) -> u32 {
+                0
+            }
+            fn player_data_50(&self, _: Owner) -> u32 {
+                0
+            }
+            fn npc_talking(&self, _: Owner, _: Owner) -> bool {
+                false
+            }
+            fn player_trade_gate(&self, _: Owner) -> Option<bool> {
+                None
+            }
+            fn pos(&self, _: Owner) -> (i32, i32) {
+                (0, 0)
+            }
+            fn set_pos(&mut self, _: Owner, _: i32, _: i32) {}
+            fn gold_request(
+                &self,
+                _: Owner,
+                _: usize,
+            ) -> Option<(crate::items::ItemRequest, crate::wiring::economy::ItemSpawn)>
+            {
+                None
+            }
+            fn skill_quantity(&self, _: Owner, skill: i32) -> Option<i32> {
+                (skill == 219).then_some(self.qty)
+            }
+            fn set_skill_quantity(&mut self, _: Owner, skill: i32, q: i32) {
+                if skill == 219 {
+                    self.qty = q;
+                }
+            }
+        }
+
+        let mut inv = inv_tables();
+        inv.books = vec![InvBookRec {
+            pspell: 2,
+            scrollskill: 219,
+            bookskill: 220,
+            spellicon: 0,
+        }];
+        let mut w = World::with_tables(inv);
+        w.state.equip_rules = true;
+        let g = w.cursor_item(crate::wiring::inventory::tests::TSC);
+        let me = w.me();
+        let mut rest = SkillQtyRest {
+            inner: Rest::default(),
+            qty: 3,
+        };
+        let mut hooks = RespecHooks::default();
+        let mut econ = Economy {
+            game: &mut w.game,
+            units: &mut w.units,
+            stats: &mut w.stats,
+            data: &w.data,
+            hooks: &mut hooks,
+            fields: &mut w.fields,
+            tables: &w.tables,
+            items: &mut w.items,
+        };
+        let mut desk = InvDesk::new(&mut econ, &w.inv, &mut w.state, &mut rest);
+        MovePending::charge_update(&mut desk, me, g);
+        assert_eq!(rest.qty, 2);
     }
 }

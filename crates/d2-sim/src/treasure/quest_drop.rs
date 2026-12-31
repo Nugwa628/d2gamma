@@ -26,8 +26,8 @@ pub const MAX_CANDIDATES: usize = class_pick::MAX_CANDIDATES;
 pub const TYPE_BODY_PART: i16 = class_pick::TYPE_BODY;
 /// The `gld ` code (cached index `0x008846EC`).
 pub const GOLD_CODE: [u8; 4] = class_pick::GOLD_CODE;
-/// D2RUST guard for the unbounded magic loop of step 3: the base game never
-/// leaves it when no weapon can be magic (the server hangs); D2RUST stops
+/// D2Gamma guard for the unbounded magic loop of step 3: the base game never
+/// leaves it when no weapon can be magic (the server hangs); D2Gamma stops
 /// after this many retries with [`TreasureError::QuestDropHang`].
 pub const MAGIC_LOOP_GUARD: u32 = class_pick::MAGIC_LOOP_GUARD;
 
@@ -72,7 +72,7 @@ fn pick_error(e: PickError) -> TreasureError {
 }
 
 /// A class sub-picker: the combined index, or −1 (part absent,
-/// or no candidate: D2RUST's choice for the uninitialised slot).
+/// or no candidate: D2Gamma's choice for the uninitialised slot).
 /// [`class_pick::part_pick`].
 #[allow(clippy::too_many_arguments)]
 pub fn sub_pick(

@@ -349,7 +349,7 @@ impl<X: Pending> MissileRooms for View<'_, X> {
     }
 }
 
-/// The missile's result flags (D2RUST-local bits of
+/// The missile's result flags (D2Gamma-local bits of
 /// [`crate::missiles::result_flag`]) as the damage result bits:
 /// hit 1, get-hit 4, knockback 8, soft hit 0x4000.
 pub fn result_bits(missile: u32) -> u16 {
@@ -630,6 +630,27 @@ impl<X: Pending> MissileHooks for View<'_, X> {
 /// records, and the area hit on the combat view. The area scan runs on the skill pipeline
 /// ([`Pending::missile_area_units`]).
 impl<X: Pending> crate::missiles::MissileBodies for View<'_, X> {
+    fn refresh_room(&mut self, game: &mut Game, room: RoomId) {
+        self.h.drlg.refresh_room(game, room, true);
+    }
+    fn unit_mode(&self, unit: UnitId) -> i32 {
+        self.units.get(unit).map_or(0, |r| r.mode as i32)
+    }
+    /// The mode of an object with object data; other units keep theirs.
+    fn set_unit_mode(&mut self, game: &mut Game, unit: UnitId, mode: i32) {
+        if let Ok(m) = u8::try_from(mode) {
+            self.object_set_mode(game, unit, m);
+        }
+    }
+    fn object_frame_cnt1(&self, unit: UnitId) -> Option<i32> {
+        let st = self.h.objects.as_ref()?;
+        let class = st.control.data.get(&unit)?.class;
+        Some(st.tables.object(class).ok()?.framecnt1 as i32)
+    }
+    /// The parameter of a monster's own skill entry.
+    fn skill_entry_param1(&self, owner: UnitId, skill: i32) -> Option<i32> {
+        self.h.monster_skills.get(&owner)?.param(skill)
+    }
     /// The `mon` list of the room's level record on the lent monster
     /// world.
     fn level_mon_list(&self, game: &Game, room: RoomId) -> Vec<i32> {
@@ -1120,23 +1141,22 @@ impl<X: Pending> crate::missiles::MissileBodies for View<'_, X> {
 
     // ---- Wired for a mod game's rules only ----
     //
-    // D2RUST's own bodies call these five, and under D2RUST's rules they
+    // D2Gamma's own bodies call these five, and under D2Gamma's rules they
     // keep the defaults: its quest code opens the Tristram portal, and its
     // bodies' behaviour (and frame hashes) are measured with them so.
 
     /// The skills unit filter on the skill use view
-    /// ([`Pending::missile_use`]); false under D2RUST's rules.
+    /// ([`Pending::missile_use`]).
     fn accepts(&mut self, game: &mut Game, source: UnitId, unit: UnitId, f: u32) -> bool {
         let call = MissileUse::Accepts {
             source,
             unit,
             filter: f,
         };
-        self.mod_bodies() && with_sim(self, game, |h, sim| X::missile_use(h, sim, call))
+        with_sim(self, game, |h, sim| X::missile_use(h, sim, call))
     }
     /// `apply_state` (stat 0 value 0, the default remove callback) on the
-    /// skill use view ([`Pending::apply_state_req`]); none under D2RUST's
-    /// rules.
+    /// skill use view ([`Pending::apply_state_req`]).
     fn apply_state(
         &mut self,
         game: &mut Game,
@@ -1147,9 +1167,6 @@ impl<X: Pending> crate::missiles::MissileBodies for View<'_, X> {
         duration: i32,
         s: i32,
     ) -> bool {
-        if !self.mod_bodies() {
-            return false;
-        }
         let req = crate::skills::use_::bodies::helpers::StateRequest {
             source: owner,
             target: unit,
@@ -1163,7 +1180,376 @@ impl<X: Pending> crate::missiles::MissileBodies for View<'_, X> {
         };
         with_sim(self, game, |h, sim| X::apply_state_req(h, sim, req)).is_some()
     }
-    /// [`Self::create_portal_unit`]; nothing under D2RUST's rules.
+    fn overlay_count(&self) -> i32 {
+        self.h.tables.overlay_count
+    }
+    fn overlay(&mut self, game: &mut Game, unit: UnitId, overlay: i32) {
+        use crate::combat::CombatWorld;
+        self.combat(game).overlay(unit, overlay);
+    }
+    fn skill_elem_len(&mut self, game: &mut Game, owner: UnitId, skill: i32, level: i32) -> i32 {
+        let t = self.h.tables.clone();
+        let mut cv = self.combat(game);
+        crate::skills::elem_len(&mut cv, &t.skills, Some(owner), skill, level)
+    }
+    fn rabies_poison(
+        &mut self,
+        game: &mut Game,
+        store: &mut MissileStore,
+        owner: UnitId,
+        unit: UnitId,
+        t: i32,
+        skill: i32,
+        level: i32,
+    ) {
+        use crate::combat::CombatWorld;
+        use crate::missiles::{create_missile, param_flags as pf, Ctx, MissileParams};
+        if level < 1 {
+            return;
+        }
+        let tables = self.h.tables.clone();
+        let Some(r) = tables.skills.skill(skill) else {
+            return;
+        };
+        let s = i32::from(r.auratargetstate as i16);
+        if s < 0 || s > self.states_count() {
+            return;
+        }
+        let Ok(su) = u16::try_from(s) else {
+            return;
+        };
+        if self.state_list(unit, su).is_some() {
+            return;
+        }
+        let Some((u_ty, u_guid)) = self.units.get(unit).map(|u| (u.ty, u.guid)) else {
+            return;
+        };
+        let expire = game.frame.wrapping_add(game.tick_rate.ticks(t));
+        let l = self.stats.alloc(2, expire, u_ty.index() as u32, u_guid);
+        self.stats.set_state(l, u32::from(su));
+        self.stats.set_remove_callback(
+            l,
+            Some(crate::wiring::interaction::skill_use::DELAY_REMOVE_CALLBACK),
+        );
+        self.stats.attach(&mut *self.h, unit, l, true);
+        self.set_state(unit, su, true);
+        self.stats.set_expire(l, expire);
+        if let Err(e) =
+            game.schedule_event(unit, u32::from(event::REMOVE_STATE), expire, None, 0, 0)
+        {
+            self.unit_error(e.into());
+        }
+        let pairs = [
+            (r.aurastat1, r.aurastatcalc1),
+            (r.aurastat2, r.aurastatcalc2),
+            (r.aurastat3, r.aurastatcalc3),
+            (r.aurastat4, r.aurastatcalc4),
+            (r.aurastat5, r.aurastatcalc5),
+            (r.aurastat6, r.aurastatcalc6),
+        ];
+        let mut cv = self.combat(game);
+        for (st, calc) in pairs {
+            let st = i32::from(st as i16);
+            if !(0..tables.skills.stat_count).contains(&st) {
+                continue;
+            }
+            let v =
+                crate::skills::eval_skill(&mut cv, &tables.skills, Some(owner), calc, skill, level);
+            if v != 0 {
+                cv.v.set_list_stat(l, st as u16, v);
+                if st == 68 {
+                    cv.v.set_list_stat(l, 69, v);
+                }
+            }
+        }
+        cv.refresh_anim_rate(unit);
+        if let Err(e) = game.lists.queue_update(unit) {
+            self.unit_error(crate::game::GameError::from(e).into());
+        }
+        let spreader = i32::from(r.srvmissilea as i16);
+        if spreader > 0 {
+            let p = MissileParams {
+                flags: pf::RANGE,
+                owner: Some(unit),
+                origin: Some(unit),
+                class: spreader,
+                skill,
+                level,
+                range: t,
+                ..MissileParams::default()
+            };
+            let made = {
+                let mut cx = Ctx {
+                    tables: &tables.missiles,
+                    store,
+                    world: self,
+                };
+                create_missile(game, &mut cx, &p)
+            };
+            if let (Some(mm), Some(o_rec)) = (made, self.units.get(owner)) {
+                if let Some(d) = store.get_mut(mm) {
+                    d.target = (o_rec.ty.index() as i32, o_rec.guid as i32);
+                }
+            }
+        }
+    }
+    fn unit_sound(&mut self, game: &mut Game, unit: UnitId, id: i32) {
+        if let Ok(id) = u16::try_from(id) {
+            if let Err(e) = crate::units::sound::queue_sound(game, unit, id, Some(unit)) {
+                self.unit_error(crate::game::GameError::from(e).into());
+            }
+        }
+    }
+    fn floor_drop_spot(
+        &mut self,
+        _game: &Game,
+        room: RoomId,
+        at: (i32, i32),
+    ) -> Option<(RoomId, i32, i32)> {
+        let field = self.h.paths.as_ref().and_then(|p| p.field.clone())?;
+        match crate::wiring::path::place::floor_drop(
+            &self.h.drlg,
+            &field,
+            Some(room),
+            crate::path::Point::new(at.0, at.1),
+            1,
+            true,
+        ) {
+            Ok((Some(r), p)) => Some((r, p.x, p.y)),
+            Ok((None, _)) => None,
+            Err(e) => {
+                self.h.errors.push(WiringError::Place(e));
+                None
+            }
+        }
+    }
+    fn create_gold(&mut self, game: &mut Game, _missile: UnitId, room: RoomId, at: (i32, i32)) {
+        let Some(mut d) = self.h.object_drops.take() else {
+            return;
+        };
+        let levels = self.h.tables.levels.clone();
+        with_sim(self, game, |h, sim| {
+            let _ = crate::wiring::economy::drop_helpers::gold_drop(
+                h,
+                sim,
+                &mut d,
+                &levels,
+                &mut crate::wiring::economy::StartSpot,
+                Some(room),
+                at,
+            );
+        });
+        self.h.object_drops = Some(d);
+    }
+    fn chest_drop(&mut self, game: &mut Game, chest: UnitId) {
+        let Some(rec) = self.units.get(chest) else {
+            return;
+        };
+        if rec.mode != 0 {
+            return;
+        }
+        let class = rec.class;
+        if let Some(mut d) = self.h.object_drops.take() {
+            let levels = self.h.tables.levels.clone();
+            let act = game
+                .lists
+                .unit(chest)
+                .and_then(|e| e.room())
+                .and_then(|r| game.lists.room(r))
+                .map_or(0, |r| usize::from(r.act));
+            let diff_bonus = if self.h.ai_info.difficulty > 0 { 2 } else { 0 };
+            let tier = (act + diff_bonus).min(3);
+            let hp = u32::from_le_bytes(*[b"hp1 ", b"hp2 ", b"hp3 ", b"hp4 "][tier]);
+            let mp = u32::from_le_bytes(*[b"mp1 ", b"mp2 ", b"mp3 ", b"mp4 "][tier]);
+            with_sim(self, game, |h, sim| {
+                let mut spots = crate::wiring::economy::StartSpot;
+                for _ in 0..3 {
+                    let _ = crate::wiring::economy::object_chest_drop(
+                        h, sim, &mut d, &levels, &mut spots, chest, None, 4,
+                    );
+                }
+                for _ in 0..2 {
+                    let _ = crate::wiring::economy::drop_helpers::code_drop(
+                        h, sim, &mut d, &levels, &mut spots, chest, hp, 2,
+                    );
+                }
+                for _ in 0..2 {
+                    let _ = crate::wiring::economy::drop_helpers::code_drop(
+                        h, sim, &mut d, &levels, &mut spots, chest, mp, 2,
+                    );
+                }
+            });
+            self.h.object_drops = Some(d);
+        }
+        let mode1_and_frames = self.h.objects.as_ref().and_then(|st| {
+            u16::try_from(class).ok().and_then(|c| {
+                st.tables
+                    .object(c)
+                    .ok()
+                    .map(|row| (row.mode1, row.framecnt1 as i32))
+            })
+        });
+        match mode1_and_frames {
+            Some((m1, fc1)) if m1 != 0 => {
+                self.object_set_mode(game, chest, 1);
+                let at = game
+                    .frame
+                    .wrapping_add(game.tick_rate.ticks((fc1 >> 8).wrapping_add(1)));
+                if let Err(e) =
+                    game.schedule_event(chest, u32::from(event::END_ANIM), at, None, 0, 0)
+                {
+                    self.unit_error(e.into());
+                }
+            }
+            _ => {
+                self.object_set_mode(game, chest, 2);
+            }
+        }
+        if let Some(r) = self.units.get_mut(chest) {
+            r.flags &= !0x2;
+        }
+    }
+    fn is_pet(&self, game: &Game, owner: UnitId, unit: UnitId, _skill: i32) -> bool {
+        if self.h.minion_owner_of(game, unit) == Some(owner) {
+            return true;
+        }
+        let Some(guid) = self.units.get(unit).map(|r| r.guid as i32) else {
+            return false;
+        };
+        self.h.pet_lists.get(&owner).is_some_and(|pl| {
+            pl.entries
+                .iter()
+                .any(|e| e.nodes.iter().any(|n| n.guid == guid))
+        })
+    }
+    fn is_ally(&self, game: &Game, owner: UnitId, unit: UnitId, _skill: i32) -> bool {
+        if owner == unit {
+            return false;
+        }
+        let ra = self.h.minion_owner_of(game, owner).unwrap_or(owner);
+        let rb = self.h.minion_owner_of(game, unit).unwrap_or(unit);
+        if self.h.x.allied(ra, rb) {
+            return true;
+        }
+        self.alignment_stat(owner) == 2
+            && self.alignment_stat(unit) == 2
+            && !self.hostile_live(game, None, owner, unit)
+    }
+    fn is_large_monster(&self, unit: UnitId) -> bool {
+        let Some(r) = self.units.get(unit) else {
+            return false;
+        };
+        if r.ty != UnitType::Monster {
+            return false;
+        }
+        self.h
+            .tables
+            .combat
+            .monstats2(r.class as i32)
+            .is_some_and(|m| m.large)
+    }
+    fn is_small_monster(&self, unit: UnitId) -> bool {
+        let Some(r) = self.units.get(unit) else {
+            return false;
+        };
+        if r.ty != UnitType::Monster {
+            return false;
+        }
+        self.h
+            .tables
+            .combat
+            .monstats2(r.class as i32)
+            .is_some_and(|m| m.small)
+    }
+    fn redemption_effect(
+        &mut self,
+        game: &mut Game,
+        caster: UnitId,
+        unit: UnitId,
+        skill: i32,
+        level: i32,
+        last: bool,
+    ) {
+        let tables = self.h.tables.clone();
+        let Some(r) = tables.skills.skill(skill) else {
+            return;
+        };
+        let Some(corpse) = self.units.get(unit) else {
+            return;
+        };
+        if corpse.ty != UnitType::Monster
+            || corpse.mode != 12
+            || self.stats.has_state(unit, 118)
+            || self.stats.has_group(unit, 1)
+            || !tables
+                .combat
+                .monstats2(corpse.class as i32)
+                .is_some_and(|m| m.corpsesel)
+        {
+            return;
+        }
+        if !last {
+            let chance = {
+                let mut cv = self.combat(game);
+                crate::skills::eval_skill(
+                    &mut cv,
+                    &tables.skills,
+                    Some(caster),
+                    r.calc1,
+                    skill,
+                    level,
+                )
+            };
+            let Some(u) = self.units.get_mut(caster) else {
+                return;
+            };
+            if (u.seed.roll(100) as i32) >= chance {
+                return;
+            }
+        }
+        let (life_bonus, mana_bonus) = {
+            let mut cv = self.combat(game);
+            let l = crate::skills::eval_skill(
+                &mut cv,
+                &tables.skills,
+                Some(caster),
+                r.calc2,
+                skill,
+                level,
+            )
+            .wrapping_shl(8);
+            let m = crate::skills::eval_skill(
+                &mut cv,
+                &tables.skills,
+                Some(caster),
+                r.calc3,
+                skill,
+                level,
+            )
+            .wrapping_shl(8);
+            (l, m)
+        };
+        let new_hp = self
+            .stats
+            .unit_total(caster, 6, 0)
+            .wrapping_add(life_bonus)
+            .min(self.stats.max_life(caster));
+        self.stats.unit_set(&mut *self.h, caster, 6, new_hp, 0);
+        let new_mp = self
+            .stats
+            .unit_total(caster, 8, 0)
+            .wrapping_add(mana_bonus)
+            .min(self.stats.max_mana(caster));
+        self.stats.unit_set(&mut *self.h, caster, 8, new_mp, 0);
+        self.set_state(unit, 118, true);
+        if let Some(u) = self.units.get_mut(unit) {
+            u.flags &= !0x6;
+        }
+        if let Err(e) = game.lists.queue_update(unit) {
+            self.unit_error(crate::game::GameError::from(e).into());
+        }
+    }
+    /// [`Self::create_portal_unit`]; nothing under D2Gamma's rules.
     fn create_portal(
         &mut self,
         game: &mut Game,
@@ -1177,7 +1563,8 @@ impl<X: Pending> crate::missiles::MissileBodies for View<'_, X> {
             self.create_portal_unit(game, owner, room, at, level, class);
         }
     }
-    /// [`Self::spawn_monster_unit`]; nothing under D2RUST's rules.
+    /// A plain class on [`Self::spawn_monster_unit`], a class past the
+    /// `monstats` rows as that superunique with its minions.
     fn spawn_monster(
         &mut self,
         game: &mut Game,
@@ -1186,11 +1573,20 @@ impl<X: Pending> crate::missiles::MissileBodies for View<'_, X> {
         at: (i32, i32),
         mode: i32,
     ) {
-        if self.mod_bodies() {
+        if class < 0 {
+            return;
+        }
+        let Some(world) = self.h.monster_world.as_ref() else {
+            return;
+        };
+        if i64::from(class) < i64::from(world.monstats_count()) {
             self.spawn_monster_unit(game, room, class, at, mode);
+        } else {
+            let rows = self.h.tables.combat.monstats.len() as i32;
+            self.spawn_superunique(game, room, class - rows, at);
         }
     }
-    /// The lent monster world's `monstats` row count; 0 under D2RUST's
+    /// The lent monster world's `monstats` row count; 0 under D2Gamma's
     /// rules.
     fn monstats_count(&self) -> i32 {
         if !self.mod_bodies() {
@@ -1348,4 +1744,327 @@ pub(super) fn with_sim<X: Pending, R>(
         data: v.data,
     };
     f(&mut *v.h, &mut sim)
+}
+
+#[cfg(test)]
+mod e2_tests {
+    use std::sync::Arc;
+
+    use crate::game::Game;
+    use crate::missiles::MissileBodies;
+    use crate::rng::Seed;
+    use crate::skills::fake::{blank, combat_tables, monster_rec, skill_rec, skill_tables};
+    use crate::units::hooks::{MonsterInfo, UnitData};
+    use crate::units::lifecycle::AllocRequest;
+    use crate::units::{UnitId, UnitType};
+    use crate::wiring::action::tests::Fx;
+    use crate::wiring::action::{
+        ActionHooks, ActionSim, ActionTables, DrlgWorld, MissileUse, Pending,
+    };
+    use d2_data::tables::{Levels, Monstats2};
+
+    #[derive(Default)]
+    struct BattleCryPending {
+        accepted: bool,
+        applied: bool,
+    }
+
+    impl Pending for BattleCryPending {
+        fn missile_use(
+            h: &mut ActionHooks<Self>,
+            _: &mut crate::units::hooks::Sim<'_>,
+            call: MissileUse,
+        ) -> bool {
+            if matches!(call, MissileUse::Accepts { .. }) {
+                h.x.accepted = true;
+                return true;
+            }
+            false
+        }
+
+        fn apply_state_req(
+            h: &mut ActionHooks<Self>,
+            sim: &mut crate::units::hooks::Sim<'_>,
+            req: crate::skills::use_::bodies::helpers::StateRequest<UnitId>,
+        ) -> Option<crate::stats::ListId> {
+            h.x.applied = true;
+            let l = sim.stats.alloc(2, req.duration, 0, 1);
+            sim.stats.set_state(l, req.state as u32);
+            sim.stats.attach(h, req.target, l, true);
+            Some(l)
+        }
+    }
+
+    struct NoTiles;
+    impl crate::drlg::TileSource for NoTiles {
+        fn dt1(&self, _: &[u8]) -> Option<&[crate::drlg::TileInfo]> {
+            None
+        }
+    }
+    struct NoTypes;
+    impl crate::drlg::LevelTypes for NoTypes {
+        fn generate(
+            &mut self,
+            _: &mut crate::drlg::Drlg,
+            _: &crate::drlg::DrlgData,
+            _: crate::drlg::LevelIdx,
+        ) -> Result<(), crate::drlg::DrlgError> {
+            Ok(())
+        }
+        fn room_grids(
+            &mut self,
+            _: &mut crate::drlg::Drlg,
+            _: &crate::drlg::DrlgData,
+            _: crate::drlg::DrlgRoomId,
+        ) -> Result<crate::drlg::RoomGrids, crate::drlg::DrlgError> {
+            Ok(crate::drlg::RoomGrids::default())
+        }
+    }
+
+    #[test]
+    fn gap_22_battle_cry_accepts_and_applies_state_in_vanilla() {
+        let mut s = skill_rec();
+        s.auratargetstate = 10;
+        let tables = ActionTables {
+            missiles: Vec::new(),
+            skills: skill_tables(vec![s]),
+            combat: combat_tables(vec![monster_rec()]),
+            levels: vec![blank::<Levels>(); 4],
+            skill_modes: vec![[0; 8]],
+            overlay_count: 0,
+            monequip: Vec::new(),
+            arena: Vec::new(),
+        };
+        let world = DrlgWorld {
+            dungeon: crate::drlg::Dungeon::default(),
+            data: Arc::new(crate::drlg::DrlgData::default()),
+            tiles: Box::new(NoTiles),
+            types: Box::new(NoTypes),
+        };
+        let hooks = ActionHooks::new(
+            Arc::new(tables),
+            world,
+            Seed::init_low(1),
+            BattleCryPending::default(),
+        );
+        let unit_data = UnitData {
+            monsters: vec![MonsterInfo {
+                enabled: true,
+                aidel: [15; 3],
+                moves: 1 << 4,
+                mode_chart: false,
+            }],
+            ..UnitData::default()
+        };
+        let stat_data = Arc::new(crate::stats::StatData::default());
+        let mut sim = ActionSim::new(stat_data, unit_data, hooks);
+        let mut game = Game::new();
+        game.lists.ensure_act(0).unwrap();
+        let req = |ty| AllocRequest {
+            ty,
+            class: 0,
+            room: None,
+            add: true,
+            fixed_guid: None,
+            mode: 1,
+            allied: ty == UnitType::Player,
+        };
+        let p = sim
+            .with(&mut game, |g, v| {
+                v.allocate(g, &req(UnitType::Player), 0, 0)
+            })
+            .unwrap();
+        let m = sim
+            .with(&mut game, |g, v| {
+                v.allocate(g, &req(UnitType::Monster), 0, 0)
+            })
+            .unwrap();
+
+        let (ok_acc, ok_app) = sim.with(&mut game, |g, v| {
+            let a = MissileBodies::accepts(v, g, p, m, 0xA783);
+            let b = MissileBodies::apply_state(v, g, p, m, 0, 1, 100, 10);
+            (a, b)
+        });
+        assert!(ok_acc, "MissileBodies::accepts must work in vanilla games");
+        assert!(
+            ok_app,
+            "MissileBodies::apply_state must work in vanilla games"
+        );
+    }
+
+    #[test]
+    fn gap_24_rabies_skill_elem_len_and_spread_infection() {
+        let mut fx = Fx::new();
+        let mut s = skill_rec();
+        s.elen = 50;
+        s.auratargetstate = 126;
+        s.srvmissilea = 0;
+        let mut tables = (*fx.sim.sys.hooks.tables).clone();
+        tables.skills = skill_tables(vec![s]);
+        fx.sim.sys.hooks.tables = Arc::new(tables);
+        let a = fx.a;
+        let owner = fx.spawn(UnitType::Player, 0, a, 10, 10);
+        let victim = fx.spawn(UnitType::Monster, 0, a, 12, 10);
+
+        let len = fx.sim.with(&mut fx.game, |g, v| {
+            MissileBodies::skill_elem_len(v, g, owner, 0, 1)
+        });
+        assert_eq!(
+            len, 50,
+            "skill_elem_len must evaluate skill elemental length"
+        );
+
+        let mut store = crate::missiles::MissileStore::default();
+        fx.sim.with(&mut fx.game, |g, v| {
+            MissileBodies::rabies_poison(v, g, &mut store, owner, victim, 30, 0, 1);
+        });
+        assert!(
+            fx.sim.sys.stats.has_state(victim, 126),
+            "rabies_poison must apply auratargetstate to victim"
+        );
+    }
+
+    #[test]
+    fn gap_16_countess_chest_sound_spot_and_drop() {
+        let mut fx = Fx::new();
+        let h = fx.sim.hooks();
+        h.enable_paths().expect("paths");
+        h.paths.as_mut().unwrap().field = Some(Arc::new(crate::path::search::tests::sign_field()));
+        let a = fx.a;
+        let chest = fx.spawn(UnitType::Object, 0, a, 10, 10);
+        fx.sim.sys.units.get_mut(chest).unwrap().mode = 0;
+        fx.sim.sys.units.get_mut(chest).unwrap().flags |= 0x2;
+
+        let spot = fx.sim.with(&mut fx.game, |g, v| {
+            MissileBodies::unit_sound(v, g, chest, 0x5C);
+            let s = MissileBodies::floor_drop_spot(v, g, a, (10, 10));
+            MissileBodies::chest_drop(v, g, chest);
+            s
+        });
+        assert!(
+            spot.is_some(),
+            "floor_drop_spot must find a valid floor spot"
+        );
+        let snd = crate::units::sound::sound_message(&fx.game, chest, chest);
+        assert!(
+            snd.is_some_and(|m| m.get(6) == Some(&0x5C)),
+            "unit_sound must queue sound 0x5C on chest, got {snd:?}"
+        );
+        assert_eq!(
+            fx.sim.sys.units.get(chest).unwrap().flags & 0x2,
+            0,
+            "chest_drop must clear targetable flag on chest"
+        );
+    }
+
+    #[test]
+    fn gap_42_holy_bolt_detects_pet_and_ally() {
+        let mut fx = Fx::new();
+        let a = fx.a;
+        let owner = fx.spawn(UnitType::Player, 0, a, 10, 10);
+        let pet = fx.spawn(UnitType::Monster, 0, a, 11, 10);
+        let pet_guid = fx.sim.sys.units.get(pet).unwrap().guid as i32;
+        let mut pl = crate::player::pets::PetLists::new(2);
+        pl.entries[1].nodes.push(crate::player::pets::PetNode {
+            guid: pet_guid,
+            flags: 0,
+            extra: [0; 3],
+        });
+        fx.sim.sys.hooks.pet_lists.insert(owner, pl);
+        fx.sim.with(&mut fx.game, |g, v| {
+            v.set_alignment(g, owner, 2);
+            v.set_alignment(g, pet, 2);
+        });
+
+        let (is_pet, is_ally) = fx.sim.with(&mut fx.game, |g, v| {
+            (
+                MissileBodies::is_pet(v, g, owner, pet, 0),
+                MissileBodies::is_ally(v, g, owner, pet, 0),
+            )
+        });
+        assert!(is_pet, "MissileBodies::is_pet must recognize owner's pet");
+        assert!(is_ally, "MissileBodies::is_ally must recognize allied unit");
+    }
+
+    #[test]
+    fn gap_49_molten_boulder_reads_monstats2_large_and_small() {
+        let mut fx = Fx::new();
+        let mut tables = (*fx.sim.sys.hooks.tables).clone();
+        let mut m0 = monster_rec();
+        m0.monstatsex = 0;
+        let mut m1 = monster_rec();
+        m1.monstatsex = 1;
+        let mut ms0 = blank::<Monstats2>();
+        ms0.large = true;
+        let mut ms1 = blank::<Monstats2>();
+        ms1.small = true;
+        tables.combat.monstats = vec![m0, m1];
+        tables.combat.monstats2 = vec![ms0, ms1];
+        fx.sim.sys.hooks.tables = Arc::new(tables);
+        let a = fx.a;
+        let big = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        let tiny = fx.spawn(UnitType::Monster, 0, a, 12, 10);
+        fx.sim.sys.units.get_mut(tiny).unwrap().class = 1;
+
+        let (big_l, big_s, tiny_l, tiny_s) = fx.sim.with(&mut fx.game, |_, v| {
+            (
+                MissileBodies::is_large_monster(v, big),
+                MissileBodies::is_small_monster(v, big),
+                MissileBodies::is_large_monster(v, tiny),
+                MissileBodies::is_small_monster(v, tiny),
+            )
+        });
+        assert_eq!((big_l, big_s), (true, false));
+        assert_eq!((tiny_l, tiny_s), (false, true));
+    }
+
+    #[test]
+    fn gap_75_missile_hit_overlay_and_overlay_count() {
+        let mut fx = Fx::new();
+        let mut tables = (*fx.sim.sys.hooks.tables).clone();
+        tables.overlay_count = 50;
+        fx.sim.sys.hooks.tables = Arc::new(tables);
+        let a = fx.a;
+        let m = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+
+        let count = fx.sim.with(&mut fx.game, |g, v| {
+            MissileBodies::overlay(v, g, m, 17);
+            MissileBodies::overlay_count(v)
+        });
+        assert_eq!(count, 50);
+        assert_eq!(fx.sim.sys.stats.overlay_to_send(m), Some(17));
+    }
+
+    #[test]
+    fn gap_85_radament_death_redemption_consumes_corpse() {
+        let mut fx = Fx::new();
+        let mut tables = (*fx.sim.sys.hooks.tables).clone();
+        let mut m0 = monster_rec();
+        m0.monstatsex = 0;
+        let mut ms0 = blank::<Monstats2>();
+        ms0.corpsesel = true;
+        tables.combat.monstats = vec![m0];
+        tables.combat.monstats2 = vec![ms0];
+        let s = skill_rec();
+        tables.skills = skill_tables(vec![s]);
+        fx.sim.sys.hooks.tables = Arc::new(tables);
+        let a = fx.a;
+        let caster = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        let corpse = fx.spawn(UnitType::Monster, 0, a, 11, 10);
+        fx.sim.sys.units.get_mut(corpse).unwrap().mode = 12;
+        fx.sim.sys.units.get_mut(corpse).unwrap().flags |= 0x6;
+
+        fx.sim.with(&mut fx.game, |g, v| {
+            MissileBodies::redemption_effect(v, g, caster, corpse, 0, 1, true);
+        });
+        assert!(
+            fx.sim.sys.stats.has_state(corpse, 118),
+            "redemption_effect must set STATE_REDEEMED (118) on corpse"
+        );
+        assert_eq!(
+            fx.sim.sys.units.get(corpse).unwrap().flags & 0x6,
+            0,
+            "redemption_effect must clear targetable/attackable flags"
+        );
+    }
 }

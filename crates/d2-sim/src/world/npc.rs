@@ -517,6 +517,8 @@ pub trait NpcWorld {
     fn put_back(&mut self, player: UnitId, item: UnitId);
     /// Remove the input from the cursor.
     fn remove_cursor_item(&mut self, player: UnitId, item: UnitId) -> bool;
+    /// Free an input item already removed from the cursor after duplication.
+    fn free_removed(&mut self, _item: UnitId) {}
     /// Duplicate an item into the player.
     fn duplicate(&mut self, player: UnitId, item: UnitId) -> Option<UnitId>;
     /// Fill a drop request from `input` (read before the input leaves the
@@ -559,7 +561,7 @@ pub trait NpcWorld {
 
     // Rules.
     /// The game's rules; a mod game's NPC roles and menu actions come from
-    /// them ([`NpcProvider`]). Default: D2RUST's.
+    /// them ([`NpcProvider`]). Default: D2Gamma's.
     fn rules(&self) -> &crate::rules::Ruleset {
         &crate::rules::ORIGINAL
     }
@@ -613,7 +615,7 @@ pub trait NpcVendors {
 
 // ------------------------------------------------------------ messages
 
-/// S→C 0x2A (15 bytes). Bytes 3–6 are unused; D2RUST writes 0.
+/// S→C 0x2A (15 bytes). Bytes 3–6 are unused; D2Gamma writes 0.
 pub fn transaction(kind: u8, code: u8, guid: u32, gold: u32) -> [u8; 15] {
     let mut m = [0u8; 15];
     m[0] = 0x2A;
@@ -626,7 +628,7 @@ pub fn transaction(kind: u8, code: u8, guid: u32, gold: u32) -> [u8; 15] {
 
 /// S→C 0x58 (7 bytes); byte 6 (`effect`) is only meaningful on the
 /// object-insert result-5 path, so for the service results 6 / 7
-/// D2RUST writes 0.
+/// D2Gamma writes 0.
 pub fn service_result(npc_guid: u32, result: u8) -> [u8; 7] {
     let mut m = [0u8; 7];
     m[0] = 0x58;
@@ -881,7 +883,7 @@ impl NpcControl {
         let count = list.nodes.len();
         let single = count == 1;
         let interacting = list.state(player).is_some();
-        // The mod's action first; `None` runs D2RUST's.
+        // The mod's action first; `None` runs D2Gamma's.
         let rules = w.rules().clone();
         if let Some(p) = rules.npcs() {
             if let Some(r) = p.menu_action(self, w, player, npc, class, action, item) {

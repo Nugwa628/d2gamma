@@ -1,4 +1,4 @@
-// D2RUST's own: the settings menu screen.
+// D2Gamma's own: the settings menu screen.
 //! The full settings menu: categories on the left, the category's rows in
 //! the middle, the info panel on the right, the Preset drop-down and the
 //! search box on top, key hints, Reset and Done at the bottom. It is laid
@@ -1092,7 +1092,7 @@ mod tests {
     /// Preset opened its list and the panel's press closed it again.
     #[test]
     fn every_box_that_takes_the_pointer_blocks_it() {
-        let dir = std::env::temp_dir().join(format!("d2rust-menu-block-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("d2gamma-menu-block-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut app = app(&dir);
         app.insert_resource(MenuTextSource(std::sync::Arc::new(
@@ -1170,7 +1170,8 @@ mod tests {
     /// saves each change at once, and Esc closes it.
     #[test]
     fn the_menu_opens_applies_and_saves_at_once_and_closes() {
-        let dir = std::env::temp_dir().join(format!("d2rust-settings-menu-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("d2gamma-settings-menu-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut app = app(&dir);
         app.update();
@@ -1218,7 +1219,7 @@ mod tests {
     /// draws); on, images of the shipped outline font.
     #[test]
     fn hd_text_switches_the_menus_own_text_live() {
-        let dir = std::env::temp_dir().join(format!("d2rust-menu-hd-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("d2gamma-menu-hd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         crate::world_view::ui_art::hd_text::set_hd_fonts(false);
         let mut app = app(&dir);

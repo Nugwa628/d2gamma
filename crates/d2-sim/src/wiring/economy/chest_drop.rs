@@ -173,8 +173,8 @@ impl FreeSpot for NoSpot {
 
 /// The free-spot seam of a host with no collision search over the floor:
 /// the start spot as is (the chest drop without the search).
-/// D2RUST's own, for test hosts only: the game always searches,
-/// as D2RUST does whenever the path provider carries its field
+/// D2Gamma's own, for test hosts only: the game always searches,
+/// as D2Gamma does whenever the path provider carries its field
 /// ([`super::death`]'s placer; the play game, test `app_floor_drop`
 /// against `facts/items/a1-cold-plains-poke-kills.tsv`).
 pub struct StartSpot;

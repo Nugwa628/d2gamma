@@ -1,4 +1,4 @@
-// D2RUST's own: the minimap widget.
+// D2Gamma's own: the minimap widget.
 //! The minimap (Interface, `[hud] minimap`, `minimap_size`,
 //! `minimap_opacity`): the automap around the local player, always on in
 //! the top-right corner of the world, drawn at the window's resolution over

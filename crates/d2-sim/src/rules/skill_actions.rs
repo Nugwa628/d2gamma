@@ -3,7 +3,7 @@
 //!
 //! A mod's skill body moves a unit, picks items up, opens portals, plays
 //! a unit's sound or the "can't do that" message, pulses an aura's stats
-//! onto the units around its caster, curses the units around its aim point, or runs one of D2RUST's own skill
+//! onto the units around its caster, curses the units around its aim point, or runs one of D2Gamma's own skill
 //! bodies by slot (the mod keeps the map from its own ids to slots).
 //! Every method has a default that does nothing.
 
@@ -250,7 +250,7 @@ pub trait SkillActions {
         let _ = (u, target, percent);
         false
     }
-    /// Runs D2RUST's own body of slot `index` of the `kind` table (never
+    /// Runs D2Gamma's own body of slot `index` of the `kind` table (never
     /// the mod's): its result, `None` when the slot is past the table.
     fn engine_body(
         &mut self,

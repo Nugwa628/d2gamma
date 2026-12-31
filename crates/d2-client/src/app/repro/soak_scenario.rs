@@ -152,9 +152,10 @@ mod tests {
 
     #[test]
     fn validates_version_duration_and_actions() {
-        let log = "soak-log 1 tick_rate=60 new=amazon kit=0\n3 roundtrip\n";
+        let rate = format!("tick_rate={}", d2_sim::tick::TickRate::GAME.hz());
+        let log = &format!("soak-log 1 {rate} new=amazon kit=0\n3 roundtrip\n");
         assert!(Scenario::parse(&envelope(json!(4), log)).is_ok());
-        for legacy in [log.replace("tick_rate=60 ", ""), log.replace("60", "25")] {
+        for legacy in [log.replace(&rate, ""), log.replace(&rate, "tick_rate=24")] {
             let error = Scenario::parse(&envelope(json!(4), &legacy))
                 .err()
                 .expect("legacy rate must be refused");

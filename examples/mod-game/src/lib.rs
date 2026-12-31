@@ -57,7 +57,7 @@ pub fn identity() -> GameIdentity {
         .with_credits(Arc::new(|_expansion| Some(CREDITS.as_bytes().to_vec())))
 }
 
-/// The "do" slot of the example's skill body: past D2RUST's own table, so
+/// The "do" slot of the example's skill body: past D2Gamma's own table, so
 /// it adds a body instead of replacing one.
 pub const EXAMPLE_DO_SLOT: u16 = 240;
 
@@ -109,7 +109,7 @@ pub struct Options {
     /// The player's files: an install folder (with the example's archives
     /// on top) or a converted native folder with the example's layers.
     pub source: GameSource,
-    /// The example's own save folder (never D2RUST's); `None`: `saves` in
+    /// The example's own save folder (never D2Gamma's); `None`: `saves` in
     /// its Documents folder ([`Options::saves_dir`]).
     pub saves: Option<PathBuf>,
     /// `--window`: play in a window instead of the headless frames.
@@ -196,7 +196,7 @@ pub fn rules() -> Ruleset {
     Ruleset::Mod(Arc::new(ExampleRules::default()))
 }
 
-/// The example's saves in `folder`: D2RUST's `.d2s` format.
+/// The example's saves in `folder`: D2Gamma's `.d2s` format.
 pub fn saves(folder: PathBuf) -> Saves {
     Saves::new(folder, Arc::new(D2sCodec))
 }
@@ -345,7 +345,7 @@ pub fn run_frames(
 }
 
 /// The name of the rules the game behind `link` runs under (`None` for
-/// D2RUST's own).
+/// D2Gamma's own).
 pub fn rules_name(link: &mut ThreadLink<Link<StepClock>>) -> anyhow::Result<Option<String>> {
     Ok(link.with(|l| {
         let hooks = l.host_mut().game.events.action.hooks();

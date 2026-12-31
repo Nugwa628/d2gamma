@@ -1,6 +1,6 @@
 //! Goal-boundary checkpoints with the warm session.
 //!
-//! D2RUST's sim is deterministic from the game data, the seed, the
+//! D2Gamma's sim is deterministic from the game data, the seed, the
 //! character and the inputs. A checkpoint therefore stores the run's
 //! canonical scenario prefix plus the server `state-1` line at the
 //! boundary: restoring replays the prefix on a warm [`Session`] (no data

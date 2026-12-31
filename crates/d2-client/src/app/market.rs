@@ -1,4 +1,4 @@
-// D2RUST's own: the market window's frame step.
+// D2Gamma's own: the market window's frame step.
 //! Each frame the market window's asks go to the market and its answers
 //! come back ([`crate::ui::original::OriginalUi::pump_market`]). The game
 //! is online for the window when its link is a realm's; the market itself
@@ -8,7 +8,7 @@
 //! open and the Market button says why.
 //!
 //! Tests and offscreen shots turn the in-process fake market on with
-//! `D2RUST_MARKET=fake` ([`crate::market::fake::FakeSource`]): the game
+//! `D2GAMMA_MARKET=fake` ([`crate::market::fake::FakeSource`]): the game
 //! counts as online and the fake answers.
 //!
 //! A mod game that registered a market link
@@ -29,13 +29,13 @@ use crate::ui::market::{deliveries, notices, MarketUi};
 use crate::world_view::present::WorldViewUi;
 
 /// The environment variable that turns the fake market on.
-pub const ENV: &str = "D2RUST_MARKET";
+pub const ENV: &str = "D2GAMMA_MARKET";
 
 /// The market the window asks.
 #[derive(Resource, Default)]
 pub struct MarketLink(pub Option<Box<dyn MarketSource>>);
 
-/// Whether `D2RUST_MARKET=fake` asks for the fake market.
+/// Whether `D2GAMMA_MARKET=fake` asks for the fake market.
 pub fn fake_wanted() -> bool {
     crate::launch::env_os(ENV).is_some_and(|v| v == "fake")
 }

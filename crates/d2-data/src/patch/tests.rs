@@ -715,7 +715,7 @@ fn schema_rules() {
 
 #[test]
 fn rules_for_data_rules() {
-    // D2RUST's own rules are the schema's; a mod game's let `experience`
+    // D2Gamma's own rules are the schema's; a mod game's let `experience`
     // and `difficultylevels` take rows.
     assert_eq!(rules_for(DataRules::Original), super::rules());
     let m = rules_for(DataRules::Mod);

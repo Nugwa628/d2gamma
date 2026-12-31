@@ -420,7 +420,7 @@ pub enum Fatal {
     NullAffixGroup,
     /// A format-0 property code 245–267 (other than
     /// 257–261) would call a non-legacy property function through the
-    /// legacy table; D2RUST refuses it with this error.
+    /// legacy table; D2Gamma refuses it with this error.
     #[error("format-0 property code {0} calls a non-legacy function (crash)")]
     LegacyPropertyCrash(i32),
     /// A by-time record out of range

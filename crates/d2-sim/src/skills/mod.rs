@@ -146,7 +146,7 @@ pub trait SkillUnits {
     fn missile_level(&self, u: Self::Unit) -> i32;
     /// The rules the game runs under; the
     /// skills and missiles formulas read a mod game's functions from
-    /// them. Default: D2RUST's own.
+    /// them. Default: D2Gamma's own.
     fn rules(&self) -> &crate::rules::Ruleset {
         &crate::rules::ORIGINAL
     }

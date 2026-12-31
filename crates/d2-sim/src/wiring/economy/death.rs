@@ -146,7 +146,7 @@ pub trait FreeSpot {
 
     /// [`Self::free_spot`] with the room the start lookup
     /// found for `start`, for a seam without its own room search (a
-    /// D2RUST fill that keeps the start spot needs the start's room).
+    /// D2Gamma fill that keeps the start spot needs the start's room).
     /// Default: [`Self::free_spot`], the hint unread.
     fn free_spot_with_start_room(
         &mut self,

@@ -1,0 +1,17 @@
+scenario 2
+tick_rate 25
+# BUG-363 (world-02): Blaze leaves fire missiles behind while moving outside town
+# State 13 is Blaze.
+name bug-363-blaze
+seed 1234
+end 120
+char class 1
+char level 40
+char area 0 2
+char skill 46 20
+char hand right 46
+at 0 dev god on
+at 5 msg RightSkill x=@x+2 y=@y
+at 30 msg Run x=@x+20 y=@y+5
+at 58 check server.units.0.sts.0 == 13
+at 60 check count(missile, *) > 0

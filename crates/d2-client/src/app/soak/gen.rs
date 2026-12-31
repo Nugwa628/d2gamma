@@ -8,7 +8,7 @@ use crate::controls::Action as Key;
 
 use super::log::Act;
 
-/// splitmix64 (the tool's RNG; D2RUST's own).
+/// splitmix64 (the tool's RNG; D2Gamma's own).
 #[derive(Clone, Debug)]
 pub struct Rng(u64);
 

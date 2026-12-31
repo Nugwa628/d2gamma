@@ -341,7 +341,10 @@ impl<X: WorldPending> PopWorld for WorldHost<'_, X> {
     }
 
     fn chaos_blocks_population(&self) -> bool {
-        self.v.h.x.chaos_blocks_population()
+        self.v.h.quest_host.as_deref().map_or_else(
+            || self.v.h.x.chaos_blocks_population(),
+            |h| h.chaos_sanctum_cleared(),
+        )
     }
 
     /// Nearest free point with the path provider:

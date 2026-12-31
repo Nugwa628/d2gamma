@@ -1,0 +1,18 @@
+scenario 2
+tick_rate 25
+name bug-341-pets
+seed 1234
+end 300
+char class 2
+char level 5
+char area 0 2
+char skill 75 1
+char hand right 75
+at 0 dev god on
+at 2 poke pos @player @x+40 @y+20 free
+at 20 msg RightSkill x=@x+4 y=@y
+at 60 check count(monster, 289) == 1
+at 61 dev spawn skeleton 1
+at 62 poke stat @1:0 6 0 256
+by 290 check unit(monster, 0).mode == dead
+at 295 check hud.exp > 7875

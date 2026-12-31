@@ -3,13 +3,13 @@
 //! name each row's init, think and alternate functions by the same ids.
 //! [`run_function`] runs a think and [`run_init`] an init; a mod game's
 //! bodies (`docs/plans/mods/seams.md` MS5) answer first in both, so they
-//! replace D2RUST's wherever an id is run.
+//! replace D2Gamma's wherever an id is run.
 //!
 //! Every row of the AI table has a think body here, in [`super::bodies`],
 //! [`super::npc`] or the act modules (`bodies2`..`bodies7`); the init
 //! bodies are [`INIT_IMPLEMENTED`]. The special-state thinks with bodies
 //! are states 4 (Hireable), 5 (GoodNpcRanged), 6, 7 (NecroPet), 10 / 17,
-//! 11, 12 and 15 (SuicideMinion); D2RUST never installs the others, which
+//! 11, 12 and 15 (SuicideMinion); D2Gamma never installs the others, which
 //! log [`Unhandled::Function`] and do nothing.
 
 use crate::game::Game;
@@ -196,7 +196,7 @@ pub const INIT_IMPLEMENTED: [u32; 17] = [
 
 /// Runs AI init function `addr` on `u` (an install's step 4). A mod
 /// game's body for `addr` (`docs/plans/mods/seams.md` MS5) runs instead of
-/// D2RUST's; an id with no body logs [`Unhandled::Function`].
+/// D2Gamma's; an id with no body logs [`Unhandled::Function`].
 pub fn run_init<W: AiHost + ?Sized>(game: &mut Game, cx: &mut Ctx<'_, W>, addr: u32, u: UnitId) {
     if !cx.world.rules().is_original() {
         let rules = cx.world.rules().clone();
@@ -238,7 +238,7 @@ pub fn implemented(addr: u32) -> bool {
 
 /// Runs AI think function `addr` for `u` with the think's tick record
 /// `p`. A mod game's body for `addr` (`docs/plans/mods/seams.md` MS5) runs
-/// instead of D2RUST's; an id with no body logs [`Unhandled::Function`].
+/// instead of D2Gamma's; an id with no body logs [`Unhandled::Function`].
 pub fn run_function<W: AiHost + ?Sized>(
     game: &mut Game,
     cx: &mut Ctx<'_, W>,
@@ -679,7 +679,7 @@ pub(super) fn shaman_corpses<W: AiHost + ?Sized>(
     if own {
         // Scan 9 (mode 3, callback): the minion
         // list of the shaman's minion owner, walked from its head
-        // (D2RUST appends new minions at the end).
+        // (D2Gamma appends new minions at the end).
         let Some(o) = minion_owner(game, cx, u) else {
             return found;
         };

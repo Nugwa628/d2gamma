@@ -1,18 +1,18 @@
 //! The mod message envelope: how a mod game sends its own messages over
-//! D2RUST's protocol without changing it (`docs/plans/mods/seams.md` MS13).
+//! D2Gamma's protocol without changing it (`docs/plans/mods/seams.md` MS13).
 //!
-//! A mod game is its own game built on D2RUST's crates. When it needs a
-//! message D2RUST does not have, it wraps its payload in one envelope id
+//! A mod game is its own game built on D2Gamma's crates. When it needs a
+//! message D2Gamma does not have, it wraps its payload in one envelope id
 //! per direction instead of adding ids or forking the netcode:
 //!
 //! - C→S [`CLIENT_ID`] (0x71) and S→C [`SERVER_ID`] (0xB5), the first id
 //!   past each direction's own messages;
 //! - layout `[id][u16 length, little-endian][payload]`: the length counts
 //!   the payload only;
-//! - the payload is opaque to D2RUST. The mod game owns its layout and
+//! - the payload is opaque to D2Gamma. The mod game owns its layout and
 //!   versions it with a version byte of its own.
 //!
-//! Envelopes exist only on a mod game's wire ([`Wire::Mod`]). On D2RUST's
+//! Envelopes exist only on a mod game's wire ([`Wire::Mod`]). On D2Gamma's
 //! own wire ([`Wire::Original`]) both ids stay invalid and are refused
 //! exactly like any other unknown id: the plain size and split functions in
 //! [`crate::transport`] never accept them.
@@ -37,14 +37,14 @@ pub const MAX_ENVELOPE: usize = 0x1FC;
 /// Largest payload an envelope carries.
 pub const MAX_PAYLOAD: usize = MAX_ENVELOPE - HEADER;
 
-/// The wire a game speaks: D2RUST's own, or a mod game's, which adds the
+/// The wire a game speaks: D2Gamma's own, or a mod game's, which adds the
 /// two envelope ids. Set when the game is built, from its ruleset.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Wire {
-    /// D2RUST's own messages only; the envelope ids are invalid.
+    /// D2Gamma's own messages only; the envelope ids are invalid.
     #[default]
     Original,
-    /// D2RUST's messages plus the envelopes of a mod game.
+    /// D2Gamma's messages plus the envelopes of a mod game.
     Mod,
 }
 

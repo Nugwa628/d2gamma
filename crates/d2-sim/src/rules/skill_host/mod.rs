@@ -1,4 +1,4 @@
-//! The parts of [`super::SkillHost`] past its base reads: what D2RUST's own
+//! The parts of [`super::SkillHost`] past its base reads: what D2Gamma's own
 //! skill bodies use, exposed to a mod game's skill bodies (MS1).
 //!
 //! Each part is its own trait, a supertrait of [`super::SkillHost`], so a

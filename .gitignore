@@ -14,6 +14,9 @@
 *.cof
 .env
 *.tbl
+# Except the game's MPQs and their parts in game-data/mpq/ (CLAUDE.md rule 1).
+!/game-data/mpq/*.mpq
+!/game-data/mpq/*.MPQ
 
 # Python bytecode
 __pycache__/
@@ -24,3 +27,6 @@ mutants.out/
 /fuzz/target
 /fuzz/corpus/
 /fuzz/artifacts/
+
+# Per-checkout Claude settings
+.claude/settings.local.json

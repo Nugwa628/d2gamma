@@ -12,7 +12,7 @@ use crate::wiring::economy::quest_objects::run;
 use crate::wiring::economy::QuestObjectRun;
 use crate::world::objects::{Dispatch, Operate};
 
-/// A quest-routed operate number (D2RUST's: the Act V portal operate).
+/// A quest-routed operate number (D2Gamma's: the Act V portal operate).
 const FN: u8 = 70;
 /// The chain whose record the mod's operate moves to [`STATE`].
 const CHAIN: u8 = 3;
@@ -80,17 +80,17 @@ fn the_mod_runs_a_quest_routed_operate() {
     f.rules = Ruleset::Mod(Arc::new(Game));
     assert_eq!(run(&mut ctl, &mut f, &call(Some(P1))), QuestObjectRun::Ran);
     assert_eq!(state(&ctl), STATE);
-    // Declined: handed back to the host as under D2RUST's rules.
+    // Declined: handed back to the host as under D2Gamma's rules.
     let (mut ctl, _) = control();
     let c = call(None);
     assert_eq!(run(&mut ctl, &mut f, &c), QuestObjectRun::HandBack(c.route));
     assert_ne!(state(&ctl), STATE);
 }
 
-/// Under D2RUST's rules its own operate runs, and without an operator the
+/// Under D2Gamma's rules its own operate runs, and without an operator the
 /// route is handed back.
 #[test]
-fn original_rules_run_d2rusts_operate() {
+fn original_rules_run_d2gammas_operate() {
     let (mut ctl, _) = control();
     let mut f = Fake::new();
     assert_eq!(run(&mut ctl, &mut f, &call(Some(P1))), QuestObjectRun::Ran);

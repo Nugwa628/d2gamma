@@ -6,7 +6,7 @@
 //! it listens, the server prints one line on stdout
 //!
 //! ```text
-//! ready listen=127.0.0.1:50123 cert=/path/cert.der game=d2rust caps=connect,game build=0.1.0 protocol=1 tick=25
+//! ready listen=127.0.0.1:50123 cert=/path/cert.der game=d2gamma caps=connect,game build=0.1.0 protocol=1 tick=25
 //! ```
 //!
 //! `listen` is the address it bound (the tool asks for port 0); the rest
@@ -41,16 +41,16 @@ pub enum Target {
         /// The binary.
         bin: PathBuf,
     },
-    /// `d2rust-realm`, the v2 main server, configured by a config file
+    /// `d2gamma-realm`, the v2 main server, configured by a config file
     /// (contracts 11.8).
-    D2rustRealm {
+    D2gammaRealm {
         /// The binary.
         bin: PathBuf,
         /// The game data folder it reads.
         game_dir: PathBuf,
     },
     /// A v2 setup (plan N1): a main server and game servers, each its own
-    /// process. The main server is one of the other targets (`d2rust-realm`,
+    /// process. The main server is one of the other targets (`d2gamma-realm`,
     /// or the stand-in).
     Topology {
         /// The main server.
@@ -65,7 +65,7 @@ impl Target {
     pub fn name(&self) -> &'static str {
         match self {
             Target::Synth { .. } => "synth",
-            Target::D2rustRealm { .. } => "d2rust-realm",
+            Target::D2gammaRealm { .. } => "d2gamma-realm",
             Target::Topology { nodes, .. } => nodes.setup.kind(),
         }
     }
@@ -73,7 +73,7 @@ impl Target {
     /// The binary (a setup's: its main server's).
     pub fn bin(&self) -> &Path {
         match self {
-            Target::Synth { bin } | Target::D2rustRealm { bin, .. } => bin,
+            Target::Synth { bin } | Target::D2gammaRealm { bin, .. } => bin,
             Target::Topology { realm, .. } => realm.bin(),
         }
     }
@@ -270,7 +270,7 @@ pub struct ServerProc {
     /// How many times it was started.
     pub starts: u32,
     /// The version a test main server says it runs to its game servers
-    /// (`D2RUST_TEST_VERSION`), from `restart-realm version=V`.
+    /// (`D2GAMMA_TEST_VERSION`), from `restart-realm version=V`.
     version: Option<String>,
 }
 
@@ -323,11 +323,11 @@ impl ServerProc {
                     c.arg(format!("--{k}")).arg(v);
                 }
             }
-            Target::D2rustRealm { game_dir, .. } => {
+            Target::D2gammaRealm { game_dir, .. } => {
                 // Contracts 11.8: the game keys (`grace_s`) are the game
                 // servers'. Every other scenario setting is a config key of
                 // the same name (test-server keys such as `lock_s`).
-                let cfg = self.dir.join("d2rust-realm.cfg");
+                let cfg = self.dir.join("d2gamma-realm.cfg");
                 let mut text = format!(
                     "listen = 127.0.0.1:0\ngame_data = {}\ndata = data\nlogs = logs\n",
                     game_dir.display()
@@ -350,8 +350,8 @@ impl ServerProc {
             }
         }
         match &self.version {
-            Some(v) => c.env("D2RUST_TEST_VERSION", v),
-            None => c.env_remove("D2RUST_TEST_VERSION"),
+            Some(v) => c.env("D2GAMMA_TEST_VERSION", v),
+            None => c.env_remove("D2GAMMA_TEST_VERSION"),
         };
         c.current_dir(&self.dir);
         Ok(c)
@@ -449,7 +449,7 @@ impl ServerProc {
     /// output unless it exits 0.
     pub fn admin(&mut self, args: &[String]) -> Result<(), String> {
         let mut c = match &self.target {
-            Target::D2rustRealm { .. } => {
+            Target::D2gammaRealm { .. } => {
                 let mut c = self.command().map_err(|e| e.to_string())?;
                 c.args(args);
                 c

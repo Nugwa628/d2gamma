@@ -335,7 +335,7 @@ fn out_of_scope_rows() {
     got.sort_unstable();
     assert_eq!(got, out);
     assert_eq!(SERVER_MESSAGES[0xB1].produced_by, ProducedBy::None);
-    // Queue 2 (0xFF): no host callbacks in D2RUST; dropped.
+    // Queue 2 (0xFF): no host callbacks in D2Gamma; dropped.
     let mut h = host();
     assert_eq!(
         h.send_system(0, &[0xFF; 16]),

@@ -14,7 +14,7 @@
 //! The game redraws the
 //! loading screen on every S→C 0x03, the same act included (handler).
 //! [`LoadFeed`] reads the model's session marks, one per 0x03 / 0x04 / 0x05 /
-//! 0x61 in arrival order, so a repeated 0x03 draws again. `// D2RUST's own`:
+//! 0x61 in arrival order, so a repeated 0x03 draws again. `// D2Gamma's own`:
 //! the start act (`start_act`) is reported, not used to place the player (the
 //! save load does that).
 

@@ -84,10 +84,11 @@ impl ViewSource for Feed {
                     set: key.clone(),
                     index: 0,
                 },
-                blocks: Vec::new(),
+                blocks: std::sync::Arc::default(),
                 shade: ShadeChain::EMPTY,
                 blend: BlendOp::Opaque,
                 key: DrawKey::default(),
+                look: crate::rules::TileLook::default(),
             })
             .collect())
     }
@@ -148,7 +149,7 @@ fn camera_and_shake_once_per_frame_before_the_draws() {
     let mut seed = feed.seed;
     let (dx, dy) = shake_offsets(6, &mut seed);
     let cam = frame_camera(&world(1), &mut feed).unwrap().unwrap();
-    let still = Camera::new(FrameSize::D2RUST, OpenMode::NONE, PLAYER.client(), (0, 0));
+    let still = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, PLAYER.client(), (0, 0));
     assert_eq!(
         (cam.tile, cam.unit),
         (

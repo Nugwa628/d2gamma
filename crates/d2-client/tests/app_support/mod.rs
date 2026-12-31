@@ -722,3 +722,49 @@ pub fn operate_town_waypoint<C: Clock + Send + 'static>(
     }
     key
 }
+
+/// The art `playable` lacks: inventory panel stand-ins and the player's town-stand COF.
+pub fn add_play_art(stored: &mut Vec<(String, Vec<u8>)>) {
+    for name in [
+        "invchar6",
+        "800borderframe",
+        "goldcoinbtn",
+        "buysellbtn",
+        "inv_armor",
+        "inv_belt",
+        "inv_boots",
+        "inv_helm_glove",
+        "inv_ring_amulet",
+        "inv_weapons",
+    ] {
+        stored.push((
+            format!(r"data\global\ui\panel\{name}.dc6"),
+            test_fixtures::play::stand_in_dc6(),
+        ));
+    }
+    add_cofs(stored, r"chars\C0", &["TN"]);
+}
+
+/// Unarmed COFs of the unit whose folder is `unit`, for each of `modes`.
+pub fn add_cofs(stored: &mut Vec<(String, Vec<u8>)>, unit: &str, modes: &[&str]) {
+    let token = unit.rsplit('\\').next().unwrap_or(unit);
+    for mode in modes {
+        stored.push((
+            format!(r"data\global\{unit}\cof\{token}{mode}hth.cof"),
+            one_layer_cof(),
+        ));
+    }
+}
+
+/// COF bytes: one direction, one frame, one torso layer of weapon class `hth`.
+fn one_layer_cof() -> Vec<u8> {
+    let mut v = vec![1, 1, 1, 20, 0, 0, 0, 0];
+    for x in [-10i32, 10, -20, 0] {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    v.extend_from_slice(&256u32.to_le_bytes());
+    v.extend_from_slice(&[1, 0, 1, 0, 0]);
+    v.extend_from_slice(b"hth\0");
+    v.extend_from_slice(&[0, 1]);
+    v
+}

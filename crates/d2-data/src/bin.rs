@@ -272,16 +272,16 @@ fn check_server_files(set: &dyn TableFiles, table: &str) -> Result<(), LoadError
     Ok(())
 }
 
-/// How D2RUST's data checks apply to a game's tables
+/// How D2Gamma's data checks apply to a game's tables
 /// (`docs/plans/mods/seams.md` MS10).
 ///
-/// D2RUST's tables are checked against fixed row-count limits. A mod
+/// D2Gamma's tables are checked against fixed row-count limits. A mod
 /// game's tables may have more rows: under [`DataRules::Mod`] a table holds
 /// as many rows as its data has, up to the width of the ids that name its
 /// rows elsewhere in the records and in the simulation (MS10b).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum DataRules {
-    /// D2RUST's own checks.
+    /// D2Gamma's own checks.
     #[default]
     Original,
     /// A mod game's: row counts come from the loaded data.
@@ -311,7 +311,7 @@ impl DataRules {
     /// 9-bit stat id of the item bit layout) and `levels` at 1,023; under
     /// [`DataRules::Mod`] both reach 65,535, the width of the
     /// 16-bit ids that name them (0xFFFF stays free as "none"). Stats past
-    /// 510 can't ride in D2RUST's item bit layout; a mod game that puts
+    /// 510 can't ride in D2Gamma's item bit layout; a mod game that puts
     /// them on items needs its own layout (MS10c).
     pub fn max_count(self, name: &str) -> Option<usize> {
         let from_data = self == DataRules::Mod;
@@ -594,7 +594,7 @@ pub const AUTOMAP_TILE_NAMES: [&str; 20] = [
 ];
 
 /// The post-load count and content checks for
-/// `t`, given the tables loaded before it, under D2RUST's own rules.
+/// `t`, given the tables loaded before it, under D2Gamma's own rules.
 pub fn post_load_check(
     t: &BinTable,
     earlier: &[BinTable],
@@ -825,7 +825,7 @@ mod tests {
             post_load_check_with(t, e, &s, true, l).is_ok()
         };
         let (orig, data) = (DataRules::Original, DataRules::Mod);
-        // itemstatcost and levels: D2RUST's caps; a mod's reach 65,535.
+        // itemstatcost and levels: D2Gamma's caps; a mod's reach 65,535.
         let stats = table("itemstatcost", 600, 4);
         assert!(!ok(&stats, &[], orig));
         assert!(ok(&stats, &[], data));
@@ -837,7 +837,7 @@ mod tests {
         let lv = std::slice::from_ref(&levels);
         assert!(ok(&table("leveldefs", 2_000, 4), lv, data));
         assert!(!ok(&table("leveldefs", 1_999, 4), lv, data));
-        // states: D2RUST's byte; a mod's reach 65,535.
+        // states: D2Gamma's byte; a mod's reach 65,535.
         let states = table("states", 967, 4);
         assert!(!ok(&states, &[], orig));
         assert!(ok(&states, &[], data));

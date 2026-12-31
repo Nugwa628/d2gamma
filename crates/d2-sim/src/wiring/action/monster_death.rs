@@ -182,7 +182,7 @@ fn queue_update<X: Pending>(h: &mut ActionHooks<X>, game: &mut Game, unit: UnitI
 }
 
 /// The pack handover when a leader dies. The minion list is read
-/// from its head: new minions belong at the head where D2RUST appends,
+/// from its head: new minions belong at the head where D2Gamma appends,
 /// so the head is the vector's end.
 fn pack_handover(store: &mut AiStore, game: &Game, unit: UnitId) {
     let Some(c) = store.control(unit) else {

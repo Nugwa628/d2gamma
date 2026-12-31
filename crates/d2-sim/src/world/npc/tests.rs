@@ -1823,7 +1823,7 @@ fn personalize_at_drehya() {
         ]
     );
     assert_eq!(w.sent, [service_result(0x41, 6).to_vec()]);
-    // Failed duplicate: result 7, put back, stop (edge 6, D2RUST).
+    // Failed duplicate: result 7, put back, stop (edge 6, D2Gamma).
     w.no_dup = true;
     w.log.clear();
     w.sent.clear();
@@ -1943,7 +1943,7 @@ fn message_bytes() {
         b
     };
     assert_eq!(mask(&rec), m);
-    assert_eq!(m[3..7], [0, 0, 0, 0], "D2RUST writes 0");
+    assert_eq!(m[3..7], [0, 0, 0, 0], "D2Gamma writes 0");
     let rec = hex("2a 04 00 056cf619 36000000 bc010000");
     assert_eq!(mask(&rec), transaction(4, code::BOUGHT, 0x36, 0x1BC));
     assert_eq!(service_result(0x41, 6), [0x58, 0x41, 0, 0, 0, 6, 0]);
@@ -2021,7 +2021,7 @@ fn make_entity_move_sets_the_npc_ai_params() {
     assert_eq!(c.make_entity_move(&mut w, PLAYER, &msg59(6, 6, 1, 2)), 2);
 }
 
-/// A mod stash with 5 of `r01 ` (the MXL-style currency tab, cut down).
+/// A currency-tab mod stash with 5 of `r01 ` (cut down).
 #[derive(Debug, Default)]
 struct Runes(std::sync::Mutex<u32>);
 

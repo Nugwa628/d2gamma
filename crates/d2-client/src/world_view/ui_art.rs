@@ -19,7 +19,7 @@
 //!
 //! The pass always draws a text glyph at the output scale from the glyph
 //! cache ([`hd_text`]): an edge-aware enhancement of the loaded bitmap
-//! glyph, or with HD Text on the same character from D2RUST's shipped
+//! glyph, or with HD Text on the same character from D2Gamma's shipped
 //! outline font ([`hd_fonts`]); everything else is drawn from its own cel.
 //! Game and front end use the same cache through [`hd_text_art`]. Screens
 //! outside the game frame take their text as finished images

@@ -8,7 +8,7 @@
 //! (mode 6, owner = the target, 0x9D action 0x13) and the filler type.
 //! The server decides the outcome.
 //!
-//! D2RUST's own, unverified: the filler type test.
+//! D2Gamma's own, unverified: the filler type test.
 
 use crate::bridge::items::{self, mode, ItemView};
 use crate::bridge::world::ClientWorld;

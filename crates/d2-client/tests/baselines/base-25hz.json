@@ -1,0 +1,25 @@
+{
+  "rows": [
+    {
+      "frame": 2,
+      "rgba": "b4a2bbaddff9d662",
+      "state": "b16edcbed8ae813c"
+    },
+    {
+      "frame": 32,
+      "rgba": "b4a2bbaddff9d662",
+      "state": "b92546b0e09a4578"
+    },
+    {
+      "frame": 62,
+      "rgba": "b4a2bbaddff9d662",
+      "state": "f8b01bafdf34d728"
+    },
+    {
+      "frame": 122,
+      "rgba": "b4a2bbaddff9d662",
+      "state": "84d79848dfad3324"
+    }
+  ],
+  "tick_rate": 25
+}

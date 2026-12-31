@@ -4,35 +4,36 @@
 #   sh tools/server/server-build.sh linux     the Debian 13 package: tarball, .deb, SHA256SUMS
 #   sh tools/server/server-build.sh windows   the game server zip for Windows (cargo-xwin)
 #
-# Runs on Linux: Debian 13 for the Linux package, any Linux with cargo-xwin for the Windows zip.
-# The version is the game's (the d2-client crate's) plus the build
-# number $D2RUST_BUILD as a 4th part, as the programs report it. Output goes to dist/server/:
+# Runs on the CI server: in the server-build workflow (the d2gamma-ci image is Debian 13), or by
+# hand through scratch/remote.sh. The version is the game's (the d2-client crate's) plus the build
+# number $D2GAMMA_BUILD as a 4th part, as the programs report it. Output goes to dist/server/:
 #
-#   d2rust-server-<version>-linux-x86_64.tar.gz    d2rust-server-<version>/ with bin/, server-ctl,
-#   d2rust-server_<version>_amd64.deb               the config examples, systemd/, data/realms/<mod>/,
+#   d2gamma-server-<version>-linux-x86_64.tar.gz    d2gamma-server-<version>/ with bin/, server-ctl,
+#   d2gamma-server_<version>_amd64.deb               the config examples, systemd/, data/realms/<mod>/,
 #                                                   README.txt, VERSION and GLIBC (the newest glibc
 #                                                   the programs need); the .deb holds the same
-#                                                   folder as /opt/d2rust-server
-#   d2rust-node-<version>-windows-x86_64.zip       d2rust-node-<version>/ with the .exe files,
+#                                                   folder as /opt/d2gamma-server
+#   d2gamma-node-<version>-windows-x86_64.zip       d2gamma-node-<version>/ with the .exe files,
 #                                                   node-ctl.ps1, the config examples, README.txt
 #                                                   and version.json
 #   SHA256SUMS.linux / SHA256SUMS.windows          sha256sum lines of the packages above
 #
 # Linux builds must run on Debian 13 (glibc 2.41), so the programs never need a newer glibc than
-# Debian 13 has; SERVER_BUILD_ANY_OS=1 skips that check for a local try. Low CPU priority.
+# Debian 13 has; SERVER_BUILD_ANY_OS=1 skips that check for a local try. Low CPU priority: game
+# bug lanes and the test tools come first on the CI server.
 set -eu
 [ $# -eq 1 ] || { sed -n 2,5p "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 PLATFORM=$1
 HERE=$(cd "$(dirname "$0")" && pwd)
 LIST=$HERE/programs.txt
 OUT=dist/server
-# The Linux package's name is the server folder's on the box (~/d2rust-server).
-LINUX_NAME=d2rust-server
-WINDOWS_NAME=d2rust-node
+# The Linux package's name is the server folder's on the box (~/d2gamma-server).
+LINUX_NAME=d2gamma-server
+WINDOWS_NAME=d2gamma-node
 # Debian 13's glibc: no program may need a newer one.
 DEBIAN_GLIBC=2.41
 # The mod realms whose data folders the package lays out (data/realms/<mod>/realm.sqlite).
-MODS=d2rust
+MODS=d2gamma
 TARGET_DIR=${CARGO_TARGET_DIR:-target}
 case $PLATFORM in linux | windows) ;; *) echo "server-build.sh: linux or windows, not '$PLATFORM'" >&2; exit 2 ;; esac
 
@@ -48,7 +49,7 @@ programs() {
 # servers match exactly) plus the build number.
 crate=$(cargo pkgid -p d2-client | sed 's/.*[#@]//')
 expr "$crate" : '[0-9]*\.[0-9]*\.[0-9]*$' >/dev/null || die "unexpected d2-client version '$crate'"
-VERSION=$crate.${D2RUST_BUILD:-0}
+VERSION=$crate.${D2GAMMA_BUILD:-0}
 pkgs=$(programs | awk '{ printf " -p %s", $2 }')
 rm -rf "$OUT/stage-$PLATFORM"
 mkdir -p "$OUT"
@@ -90,13 +91,13 @@ if [ "$PLATFORM" = linux ]; then
     cp "$HERE/server-ctl" "$stage/server-ctl"
     chmod -R u=rwX,go=rX "$stage"
     chmod 755 "$stage/server-ctl" "$stage"/bin/*
-    # The user units, as server-ctl setup writes them for ~/d2rust-server.
-    D2RUST_SERVER_HOME='%h/d2rust-server' bash "$HERE/server-ctl" units "$stage/systemd"
+    # The user units, as server-ctl setup writes them for ~/d2gamma-server.
+    D2GAMMA_SERVER_HOME='%h/d2gamma-server' bash "$HERE/server-ctl" units "$stage/systemd"
     for mod in $MODS; do mkdir -p "$stage/data/realms/$mod"; done
     echo "$VERSION" >"$stage/VERSION"
     echo "$glibc" >"$stage/GLIBC"
     cat >"$stage/README.txt" <<EOF
-D2RUST server $VERSION for Linux (Debian 13, x86-64; needs glibc $glibc or newer)
+D2Gamma server $VERSION for Linux (Debian 13, x86-64; needs glibc $glibc or newer)
 
 bin/                 the server programs: $(programs | awk '{ printf "%s ", $1 }')
 server-ctl           runs them without root: setup, install, upgrade, start, stop, status, ...
@@ -106,14 +107,14 @@ data/realms/<mod>/   one folder per mod realm; its realm.sqlite holds that mod's
                      and economy (accounts stay in data/accounts.sqlite)
 
 First install, as the service user: unpack this folder, then
-  ./server-ctl setup && ./server-ctl install bin/$LINUX_NAME
-Later versions, on the box: ~/d2rust-server/server-ctl upgrade <version>
-The whole guide is tools/server/README.md in the D2RUST repository.
+  ./server-ctl setup && ./server-ctl install bin/d2gamma-realm
+Later versions, on the box: ~/d2gamma-server/server-ctl upgrade <version>
+The whole guide is tools/server/README.md in the D2Gamma repository.
 EOF
     check_contents "$stage"
     tarball=$name-linux-x86_64.tar.gz
     tar -C "$OUT/stage-linux" --sort=name --owner=0 --group=0 --numeric-owner -czf "$OUT/$tarball" "$name"
-    # The .deb: the same folder under /opt/d2rust-server (dpkg-deb, in the image and on Debian).
+    # The .deb: the same folder under /opt/d2gamma-server (dpkg-deb, in the image and on Debian).
     deb=${LINUX_NAME}_${VERSION}_amd64.deb
     droot=$OUT/stage-linux/deb
     mkdir -p "$droot/DEBIAN" "$droot/opt"
@@ -126,7 +127,7 @@ Maintainer: Nugwa <nugwa@users.noreply.invalid>
 Depends: libc6 (>= $glibc)
 Section: games
 Priority: optional
-Description: D2RUST multiplayer server programs
+Description: D2Gamma multiplayer server programs
  The server programs, server-ctl, the config examples and the systemd user units, in
  /opt/$LINUX_NAME. Run /opt/$LINUX_NAME/server-ctl setup as the service user.
 EOF
@@ -150,7 +151,7 @@ else
     cp "$HERE/node-ctl.ps1" "$stage/"
     printf '{"version":"%s","programs":[%s]}\n' "$VERSION" "$progs" >"$stage/version.json"
     cat >"$stage/README.txt" <<EOF
-D2RUST game server $VERSION for Windows (x86-64)
+D2Gamma game server $VERSION for Windows (x86-64)
 
 The game client starts it for "Host on my PC"; it can also run on its own as an official game
 server. Run a program with --version to see its version.

@@ -71,7 +71,7 @@ pub struct SkillHover {
     /// The icon's cel draw point (left, bottom row).
     pub at: Point,
     /// The box lies above the icon (the select list at the screen bottom,
-    /// D2RUST's own, unverified).
+    /// D2Gamma's own, unverified).
     pub above: bool,
     /// A point can be spent on the skill now; else the
     /// skill tree's state is −1.

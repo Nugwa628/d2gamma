@@ -781,8 +781,8 @@ fn baal_tentacle_spawn_info_for_other_keys() {
 
 #[test]
 fn lightning_fan_with_a_step_of_zero_or_less_stops_and_reports() {
-    // Edge case 1 (D2RUST decision): the base game never ends
-    // the loop for a step ≤ 0; D2RUST creates the i = 0 missile the
+    // Edge case 1 (D2Gamma decision): the base game never ends
+    // the loop for a step ≤ 0; D2Gamma creates the i = 0 missile the
     // base game makes first, no further one, and reports the fault.
     let t = tabs(body_rec(), Code::new(), 600);
     for (step, ring) in [(0, false), (-3, false), (0, true), (-1, true)] {

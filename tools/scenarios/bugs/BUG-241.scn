@@ -1,0 +1,22 @@
+scenario 2
+tick_rate 25
+# BUG-241: the portal in the true tomb takes the player to Duriel's lair.
+name bug-241-duriel-portal
+seed 1234
+end 860
+# The staff goes in by message, because the window for it does not open (ui-05).
+allow conservation
+char class 4
+char level 80
+char area 1 67
+at 0 dev god on
+at 1 dev item hst
+at 2 poke goto preset 67 2:152
+at 60 msg RemoveItemFromBuffer item=1
+at 70 msg InteractWithEntity type=2 id=@2:152
+at 90 msg StaffInOrifice orifice=@2:152 item=1 action=3
+at 590 check count(object, 100) == 1
+at 600 poke goto unit 2:100
+at 660 msg InteractWithEntity type=2 id=@2:100
+at 750 msg InteractWithEntity type=2 id=@2:100
+at 840 check player.area == 73

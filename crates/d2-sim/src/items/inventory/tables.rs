@@ -240,6 +240,8 @@ pub struct ItemUseTables {
     /// `itemstatcost` `maxstat` (+0x32, i16; −1 = none) by stat id: the
     /// cap of a direct add (`len` ≤ 0).
     pub maxstat: Vec<i16>,
+    /// `cstate1` / `cstate2` by item record (−1 = none).
+    pub cstate: Vec<[i16; 2]>,
 }
 
 fn typed<T: Record>(f: &FixedSet) -> Result<Vec<T>, TableError> {
@@ -250,9 +252,18 @@ fn typed<T: Record>(f: &FixedSet) -> Result<Vec<T>, TableError> {
 impl InvTables {
     /// Projects the fixed-up table set (`d2_data::fixup::apply`).
     pub fn from_fixed(f: &FixedSet) -> Result<Self, TableError> {
-        let mut items: Vec<InvItemRec> = typed::<Weapons>(f)?.iter().map(Into::into).collect();
-        items.extend(typed::<Armor>(f)?.iter().map(InvItemRec::from));
-        items.extend(typed::<Misc>(f)?.iter().map(InvItemRec::from));
+        let weapons = typed::<Weapons>(f)?;
+        let armor = typed::<Armor>(f)?;
+        let misc = typed::<Misc>(f)?;
+        let mut items: Vec<InvItemRec> = weapons.iter().map(Into::into).collect();
+        items.extend(armor.iter().map(InvItemRec::from));
+        items.extend(misc.iter().map(InvItemRec::from));
+        let mut cstate: Vec<[i16; 2]> = weapons
+            .iter()
+            .map(|r| [r.cstate1 as i16, r.cstate2 as i16])
+            .collect();
+        cstate.extend(armor.iter().map(|r| [r.cstate1 as i16, r.cstate2 as i16]));
+        cstate.extend(misc.iter().map(|r| [r.cstate1 as i16, r.cstate2 as i16]));
         Ok(InvTables {
             grids: typed::<Inventory>(f)?
                 .iter()
@@ -272,6 +283,7 @@ impl InvTables {
                     .iter()
                     .map(|r| r.maxstat as i16)
                     .collect(),
+                cstate,
             },
         })
     }

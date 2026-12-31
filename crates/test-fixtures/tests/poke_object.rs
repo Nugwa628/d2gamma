@@ -1,4 +1,4 @@
-//! `poke object` on D2RUST creates the object the way the game's own
+//! `poke object` on D2Gamma creates the object the way the game's own
 //! objects are created (`View::create_object`, the population's and the
 //! quests' path): the allocator with the per-kind init
 //! (the control record, the InitFn on the control seed) before the add,

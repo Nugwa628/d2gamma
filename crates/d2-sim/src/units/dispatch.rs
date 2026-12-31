@@ -352,7 +352,7 @@ fn fraction_update<H: UnitHooks>(sim: &mut Sim<'_>, hooks: &mut H, unit: UnitId)
 ///
 /// TODO(regeneration conditions): one reading has the
 /// stamina and mana steps run under a test; the stat-list rules list the
-/// three steps unconditionally. D2RUST follows the stat-list rules (the owner of
+/// three steps unconditionally. D2Gamma follows the stat-list rules (the owner of
 /// the internals). The fraction update is read as part of the r ≠ 0
 /// branch.
 pub fn player_regen<H: UnitHooks>(

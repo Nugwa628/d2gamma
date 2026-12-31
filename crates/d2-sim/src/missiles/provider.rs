@@ -2,21 +2,21 @@
 //! server-do and server-hit functions.
 //!
 //! A `missiles.txt` row names its server-do (`SrvDoFunc`) and server-hit
-//! (`SrvHitFunc`) functions by index. The mod answers first and D2RUST's
+//! (`SrvHitFunc`) functions by index. The mod answers first and D2Gamma's
 //! own body runs when it doesn't:
-//! - **Slots.** [`MissileProvider::has`] adds indices past D2RUST's
+//! - **Slots.** [`MissileProvider::has`] adds indices past D2Gamma's
 //!   tables (server-do 1-52, server-hit 1-70) and fills its empty ones;
 //!   the class handler and the hit handler call a slot only when one of
 //!   the two has it.
 //! - **Bodies.** Every server-do and server-hit call goes through
 //!   [`crate::missiles::catalogue::run_srv_do`] /
 //!   [`crate::missiles::catalogue::run_srv_hit`], including the calls one
-//!   D2RUST body makes to another, which ask [`MissileProvider::srv_do`] /
+//!   D2Gamma body makes to another, which ask [`MissileProvider::srv_do`] /
 //!   [`MissileProvider::srv_hit`] first. A mod body returning `Some`
-//!   replaces D2RUST's for that index wherever it is reached.
+//!   replaces D2Gamma's for that index wherever it is reached.
 //!
-//! The bodies get the same world D2RUST's do, as a `dyn` world, so they
-//! can call D2RUST's missile helpers and bodies. They must stay
+//! The bodies get the same world D2Gamma's do, as a `dyn` world, so they
+//! can call D2Gamma's missile helpers and bodies. They must stay
 //! deterministic: no I/O, no clock, no floats in game state, draws only
 //! from the game's seeds.
 
@@ -37,10 +37,10 @@ pub enum MissileSlot {
 }
 
 /// A mod game's missile functions (MS6). Every method's default leaves
-/// D2RUST's behaviour.
+/// D2Gamma's behaviour.
 pub trait MissileProvider: Send + Sync + Debug {
     /// Whether the mod has a body for `index` of `slot`. The handlers
-    /// call a slot past D2RUST's table, or an empty one of it, only when
+    /// call a slot past D2Gamma's table, or an empty one of it, only when
     /// this says so.
     fn has(&self, slot: MissileSlot, index: i16) -> bool {
         let _ = (slot, index);
@@ -48,7 +48,7 @@ pub trait MissileProvider: Send + Sync + Debug {
     }
 
     /// Server-do `index` for missile `m`: `Some(result)` replaces
-    /// D2RUST's body (2 removes the missile); `None` runs D2RUST's.
+    /// D2Gamma's body (2 removes the missile); `None` runs D2Gamma's.
     fn srv_do(
         &self,
         game: &mut Game,
@@ -62,7 +62,7 @@ pub trait MissileProvider: Send + Sync + Debug {
 
     /// Server-hit `index` for missile `m` hitting `unit` (`None` = the
     /// floor), with the hit handler's current result `c`: `Some(result)`
-    /// replaces D2RUST's body; `None` runs D2RUST's.
+    /// replaces D2Gamma's body; `None` runs D2Gamma's.
     fn srv_hit(
         &self,
         game: &mut Game,
@@ -77,7 +77,7 @@ pub trait MissileProvider: Send + Sync + Debug {
     }
 
     /// The collide entry (unit callback and collision mask) of
-    /// `CollideType` `mode`; `None`: D2RUST's table, a type past it read
+    /// `CollideType` `mode`; `None`: D2Gamma's table, a type past it read
     /// as its last ([`crate::missiles::collide`]). A mod game's data keeps
     /// types past 8, so this gives the mod its own.
     fn collide_mode(&self, mode: u8) -> Option<CollideMode> {
@@ -87,8 +87,8 @@ pub trait MissileProvider: Send + Sync + Debug {
 
     /// Fills the damage new missile `req.missile` carries from its
     /// creation (its damage stats and data flags): `Some(bits)` replaces
-    /// D2RUST's fill, `bits` are the missile data flag bits to set;
-    /// `None` runs D2RUST's. The fill's reads are
+    /// D2Gamma's fill, `bits` are the missile data flag bits to set;
+    /// `None` runs D2Gamma's. The fill's reads are
     /// [`crate::missiles::fill::MissileFill`] on the world.
     fn fill_damage(
         &self,

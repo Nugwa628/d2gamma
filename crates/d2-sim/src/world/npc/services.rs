@@ -210,6 +210,7 @@ fn socket<W: NpcWorld + NpcVendors>(w: &mut W, player: UnitId, g: u32, input: Un
         refuse(w, player, g, input);
         return;
     }
+    w.free_removed(input);
     w.set_item_flag(dup, FLAG_SOCKETED);
     let max = w.max_sockets(dup);
     let quality = w.item_facts(dup).quality;
@@ -226,7 +227,7 @@ fn socket<W: NpcWorld + NpcVendors>(w: &mut W, player: UnitId, g: u32, input: Un
 fn personalize<W: NpcWorld + NpcVendors>(w: &mut W, player: UnitId, g: u32, input: UnitId) {
     let Some(dup) = w.duplicate(player, input) else {
         // Edge case 6: the original continues with a null duplicate;
-        // D2RUST stops after the refusal (Open question 4).
+        // D2Gamma stops after the refusal (Open question 4).
         refuse(w, player, g, input);
         return;
     };
@@ -234,6 +235,7 @@ fn personalize<W: NpcWorld + NpcVendors>(w: &mut W, player: UnitId, g: u32, inpu
         refuse(w, player, g, input);
         return;
     }
+    w.free_removed(input);
     w.repair(dup);
     w.set_item_page(dup, 0);
     w.place_or_drop(player, dup);
@@ -253,7 +255,7 @@ pub(super) fn respec<W: NpcWorld>(w: &mut W, player: UnitId, difficulty: u8) {
         }
     }
     if w.quest_flags(player).get(41, 1) {
-        // Skills (`0x00570360`) then stats (`0x00570C80`), in that order.
+        // Reset skills before stats so item/passive refreshes see the cleared skill list.
         w.reset_skills(player);
         w.reset_stats(player);
         w.respec_sound(player);

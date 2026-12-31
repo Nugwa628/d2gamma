@@ -90,7 +90,7 @@ fn at(w: &ClientWorld) -> ClientPos {
 fn framed(w: &ClientWorld) -> WorldFrame {
     WorldFrame {
         camera: Some(crate::rules::camera::Camera::new(
-            FrameSize::D2RUST,
+            FrameSize::D2GAMMA,
             OpenMode::NONE,
             at(w),
             (0, 0),

@@ -4,13 +4,13 @@
 //! handed out by [`super::ModRules::events`]: the game created and freed,
 //! a player joined, a unit killed, a periodic tick, a level entered and a
 //! chat line that may be the mod's command. Each hook runs at a fixed
-//! point, after D2RUST's own work for that point (the chat command, which
+//! point, after D2Gamma's own work for that point (the chat command, which
 //! may take the line, is asked before the line goes out). Under
 //! [`super::Ruleset::Original`] nothing is asked.
 //!
 //! A hook acts on the game through an [`EventHost`]. Per-game and
 //! per-player state a mod keeps lives in its own `ModRules` object (behind
-//! its own lock) and in its own saves, never in D2RUST's; a mod game that
+//! its own lock) and in its own saves, never in D2Gamma's; a mod game that
 //! keeps such state makes one object per game
 //! ([`super::ModRules::for_game`]). Hooks stay
 //! deterministic: no I/O, no clock, randomness only from a unit's seed.
@@ -182,7 +182,7 @@ pub trait EventHooks: Send + Sync + Debug {
         let _ = (h, killer, victim);
     }
     /// A skill of `owner` at skill level `level` made `pet` (a summon, a
-    /// raised or a revived monster), after D2RUST's whole skill function:
+    /// raised or a revived monster), after D2Gamma's whole skill function:
     /// the pet's stats, skills and pet-list entry are set.
     fn pet_summoned(
         &self,
@@ -217,12 +217,12 @@ pub trait EventHooks: Send + Sync + Debug {
         Default::default()
     }
     /// `player` entered level `to`, from level `from` (`None`: the
-    /// player's first level in the game), after D2RUST's level change.
+    /// player's first level in the game), after D2Gamma's level change.
     fn level_entered(&self, h: &mut dyn EventHost, player: UnitId, from: Option<u32>, to: u32) {
         let _ = (h, player, from, to);
     }
     /// `player` is about to move from level `from` (`None`: no level) to
-    /// level `to` `by` a warp tile, a waypoint or a portal, after D2RUST's
+    /// level `to` `by` a warp tile, a waypoint or a portal, after D2Gamma's
     /// own checks passed. `false` refuses: the player stays where it is,
     /// as for any refused move; the hook tells the player why (its own
     /// message through [`EventHost::send`]).
@@ -252,7 +252,7 @@ pub trait EventHooks: Send + Sync + Debug {
         let _ = (h, player);
     }
     /// The summon `pet` of `owner` joined its owner's pets, as pet type
-    /// `pet_type` (`pettype` row), after D2RUST's summon setup.
+    /// `pet_type` (`pettype` row), after D2Gamma's summon setup.
     fn pet_created(&self, h: &mut dyn EventHost, owner: UnitId, pet: UnitId, pet_type: i32) {
         let _ = (h, owner, pet, pet_type);
     }

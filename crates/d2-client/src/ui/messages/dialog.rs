@@ -599,7 +599,7 @@ impl DialogUi {
 
     /// The skip handlers.
     /// `cb` is what the end callback returns with stack argument 0 and 1:
-    /// D2RUST applies the callback's effects after the step, so its owner
+    /// D2Gamma applies the callback's effects after the step, so its owner
     /// decides the return before.
     pub fn skip_event(&mut self, ev: SkipEvent, now: u32, cb: [u32; 2]) -> SkipOutcome {
         match ev {

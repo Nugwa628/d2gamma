@@ -79,7 +79,7 @@ pub fn kick<W: BodyWorld>(
     let Some(tg) = target(w, u) else {
         return 0;
     };
-    // An invalid skill reads a null record: fatal in the base game; D2RUST
+    // An invalid skill reads a null record: fatal in the base game; D2Gamma
     // refuses.
     let Some(r) = rec(t, skill) else {
         return 0;

@@ -150,7 +150,7 @@ fn akara_on_screen(app: &App) -> (u32, Point) {
         .position()
         .expect("predicted player");
     let cam = Camera::new(
-        FrameSize::D2RUST,
+        FrameSize::D2GAMMA,
         OpenMode::NONE,
         moving_to_client(at.0, at.1),
         (0, 0),

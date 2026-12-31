@@ -7,9 +7,9 @@
 //! colours. [`ControlsScreen`] adapts it to the front-end shell: a control
 //! per key (capture), per visible key cell (click-to-edit) and per button.
 //!
-//! Persistence is D2RUST's own: Accept writes `controls.toml` over the `dev`
+//! Persistence is D2Gamma's own: Accept writes `controls.toml` over the `dev`
 //! preset; [`saved_bindings`] is what play input loads. Everything not in the
-//! specs is `D2RUST's own, unverified`.
+//! specs is `D2Gamma's own, unverified`.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -541,7 +541,7 @@ const TRACK_FRAMES: i32 = 21;
 /// (c 193), Default x 364..=434 (c 399), Accept x 573..=637 (c 605), so the
 /// half widths are 32, 35 and 32 for the English install;
 /// deriving them from the label width is
-/// a D2RUST refactor that must give the same numbers.
+/// a D2Gamma refactor that must give the same numbers.
 pub(crate) const BTN_HALF: [i32; 3] = [32, 35, 32];
 /// Rows of a button hit box: T + 329..= T + 367 (measured, both ends in: y 399
 /// and 437 hover Cancel, 398 and 438 do not).
@@ -550,7 +550,7 @@ pub(crate) const BTN_H: i32 = 39;
 /// placement; wider than any label).
 pub(crate) const BTN_TEXT_BLOCK: i32 = 240;
 
-/// Display name of a key (D2RUST's own: the game's names are localised).
+/// Display name of a key (D2Gamma's own: the game's names are localised).
 pub fn vk_name(vk: u16) -> String {
     match vk_to_key(vk) {
         Some(k) => k.name().to_string(),
@@ -558,7 +558,7 @@ pub fn vk_name(vk: u16) -> String {
     }
 }
 
-// ---- controls.toml bridge (D2RUST's own) ----------------------------------
+// ---- controls.toml bridge (D2Gamma's own) ----------------------------------
 
 /// The table → effective play bindings: the `original` preset with every
 /// command replaced by its (slot 1, slot 0) keys; the actions that are
@@ -616,10 +616,10 @@ pub fn overlay_bindings(t: &mut BindingTable, b: &Bindings) {
 
 /// `controls.toml`: in the player's D2Gamma folder, next to `settings.toml`
 /// ([`crate::user_dir::controls_file`]). This screen saves it and play
-/// loads it, so a rebind is what the next game uses. `D2RUST_CONFIG_DIR`
+/// loads it, so a rebind is what the next game uses. `D2GAMMA_CONFIG_DIR`
 /// names another folder for it (tests).
 pub fn config_path() -> Option<PathBuf> {
-    match crate::launch::env_os("D2RUST_CONFIG_DIR").filter(|d| !d.is_empty()) {
+    match crate::launch::env_os("D2GAMMA_CONFIG_DIR").filter(|d| !d.is_empty()) {
         Some(dir) => Some(PathBuf::from(dir).join("controls.toml")),
         None => Some(crate::user_dir::controls_file()),
     }
@@ -702,7 +702,7 @@ impl ControlsScreen {
             Done::Cancel => Some(Trigger::Exit),
             Done::Accept => {
                 if let Some(p) = &self.path {
-                    // D2RUST's own: a failed write is logged, the screen closes.
+                    // D2Gamma's own: a failed write is logged, the screen closes.
                     if let Err(e) = save_table(self.model.borrow().table(), p) {
                         eprintln!("controls: {e}");
                     }
@@ -818,7 +818,7 @@ impl Screen for ControlsScreen {
     }
 
     fn overlay(&mut self, now_ms: u64, _adv: &dyn Fn(u16, &[u16]) -> i32) -> Vec<DrawItem> {
-        // D2RUST's own, unverified: text colour and the `boxpieces` border art
+        // D2Gamma's own, unverified: text colour and the `boxpieces` border art
         // are not carried by `DrawItem`.
         let list = self.model.borrow_mut().draw_list(now_ms, self.pointer);
         list.into_iter()

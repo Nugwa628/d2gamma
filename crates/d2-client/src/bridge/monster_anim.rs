@@ -761,68 +761,190 @@ pub fn mode_missile(
     Ok(())
 }
 
-/// The umod phase-2 hooks of the monster update
-/// (after the mode missile step),
-/// their client missiles (created at (x, y), skill 0, level 1, owner U): for
-/// each of the 9 umod bytes in order, umod 9 `fire` and 31 `goboom` when
-/// U is unique (type flag 0x08), in DT (mode 0) and on frame 4 (+0x44 >>
-/// 8): at (x, y) = U's sub-tile and the four diagonal points (x + 1, y +
-/// 1), (x + 1, y − 1), (x − 1, y + 1), (x − 1, y − 1), five missiles 117
-/// `monstercorpseexplode` (umod 9 only), then five 82 `fireexplosion`;
-/// umod 40 with no test, missiles 117 then 545 at (x, y).
-/// The sounds are the audio layer's (`audio::triggers::hooks`).
+pub(crate) const FLAG_LE_HIT: u8 = 0x20;
+
+pub(crate) fn spawn_directional_missiles(
+    w: &mut ClientWorld,
+    inputs: &ModelInputs,
+    key: UnitKey,
+    class: u32,
+    level: i32,
+) -> Result<(), super::dispatch::HandlerError> {
+    use super::client_missiles::{create, flag, CreateRecord};
+    const MISSILE_LIGHTUNIQUE: u32 = 195;
+    const DIRS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+    let Some(u) = w.units.get(&key) else {
+        return Ok(());
+    };
+    if class == MISSILE_LIGHTUNIQUE {
+        let ok =
+            matches!(&u.kind, super::world::KindData::Monster(m) if m.flags & FLAG_LE_HIT != 0);
+        if !ok {
+            return Ok(());
+        }
+    }
+    let (x, y) = u.cell();
+    let (x, y) = (i32::from(x), i32::from(y));
+    let level = if level == 0 { 1 } else { level };
+    let dir = super::client_do::owner_dir64(w, key);
+    for (dx, dy) in DIRS {
+        for _ in 0..2 {
+            let rec = CreateRecord {
+                flags: flag::POSITION | flag::TARGET_ABSOLUTE,
+                owner: Some(key),
+                class,
+                x,
+                y,
+                tx: x + dx,
+                ty: y + dy,
+                level,
+                owner_dir64: dir,
+                ..CreateRecord::default()
+            };
+            if let Some(mk) = create(w, &inputs.tables.missiles, &rec, inputs.high_light_quality)? {
+                if let Some(m) = w.objclient.missiles.get_mut(&mk) {
+                    if m.total >= 0x4E {
+                        m.total = 0x4D;
+                        m.current = 0x4D;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Phase-2 umod hooks of the monster update (after the mode missile step).
 pub fn umod_phase2(
     w: &mut ClientWorld,
     inputs: &ModelInputs,
     key: UnitKey,
 ) -> Result<(), super::dispatch::HandlerError> {
     use super::client_missiles::{create, flag, CreateRecord};
-    const CORPSE_EXPLODE: u32 = 117;
+    const EXPLODING_ARROW_EXP: u32 = 42;
     const FIRE_EXPLOSION: u32 = 82;
+    const NOVA: u32 = 90;
+    const CORPSE_EXPLODE: u32 = 117;
+    const COLD_VEL_ROW: usize = 119;
+    const CORPSE_POISON_CLOUD: u32 = 155;
+    const COLD_UNIQUE: u32 = 194;
+    const LIGHT_UNIQUE: u32 = 195;
+    const BUG_LIGHTNING: u32 = 225;
+    const SUICIDE_CORPSE: u32 = 426;
+    const SUICIDE_FIRE: u32 = 427;
+    const SUICIDE_ICE: u32 = 428;
     const PAIN_WORM: u32 = 545;
+    const OVERLAY_DURIELDEAD_FWD: u16 = 52;
+    const OVERLAY_DURIELDEAD_REAR: u16 = 156;
     let Some(u) = w.units.get(&key) else {
         return Ok(());
     };
     let super::world::KindData::Monster(m) = &u.kind else {
         return Ok(());
     };
-    let (umods, unique) = (m.umods, m.flags & 8 != 0);
-    let due = unique && u.mode == 0 && u.frame >> 8 == 4;
+    let (umods, unique, mode, frame, class) =
+        (m.umods, m.flags & 8 != 0, u.mode, u.frame >> 8, u.class);
+    let level = u.stat(12);
     let (x, y) = u.cell();
-    let (x, y) = (i32::from(x), i32::from(y));
+    let (ix, iy) = (i32::from(x), i32::from(y));
     let pts = [
-        (x, y),
-        (x + 1, y + 1),
-        (x + 1, y - 1),
-        (x - 1, y + 1),
-        (x - 1, y - 1),
+        (ix, iy),
+        (ix + 1, iy + 1),
+        (ix + 1, iy - 1),
+        (ix - 1, iy + 1),
+        (ix - 1, iy - 1),
     ];
-    let mut classes: Vec<(u32, (i32, i32))> = Vec::new();
-    for umod in umods {
-        match umod {
-            9 | 31 if due => {
-                if umod == 9 {
-                    classes.extend(pts.iter().map(|&p| (CORPSE_EXPLODE, p)));
-                }
-                classes.extend(pts.iter().map(|&p| (FIRE_EXPLOSION, p)));
-            }
-            40 => classes.extend([(CORPSE_EXPLODE, (x, y)), (PAIN_WORM, (x, y))]),
-            _ => {}
-        }
-    }
     let dir = super::client_do::owner_dir64(w, key);
-    for (class, (x, y)) in classes {
+    let spawn_at = |w: &mut ClientWorld, mclass: u32, px: i32, py: i32, lvl: i32| {
         let rec = CreateRecord {
             flags: flag::POSITION,
             owner: Some(key),
-            class,
-            x,
-            y,
-            level: 1,
+            class: mclass,
+            x: px,
+            y: py,
+            level: lvl,
             owner_dir64: dir,
             ..CreateRecord::default()
         };
-        create(w, &inputs.tables.missiles, &rec, inputs.high_light_quality)?;
+        create(w, &inputs.tables.missiles, &rec, inputs.high_light_quality)
+    };
+    for umod in umods {
+        match umod {
+            9 | 31 if unique && mode == 0 && frame == 4 => {
+                if umod == 9 {
+                    for &(px, py) in &pts {
+                        spawn_at(w, CORPSE_EXPLODE, px, py, 1)?;
+                    }
+                }
+                for &(px, py) in &pts {
+                    spawn_at(w, FIRE_EXPLOSION, px, py, 1)?;
+                }
+            }
+            10 if mode == 0 && frame == 4 => {
+                spawn_at(w, CORPSE_POISON_CLOUD, ix, iy, level)?;
+            }
+            11 if mode == 0 && frame == 13 => {
+                super::client_do::add_unit_overlay(w, inputs, key, OVERLAY_DURIELDEAD_FWD, 5);
+                super::client_do::add_unit_overlay(w, inputs, key, OVERLAY_DURIELDEAD_REAR, 5);
+                if let Some(u) = w.units.get_mut(&key) {
+                    u.action_frame = 0;
+                }
+            }
+            17 if unique && mode == 3 && frame == 2 => {
+                spawn_directional_missiles(w, inputs, key, LIGHT_UNIQUE, level >> 1)?;
+            }
+            18 if unique && mode == 0 && frame == 4 => {
+                let vel = inputs
+                    .tables
+                    .missiles
+                    .get(COLD_VEL_ROW)
+                    .map(|r| r.vel)
+                    .filter(|&v| v != 0)
+                    .or_else(|| {
+                        inputs
+                            .tables
+                            .missiles
+                            .get(COLD_UNIQUE as usize)
+                            .map(|r| r.vel)
+                    })
+                    .unwrap_or(0);
+                super::client_do::ring_at(w, inputs, key, key, COLD_UNIQUE, 0, level, vel)?;
+            }
+            20 if matches!(mode, 0 | 3) && frame == 2 => {
+                spawn_directional_missiles(w, inputs, key, BUG_LIGHTNING, level)?;
+            }
+            32 if mode == 0 && frame == 4 => {
+                spawn_at(w, EXPLODING_ARROW_EXP, ix, iy, 1)?;
+            }
+            33 if mode == 0 && frame == 4 => {
+                let diff = usize::from(w.difficulty.min(2));
+                let aip1 = inputs
+                    .tables
+                    .monsters
+                    .get(class as usize)
+                    .and_then(|c| c.as_ref())
+                    .map_or(0, |c| c.aip1[diff]);
+                if aip1 == 1 {
+                    spawn_at(w, SUICIDE_FIRE, ix, iy, 1)?;
+                } else if aip1 >= 2 {
+                    spawn_at(w, SUICIDE_ICE, ix, iy, 1)?;
+                }
+                spawn_at(w, SUICIDE_CORPSE, ix, iy, 1)?;
+            }
+            40 => {
+                spawn_at(w, CORPSE_EXPLODE, ix, iy, 1)?;
+                spawn_at(w, PAIN_WORM, ix, iy, 1)?;
+            }
+            42 if mode == 0 => {
+                let vel = inputs
+                    .tables
+                    .missiles
+                    .get(NOVA as usize)
+                    .map_or(0, |r| r.vel);
+                super::client_do::ring_at(w, inputs, key, key, NOVA, 0, level, vel)?;
+            }
+            _ => {}
+        }
     }
     Ok(())
 }
@@ -1538,7 +1660,7 @@ mod tests {
         let player =
             crate::rules::camera::moving_to_client((5143 << 16) | 0x8000, (4263 << 16) | 0x8000);
         let cam = crate::rules::camera::Camera::new(
-            crate::rules::camera::FrameSize::D2RUST,
+            crate::rules::camera::FrameSize::D2GAMMA,
             crate::rules::camera::OpenMode::NONE,
             player,
             (0, 0),
@@ -1549,5 +1671,122 @@ mod tests {
         w.units.get_mut(&key).unwrap().position = Some((5153, 4263));
         death_snap(&mut w, &inputs);
         assert_eq!(w.units[&key].path_dir, Some(24), "on screen: snapped");
+    }
+
+    fn umod_world(
+        class: u32,
+        flags: u8,
+        umods: [u8; 9],
+        mode: u32,
+        frame: i32,
+    ) -> (ClientWorld, ModelInputs, UnitKey) {
+        let mut inputs = ModelInputs::default();
+        inputs.tables.missiles = vec![
+            crate::bridge::client_missiles::ClientMissileRow {
+                vel: 12,
+                range: 20,
+                ..Default::default()
+            };
+            700
+        ];
+        inputs.tables.monsters = vec![None; (class as usize + 1).max(600)];
+        inputs.tables.monsters[class as usize] = Some(MonsterClass {
+            aip1: [1, 2, 0],
+            ..MonsterClass::default()
+        });
+        let key = UnitKey::new(MONSTER, 77);
+        let mut u = ClientUnit::new(key);
+        u.class = class;
+        u.mode = mode;
+        u.frame = frame << 8;
+        u.position = Some((100, 100));
+        u.stats.insert(12, 10);
+        u.kind =
+            crate::bridge::world::KindData::Monster(Box::new(crate::bridge::world::MonsterData {
+                flags,
+                umods,
+                ..Default::default()
+            }));
+        let mut w = ClientWorld::default();
+        w.units.insert(key, u);
+        (w, inputs, key)
+    }
+
+    fn missile_classes(w: &ClientWorld) -> Vec<u32> {
+        w.objclient
+            .set_c
+            .values()
+            .filter(|u| u.key.unit_type == crate::bridge::world::MISSILE)
+            .map(|u| u.class)
+            .collect()
+    }
+
+    #[test]
+    fn umod_phase2_death_novas_and_clouds() {
+        // Cold Enchanted (18) spawns a 64-missile frost nova ring at death frame 4.
+        let (mut w, inputs, key) = umod_world(19, 8, [18, 0, 0, 0, 0, 0, 0, 0, 0], 0, 4);
+        umod_phase2(&mut w, &inputs, key).unwrap();
+        let classes = missile_classes(&w);
+        assert_eq!(classes.len(), 64);
+        assert!(classes.iter().all(|&c| c == 194));
+
+        // Poison death (10) and exploding arrow death (32) fire at death frame 4.
+        let (mut w, inputs, key) = umod_world(19, 0, [10, 32, 0, 0, 0, 0, 0, 0, 0], 0, 4);
+        umod_phase2(&mut w, &inputs, key).unwrap();
+        assert_eq!(missile_classes(&w), vec![155, 42]);
+
+        // Lightning nova (42) spawns 64 nova missiles in death mode.
+        let (mut w, inputs, key) = umod_world(19, 0, [42, 0, 0, 0, 0, 0, 0, 0, 0], 0, 1);
+        umod_phase2(&mut w, &inputs, key).unwrap();
+        let classes = missile_classes(&w);
+        assert_eq!(classes.len(), 64);
+        assert!(classes.iter().all(|&c| c == 90));
+    }
+
+    #[test]
+    fn umod_phase2_lightning_enchanted_and_scarab_bolts() {
+        // LE (17) requires unique flag AND FLAG_LE_HIT at GETHIT frame 2.
+        let (mut w, inputs, key) = umod_world(19, 8, [17, 0, 0, 0, 0, 0, 0, 0, 0], 3, 2);
+        umod_phase2(&mut w, &inputs, key).unwrap();
+        assert!(missile_classes(&w).is_empty(), "without hit flag: none");
+
+        let (mut w, inputs, key) =
+            umod_world(19, 8 | FLAG_LE_HIT, [17, 0, 0, 0, 0, 0, 0, 0, 0], 3, 2);
+        umod_phase2(&mut w, &inputs, key).unwrap();
+        let classes = missile_classes(&w);
+        assert_eq!(classes.len(), 8);
+        assert!(classes.iter().all(|&c| c == 195));
+
+        // Scarab (20) spawns 8 bug lightning bolts on both GETHIT and DEATH frame 2 without hit flag.
+        for mode in [3, 0] {
+            let (mut w, inputs, key) = umod_world(19, 0, [20, 0, 0, 0, 0, 0, 0, 0, 0], mode, 2);
+            umod_phase2(&mut w, &inputs, key).unwrap();
+            let classes = missile_classes(&w);
+            assert_eq!(classes.len(), 8, "mode {mode}");
+            assert!(classes.iter().all(|&c| c == 225), "mode {mode}");
+        }
+    }
+
+    #[test]
+    fn umod_phase2_duriel_and_suicide_explosions() {
+        // Duriel (11) at death frame 13 attaches forward/rear overlays and clears action_frame.
+        let (mut w, inputs, key) = umod_world(211, 8, [11, 0, 0, 0, 0, 0, 0, 0, 0], 0, 13);
+        w.units.get_mut(&key).unwrap().action_frame = 2;
+        umod_phase2(&mut w, &inputs, key).unwrap();
+        let ids: Vec<u16> = w.hit_overlays.iter().map(|o| o.id).collect();
+        assert_eq!(ids, vec![52, 156]);
+        assert_eq!(w.units[&key].action_frame, 0);
+
+        // Suicide (33) picks fire (diff 0 -> aip1=1), ice (diff 1 -> aip1=2), or corpse-only (diff 2 -> aip1=0).
+        for (diff, want) in [
+            (0u8, vec![427u32, 426]),
+            (1, vec![428, 426]),
+            (2, vec![426]),
+        ] {
+            let (mut w, inputs, key) = umod_world(19, 0, [33, 0, 0, 0, 0, 0, 0, 0, 0], 0, 4);
+            w.difficulty = diff;
+            umod_phase2(&mut w, &inputs, key).unwrap();
+            assert_eq!(missile_classes(&w), want, "diff {diff}");
+        }
     }
 }

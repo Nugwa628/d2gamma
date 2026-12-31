@@ -1,5 +1,5 @@
-//! A server program's log file in the log folder: `d2rust-realm.log` or
-//! `d2rust-node.log` ([`ServerLog::open_named`]).
+//! A server program's log file in the log folder: `d2gamma-realm.log` or
+//! `d2gamma-node.log` ([`ServerLog::open_named`]).
 //!
 //! Lines are appended and flushed one by one, so the file is complete up
 //! to the last line even after a crash. Each line starts with the seconds
@@ -30,7 +30,7 @@ impl ServerLog {
     }
 
     /// [`ServerLog::open`] for the file `name` (each program has its own:
-    /// `d2rust-realm.log`, `d2rust-node.log`).
+    /// `d2gamma-realm.log`, `d2gamma-node.log`).
     pub fn open_named(dir: &Path, name: &str) -> std::io::Result<Self> {
         std::fs::create_dir_all(dir)?;
         let path = dir.join(name);

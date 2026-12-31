@@ -19,13 +19,23 @@ use d2_proto::item_bits::ItemBits;
 pub struct WorldUnit<'a> {
     pub world: &'a ClientWorld,
     pub key: UnitKey,
+    pub skills: Option<&'a d2_sim::skills::SkillTables>,
 }
 
 impl<'a> WorldUnit<'a> {
     /// The local player, if any.
     pub fn local(world: &'a ClientWorld) -> Option<Self> {
         let key = world.local()?.key;
-        Some(WorldUnit { world, key })
+        Some(WorldUnit {
+            world,
+            key,
+            skills: None,
+        })
+    }
+
+    pub fn with_skills(mut self, skills: Option<&'a d2_sim::skills::SkillTables>) -> Self {
+        self.skills = skills;
+        self
     }
 }
 
@@ -60,6 +70,52 @@ impl TipUnit for WorldUnit<'_> {
             l.add(s, u32::from(layer), v);
         }
         Some(l)
+    }
+    fn holy_shield(&self) -> Option<(i32, i32, i32)> {
+        if !self.has_state(101) {
+            return None;
+        }
+        let entries = &self.world.units.get(&self.key)?.skills.as_ref()?.entries;
+        let entry = entries
+            .iter()
+            .filter(|e| e.skill == 117)
+            .max_by_key(|e| e.base)?;
+        let lvl = entry.base + entry.level_bonus;
+        if lvl <= 0 {
+            return None;
+        }
+        let rec = self.skills?.skill(117)?;
+        let lo = (rec.mindam as i32)
+            .wrapping_add(d2_sim::skills::levels::bracket(
+                lvl,
+                [
+                    rec.minlevdam1 as i32,
+                    rec.minlevdam2 as i32,
+                    rec.minlevdam3 as i32,
+                    rec.minlevdam4 as i32,
+                    rec.minlevdam5 as i32,
+                ],
+            ))
+            .wrapping_shl(u32::from(rec.hitshift))
+            >> 8;
+        let hi = (rec.maxdam as i32)
+            .wrapping_add(d2_sim::skills::levels::bracket(
+                lvl,
+                [
+                    rec.maxlevdam1 as i32,
+                    rec.maxlevdam2 as i32,
+                    rec.maxlevdam3 as i32,
+                    rec.maxlevdam4 as i32,
+                    rec.maxlevdam5 as i32,
+                ],
+            ))
+            .wrapping_shl(u32::from(rec.hitshift))
+            >> 8;
+        let block = d2_sim::skills::levels::dm(lvl, rec.param5 as i32, rec.param6 as i32);
+        Some((lo, hi, block))
+    }
+    fn one_or_two_handed(&self, item_one_or_two: bool) -> bool {
+        item_one_or_two && self.unit_type() == 0 && self.class() == 4
     }
 }
 

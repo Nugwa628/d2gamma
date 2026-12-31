@@ -7,21 +7,21 @@
 //! folder starts on a double-click. A `--game-dir` that is not an install
 //! is an error naming it ([`checked_game_dir`]), never a fallback.
 //!
-//! Logs go in `$D2RUST_LOG_DIR` when set, otherwise in the player's
+//! Logs go in `$D2GAMMA_LOG_DIR` when set, otherwise in the player's
 //! D2Gamma folder, `Documents\D2Gamma\logs`:
 //! `game.log` holds this run's output ([`say!`], and Bevy's log through
 //! [`log_layer`]), `game.prev.log` the run before, and `crash.log` the last
 //! crash or fatal error ([`install_crash_log`], [`write_error`]) with the
 //! backtrace and the last [`note`]s. The shipped exe has no console, so a
 //! fatal error also shows a message box ([`show_fatal`]).
-// D2RUST's own (a launcher convenience).
+// D2Gamma's own (a launcher convenience).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 /// The game's full version: the crate's 0.1.1 plus the build number
-/// (`build.rs`, `$D2RUST_BUILD`), e.g. `0.1.1.7`.
-pub const VERSION: &str = env!("D2RUST_VERSION");
+/// (`build.rs`, `$D2GAMMA_BUILD`), e.g. `0.1.1.7`.
+pub const VERSION: &str = env!("D2GAMMA_VERSION");
 
 /// D2Gamma's name, as players see it: the window title, the version line,
 /// `--version`, dialogs and the crash log's first line. A mod game shows
@@ -67,12 +67,12 @@ pub const PREV_LOG: &str = "game.prev.log";
 /// made.
 const FALLBACK_CRASH_LOG: &str = "D2Gamma-crash.log";
 
-/// The environment variable `name` (a `D2RUST_` name), else the same name
+/// The environment variable `name` (a `D2GAMMA_` name), else the same name
 /// with the `D2RS_` prefix earlier builds read (legacy-name), so launchers,
 /// scripts and players that still set the old name keep working.
 pub fn env_os(name: &str) -> Option<std::ffi::OsString> {
     std::env::var_os(name).or_else(|| {
-        let rest = name.strip_prefix("D2RUST_")?;
+        let rest = name.strip_prefix("D2GAMMA_")?;
         std::env::var_os(format!("D2RS_{rest}"))
     })
 }
@@ -83,7 +83,7 @@ pub fn env(name: &str) -> Option<String> {
 }
 
 /// Set to anything: never show a message box (CI, scripts).
-pub const NO_DIALOG_VAR: &str = "D2RUST_NO_DIALOG";
+pub const NO_DIALOG_VAR: &str = "D2GAMMA_NO_DIALOG";
 
 static LOG: Mutex<Option<std::fs::File>> = Mutex::new(None);
 
@@ -177,9 +177,9 @@ pub fn exe_dir() -> Option<PathBuf> {
 }
 
 /// Overrides the logs folder without changing saves or settings.
-pub const LOG_DIR_VAR: &str = "D2RUST_LOG_DIR";
+pub const LOG_DIR_VAR: &str = "D2GAMMA_LOG_DIR";
 
-/// The logs folder (`$D2RUST_LOG_DIR`, else `Documents\D2Gamma\logs`),
+/// The logs folder (`$D2GAMMA_LOG_DIR`, else `Documents\D2Gamma\logs`),
 /// made if missing. An empty override uses the default. `None`: the
 /// chosen folder cannot be made (no retry in the player's folder).
 pub fn logs_dir() -> Option<PathBuf> {
@@ -339,7 +339,7 @@ pub fn exit_on_system_error(
 /// asked for the reason in a file (`--error-file`: it shows the reason
 /// itself), not in an offscreen run (`play --offscreen` never puts a
 /// window in front of the person using the PC) and not when
-/// `D2RUST_NO_DIALOG` is set.
+/// `D2GAMMA_NO_DIALOG` is set.
 pub fn dialogs_allowed() -> bool {
     use std::io::IsTerminal;
     env_os(NO_DIALOG_VAR).is_none()
@@ -503,7 +503,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("d2rust-launch-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("d2gamma-launch-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -513,11 +513,11 @@ mod tests {
     fn the_old_variable_name_is_still_read() {
         // Names no other test or tool sets.
         std::env::set_var("D2RS_LAUNCH_TEST_OLD", "old");
-        assert_eq!(env("D2RUST_LAUNCH_TEST_OLD").as_deref(), Some("old"));
-        std::env::set_var("D2RUST_LAUNCH_TEST_BOTH", "new");
+        assert_eq!(env("D2GAMMA_LAUNCH_TEST_OLD").as_deref(), Some("old"));
+        std::env::set_var("D2GAMMA_LAUNCH_TEST_BOTH", "new");
         std::env::set_var("D2RS_LAUNCH_TEST_BOTH", "old");
-        assert_eq!(env("D2RUST_LAUNCH_TEST_BOTH").as_deref(), Some("new"));
-        assert_eq!(env("D2RUST_LAUNCH_TEST_NONE"), None);
+        assert_eq!(env("D2GAMMA_LAUNCH_TEST_BOTH").as_deref(), Some("new"));
+        assert_eq!(env("D2GAMMA_LAUNCH_TEST_NONE"), None);
     }
 
     #[test]
@@ -624,7 +624,7 @@ mod tests {
 
     #[test]
     fn log_directory_override_does_not_touch_documents() {
-        const CHILD: &str = "D2RUST_LOG_DIR_TEST_CHILD";
+        const CHILD: &str = "D2GAMMA_LOG_DIR_TEST_CHILD";
         if std::env::var_os(CHILD).is_some() {
             let dir = PathBuf::from(std::env::var_os(LOG_DIR_VAR).unwrap());
             assert_eq!(logs_dir(), Some(dir.clone()));
@@ -658,7 +658,7 @@ mod tests {
             .env(LOG_DIR_VAR, &dir)
             .env("USERPROFILE", &temp)
             .env("HOME", &temp)
-            .env_remove("D2RUST_HOME")
+            .env_remove("D2GAMMA_HOME")
             .env_remove("D2RS_HOME")
             .output()
             .unwrap();

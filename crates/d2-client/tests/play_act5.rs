@@ -256,17 +256,17 @@ impl Act5 {
     }
 
     /// Attacks the monster (C→S 0x06, the left skill on a unit) until it
-    /// dies; its life is lowered first so a few swings do (staging).
+    /// dies; its life is lowered before each swing (staging: some heal).
     fn kill(&mut self, m: UnitId, guid: u32) {
-        self.rig.with(move |sim, _| {
-            sim.events.action.with(&mut sim.game, |_, v| {
-                v.set_base(m, stat::HITPOINTS, 1 << 8);
-            });
-        });
         for _ in 0..40 {
             if self.dead(m, guid) {
                 break;
             }
+            self.rig.with(move |sim, _| {
+                sim.events.action.with(&mut sim.game, |_, v| {
+                    v.set_base(m, stat::HITPOINTS, 1 << 8);
+                });
+            });
             let at = self
                 .rig
                 .with(move |sim, _| sim.events.action.sys.hooks.path_position(m));

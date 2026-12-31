@@ -1,0 +1,20 @@
+scenario 2
+tick_rate 25
+# BUG-229: frozen Anya's words are shown and answered.
+name bug-229-frozen-anya
+seed 1234
+end 260
+char class 4
+char level 80
+char area 4 114
+at 0 dev god on
+at 2 poke goto preset 114 2:460
+at 100 msg InteractWithEntity type=2 id=@2:558
+at 150 check received(0x27) == 1
+at 150 check client.dialog_lines != null
+at 160 key-if 32 server.f != null
+at 170 key-if 32 server.f != null
+at 180 key-if 32 server.f != null
+at 190 key-if 32 server.f != null
+at 240 check sent(0x31) == 1
+at 240 check client.dialog_lines == null

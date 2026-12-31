@@ -10,7 +10,7 @@
 //! layout and its draw are the menu modules'. Draws go through the
 //! present sink: the framed box is the sink's rectangle
 //! ([`RectRequest::sized`]).
-// D2RUST's own choices for the menu box's input:
+// D2Gamma's own choices for the menu box's input:
 // - an item's hit band is (pen y − height, pen y] across the box width;
 // - the pointer over a selectable item selects it (style 1: color 3);
 // - a left release on the item pressed runs its handler; a left press
@@ -18,7 +18,6 @@
 //   off)`) and is consumed;
 // - Talk and the services are `npc_talk`'s (topic box, dialog panel,
 //   item-socket dialog);
-// - Charsi's Imbue row is inserted before the cancel;
 // - the NPC's name line is empty (monstats name keys are not in the
 //   client model) and the heal cost is 0 (not in the client model);
 // - an Identify / Resurrect send closes the box until S→C 0x2A.
@@ -29,6 +28,7 @@ use std::rc::Rc;
 use super::game_messages::Measure;
 use super::SharedRef;
 use crate::bridge::items;
+use crate::bridge::objects::{quest_bit, QUEST_RECORD};
 use crate::bridge::world::{ClientWorld, UnitKey};
 use crate::controls::Action;
 use crate::rules::camera::{moving_to_client, Camera, FrameSize, OpenMode};
@@ -36,7 +36,6 @@ use crate::ui::draw::{RectRequest, TextRequest, TextStyle, UiDraw, UiDrawSink};
 use crate::ui::geom::{Point, Rect};
 use crate::ui::hire_list::hire_intent;
 use crate::ui::layout::{MenuOption, NpcMenuRecord, OptionKind};
-use crate::ui::messages::socket::NPC_CHARSI;
 use crate::ui::messages::Ltrb;
 use crate::ui::panel::ActionId;
 use crate::ui::panel::WidgetId;
@@ -46,7 +45,8 @@ use crate::ui::panels::npc::{
     cain_count_reset, msg_chat_end, option_intent, record_index, NpcMenus,
 };
 use crate::ui::panels::npc_menu::{
-    build_npc_menu, hire_open, CaptionCtx, HireOpen, NpcMenuBuild, NpcMenuHandler, NpcMenuInput,
+    build_npc_menu, hire_open, respec_box, CaptionCtx, HireOpen, NpcMenuBuild, NpcMenuHandler,
+    NpcMenuInput, STR_BACK, STR_OK,
 };
 use crate::ui::panels::shop::{
     confirm_answer, confirm_box, ConfirmHandler, ConfirmResult, ShopEffect, TxKind,
@@ -71,8 +71,8 @@ pub const MENU_WAITING: u8 = 10;
 pub const MENU_FAILED: u8 = 12;
 /// UI sound of a 0x2A result 1 outside the waiting states.
 pub const SOUND_TX_DONE: i32 = 221;
-/// `NPCImbue` string of D2RUST's own Imbue row.
-const STR_IMBUE: u16 = 4017;
+/// UI sound of the respec confirmation's cancel.
+const SOUND_CURSOR_PASS: i32 = 1;
 
 /// One selectable row of the box: its string id, the option it runs
 /// (`None` = the cancel item) and the `%d` its caption carries.
@@ -156,7 +156,7 @@ pub struct NpcMenuState {
     /// The mercenary's name string id (S→C 0x9B).
     pub merc_name: u16,
     /// The Trade / Gamble choice's NPC (GUID, class): the shop opens for
-    /// it on the next shop poll. D2RUST's own.
+    /// it on the next shop poll. D2Gamma's own.
     pub shop_request: Option<(u32, u32)>,
     pub screen: (i32, i32),
     /// The mod game draws the box itself
@@ -171,7 +171,7 @@ pub struct NpcMenuState {
 pub type SharedNpcMenu = Rc<RefCell<NpcMenuState>>;
 
 /// The camera of the local player: the walk prediction's precise position
-/// while it holds, else the model's cell centre (D2RUST's own: the view's
+/// while it holds, else the model's cell centre (D2Gamma's own: the view's
 /// shake is not in the model).
 fn camera(w: &ClientWorld, open_mode: u8) -> Option<Camera> {
     let me = w.local()?;
@@ -188,7 +188,7 @@ fn camera(w: &ClientWorld, open_mode: u8) -> Option<Camera> {
     // use the same camera dimensions as the world.
     let play = FrameSize::play();
     let size = if play == FrameSize::LOW {
-        FrameSize::D2RUST
+        FrameSize::D2GAMMA
     } else {
         play
     };
@@ -196,7 +196,7 @@ fn camera(w: &ClientWorld, open_mode: u8) -> Option<Camera> {
 }
 
 /// The NPC's anchor: the NPC's client pixel point (the cell centre here,
-/// D2RUST's own: the precise path point is not in the model)
+/// D2Gamma's own: the precise path point is not in the model)
 /// less the tile origin (`view +0x24/+0x28`, [`Camera::tile`], not the unit
 /// draw origin), raised by 150 (at least 20); none without the NPC.
 fn npc_anchor(world: &ClientWorld, guid: u32, open_mode: u8) -> Option<(i32, i32)> {
@@ -216,7 +216,7 @@ fn string_fn(s: &dyn StringLookup) -> impl Fn(u16) -> Vec<u16> + '_ {
     move |id| s.get_id(id).map(<[u16]>::to_vec).unwrap_or_default()
 }
 
-/// An item's hit band (module doc: D2RUST's own).
+/// An item's hit band (module doc: D2Gamma's own).
 pub(super) fn item_rect<H>(bx: &MenuBox<H>, i: usize) -> Ltrb {
     let top = bx.pos.1 + bx.items[..i].iter().map(|it| it.height).sum::<i32>();
     Ltrb::new(
@@ -322,12 +322,21 @@ impl NpcMenuState {
 
     /// The interaction start: the table edits; the
     /// box is built by [`Self::build`] once the strings are at hand.
-    fn start(&mut self, guid: u32, class: u32, level: i32, identify_n: u32) {
+    fn start(
+        &mut self,
+        guid: u32,
+        class: u32,
+        level: i32,
+        identify_n: u32,
+        quest: &[u8; QUEST_RECORD],
+        expansion_game: bool,
+    ) {
         let resurrect = self.resurrect.is_some();
         let menus = self.menus();
         menus.reset_for_interaction();
+        menus.apply_quest_rows(quest, expansion_game);
         menus.apply_builder(level);
-        menus.apply_resurrect(resurrect, true);
+        menus.apply_resurrect(resurrect, expansion_game);
         self.talk.topic = None;
         self.talk.active = false;
         self.note = None;
@@ -353,6 +362,7 @@ impl NpcMenuState {
         world: &ClientWorld,
         strings: &dyn StringLookup,
         npc_name: Vec<u16>,
+        quest: &[u8; QUEST_RECORD],
         m: &Measure<'_>,
     ) {
         let Some(it) = self.up.clone() else {
@@ -367,19 +377,6 @@ impl NpcMenuState {
         let Some(mut rec) = idx.and_then(|i| records.get(i).cloned()) else {
             return;
         };
-        let mut imbue = false;
-        if it.class == NPC_CHARSI {
-            // D2RUST's own: the imbue row.
-            let slot = (rec.count as usize).saturating_sub(1);
-            if slot < rec.options.len() {
-                rec.options[slot] = Some(MenuOption {
-                    string: STR_IMBUE,
-                    kind: OptionKind::Imbue,
-                });
-                rec.count += 1;
-                imbue = true;
-            }
-        }
         if let Some(acts) = crate::kit_mod::ruleset().acts() {
             apply_data_travel(
                 &mut rec,
@@ -390,6 +387,7 @@ impl NpcMenuState {
         }
         let count = rec.count;
         let player = world.local();
+        let identify_costs = !quest_bit(quest, 4, 0) && !quest_bit(quest, 4, 1);
         let captions = CaptionCtx {
             merc_name_id: self.merc_name,
             resurrect_cost: self.resurrect.map_or(0, |c| c as i32),
@@ -397,11 +395,9 @@ impl NpcMenuState {
                 .is_some_and(|p| world.total(p.key, 6, 0) < world.total(p.key, 7, 0)),
             heal_cost: 0,
             identify_n: it.identify_n as i32,
-            // The quest-4 bits that waive the cost are not in the client
-            // model (D2RUST's own, unverified).
-            identify_quest_bits_clear: true,
-            quest41_bit0: false,
-            quest41_bit1: false,
+            identify_quest_bits_clear: identify_costs,
+            quest41_bit0: quest_bit(quest, 41, 0),
+            quest41_bit1: quest_bit(quest, 41, 1),
             difficulty: world.difficulty,
         };
         let interaction_ok = world.units.contains_key(&UnitKey::new(1, it.guid));
@@ -443,7 +439,10 @@ impl NpcMenuState {
                                 string: o.string,
                                 kind: Some(o.kind),
                                 cost: match o.kind {
-                                    OptionKind::Identify => Some(100 * it.identify_n),
+                                    OptionKind::Identify if identify_costs => {
+                                        Some(100 * it.identify_n)
+                                    }
+                                    OptionKind::Identify => Some(0),
                                     OptionKind::Resurrect => self.resurrect,
                                     _ => None,
                                 },
@@ -458,16 +457,15 @@ impl NpcMenuState {
                     .collect();
                 // The identify caption sets the table record's count.
                 if rec.count != count {
-                    let c = rec.count - u32::from(imbue);
                     if let Some(r) = idx.and_then(|i| self.menus().record_mut(i)) {
-                        r.count = c;
+                        r.count = rec.count;
                     }
                 }
                 self.rec = Some(rec);
                 self.bx = Some(bx);
                 self.pressed = None;
             }
-            // A layout that does not fit: no box (D2RUST's own).
+            // A layout that does not fit: no box (D2Gamma's own).
             Err(_) => self.bx = None,
         }
     }
@@ -525,6 +523,23 @@ impl NpcMenuState {
         self.up.as_ref().map(|it| it.class)
     }
 
+    /// Akara's confirmation takes the menu box's place.
+    fn open_respec(&mut self, strings: &dyn StringLookup, m: &Measure<'_>) {
+        let at = self.anchor_or_centre();
+        // A layout that does not fit: the menu again, so the talk can end.
+        let Ok(bx) = respec_box(at, &string_fn(strings), self.screen, m) else {
+            self.ask_build();
+            return;
+        };
+        let row = |string, kind| Row {
+            string,
+            kind,
+            cost: None,
+        };
+        self.rows = vec![row(STR_OK, Some(OptionKind::Respec)), row(STR_BACK, None)];
+        self.bx = Some(bx);
+    }
+
     /// The built record's flag byte.
     pub(super) fn record_flag(&self) -> u8 {
         self.rec.as_ref().map_or(0, |r| r.flag)
@@ -561,7 +576,7 @@ impl NpcMenuState {
         self.talk.resize_screen(screen, &m);
     }
 
-    /// The NPC's anchor, else the frame's centre (D2RUST's own).
+    /// The NPC's anchor, else the frame's centre (D2Gamma's own).
     pub(super) fn anchor_or_centre(&self) -> (i32, i32) {
         self.anchor
             .unwrap_or((self.screen.0 / 2, self.screen.1 / 3))
@@ -622,12 +637,18 @@ impl NpcMenuUi {
     }
 
     fn run(&mut self, item: usize, ctx: &UiCtx) -> UiResponse {
-        let (handler, guid, class) = {
-            let st = self.st.borrow();
-            let (Some(bx), Some(it)) = (st.bx.as_ref(), st.up.as_ref()) else {
-                return UiResponse::Consumed;
-            };
-            (bx.items[item].handler, it.guid, it.class)
+        let handler = self
+            .st
+            .borrow()
+            .bx
+            .as_ref()
+            .and_then(|b| b.items[item].handler);
+        self.run_handler(handler, ctx)
+    }
+
+    fn run_handler(&mut self, handler: Option<NpcMenuHandler>, ctx: &UiCtx) -> UiResponse {
+        let Some((guid, class)) = self.st.borrow().up.as_ref().map(|it| (it.guid, it.class)) else {
+            return UiResponse::Consumed;
         };
         let kind = match handler {
             Some(NpcMenuHandler::Slot(s)) => self
@@ -642,7 +663,20 @@ impl NpcMenuUi {
                 self.out(o);
                 return UiResponse::Consumed;
             }
-            _ => None,
+            Some(NpcMenuHandler::RespecOk) => {
+                self.end_and_send(OptionKind::Respec, guid);
+                return UiResponse::Consumed;
+            }
+            Some(NpcMenuHandler::MenuBack) => {
+                let mut st = self.st.borrow_mut();
+                st.bx = None;
+                st.pressed = None;
+                st.ask_build();
+                drop(st);
+                self.out(vec![PanelOutput::Sound(SOUND_CURSOR_PASS)]);
+                return UiResponse::Consumed;
+            }
+            Some(NpcMenuHandler::P2) | None => None,
         };
         let Some(kind) = kind else {
             return UiResponse::Consumed;
@@ -657,7 +691,17 @@ impl NpcMenuUi {
                 self.talk_open(ctx);
                 UiResponse::Consumed
             }
-            OptionKind::Imbue => {
+            OptionKind::Travel(_) => {
+                drop(st);
+                self.end_and_send(kind, guid);
+                UiResponse::Consumed
+            }
+            OptionKind::Respec => {
+                let sh = self.sh.borrow();
+                st.open_respec(ctx.strings, &Measure(sh.fonts.as_ref()));
+                UiResponse::Consumed
+            }
+            OptionKind::ItemService => {
                 let now = self.sh.borrow().ui_ms32(ctx.tick);
                 let o = super::npc_talk::open_imbue(&mut st, guid, class, ctx.world, now);
                 drop(st);
@@ -695,9 +739,16 @@ impl NpcMenuUi {
         }
     }
 
+    /// The interaction ends before the server hears the choice.
+    fn end_and_send(&self, kind: OptionKind, guid: u32) {
+        let mut o = self.st.borrow_mut().end(guid);
+        o.extend(option_intent(kind, guid).into_iter().flatten());
+        self.out(o);
+    }
+
     /// The shop's confirm dialog: Yes / No by
     /// `confirm_answer`. The pointer and press handling are the menu
-    /// box's (D2RUST's own, module doc).
+    /// box's (D2Gamma's own, module doc).
     fn confirm_event(&mut self, e: UiEvent) -> UiResponse {
         let Some(at) = e.at() else {
             return UiResponse::Ignored;
@@ -876,9 +927,9 @@ impl Panel for NpcMenuUi {
             return UiResponse::Ignored;
         };
         if esc {
-            if !self.esc_key(guid, ctx) && self.st.borrow().bx.is_some() {
-                let o = self.st.borrow_mut().end(guid);
-                self.out(o);
+            if !self.esc_key(guid, ctx) {
+                let p1 = self.st.borrow().bx.as_ref().and_then(|b| b.params.p1);
+                self.run_handler(p1, ctx);
             }
             return UiResponse::Consumed;
         }
@@ -966,7 +1017,14 @@ impl OriginalUi {
         let open_mode = self.open_mode().get();
         let mut st = self.npcm.borrow_mut();
         st.anchor = npc_anchor(world, guid, open_mode);
-        st.start(guid, class, level, identify_n);
+        st.start(
+            guid,
+            class,
+            level,
+            identify_n,
+            &self.more.client_quest,
+            world.expansion != 0,
+        );
         // The greeting of the menu open: in mode 2 (return) it gives a
         // sound (`npc_talk` module doc) and C→S 0x4D goes.
         if let Some(mode) = st.talk.intro().menu_open(class) {
@@ -1003,7 +1061,7 @@ impl OriginalUi {
         let now = self.shared.borrow().ui_ms32(world.frames);
         if sent {
             // The menu state goes to 10 with the waiting note. The
-            // clock is the UI clock (D2RUST's own, as `game_messages`).
+            // clock is the UI clock (D2Gamma's own, as `game_messages`).
             self.npcm.borrow_mut().menu_state = MENU_WAITING;
             self.open_waiting_note(strings, now);
         }
@@ -1053,7 +1111,7 @@ impl OriginalUi {
                     .and_then(|id| strings.get_id(id))
                     .map(<[u16]>::to_vec)
                     .unwrap_or_default();
-                st.build(world, strings, name, &m);
+                st.build(world, strings, name, &self.more.client_quest, &m);
             }
         }
         self.run_row_request(world, strings);
@@ -1283,7 +1341,7 @@ fn apply_data_travel(
         !matches!(
             o,
             Some(MenuOption {
-                kind: OptionKind::TravelWest | OptionKind::SailWest,
+                kind: OptionKind::Travel(_),
                 ..
             })
         )
@@ -1323,7 +1381,7 @@ mod data_travel_tests {
                 }),
                 Some(MenuOption {
                     string: 2,
-                    kind: OptionKind::TravelWest,
+                    kind: OptionKind::Travel(1),
                 }),
             ],
         };

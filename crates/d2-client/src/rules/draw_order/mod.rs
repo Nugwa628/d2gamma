@@ -96,7 +96,7 @@ pub const MISSILE: u8 = 3;
 pub const ITEM: u8 = 4;
 
 /// Why a frame cannot be ordered: a broken input the order refuses to
-/// guess around, or a rule D2RUST has not decided yet. Neither is ever
+/// guess around, or a rule D2Gamma has not decided yet. Neither is ever
 /// skipped or defaulted.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum OrderError {
@@ -118,7 +118,7 @@ pub enum OrderError {
     /// The edge floors lack an input.
     #[error(transparent)]
     Edge(#[from] edges::EdgeError),
-    /// A rule of the draw order D2RUST has not decided yet decides this
+    /// A rule of the draw order D2Gamma has not decided yet decides this
     /// frame (`question` numbers it in the design document).
     #[error("TODO(spec: {SPEC} open question {question}): {message}")]
     Open { question: u8, message: String },
@@ -186,10 +186,18 @@ impl DrawGrid {
     }
 
     /// The grid of a frame's camera: `Wv`, `Hv` from the view rectangle
-    /// (the camera's view), origin the camera's tile origin.
+    /// (the camera's view), origin the camera's tile origin; both grown by the camera's
+    /// margin.
     pub fn of_camera(camera: &Camera) -> Self {
-        let v = &camera.view;
-        DrawGrid::new(v.right - v.left, v.bottom - v.top, camera.tile)
+        let (v, m) = (&camera.view, camera.margin);
+        DrawGrid::new(
+            v.right - v.left + 2 * m,
+            v.bottom - v.top + 2 * m,
+            ClientPos {
+                x: camera.tile.x - m,
+                y: camera.tile.y - m,
+            },
+        )
     }
 
     /// Number of cells `n²`.
@@ -1278,7 +1286,7 @@ pub fn order_grid(
 
     // Pass 8 never runs (`background::pass8_items`); pass 9 is
     // `weather::Weather::pass9` (`source.rs`); the screen fade (pass 10)
-    // has no D2RUST input yet.
+    // has no D2Gamma input yet.
 
     Ok(FrameOrder {
         items: p.out,

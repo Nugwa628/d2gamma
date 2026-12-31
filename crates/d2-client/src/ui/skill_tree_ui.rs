@@ -65,7 +65,7 @@ pub fn icon_file_name(class: u8) -> Option<String> {
     Some(format!("spells\\{}skillicon", c.to_ascii_lowercase()))
 }
 
-/// Base and shown level of `skill` (base + bonus, at least 0). D2RUST's own,
+/// Base and shown level of `skill` (base + bonus, at least 0). D2Gamma's own,
 /// unverified: the bonus is the native entry's `level_bonus` plus the base of
 /// every item-owned entry of the skill.
 fn levels(unit: &ClientUnit, skill: u16) -> (i32, i32, i32) {
@@ -118,7 +118,7 @@ pub fn entries(t: &SkillTreeTables, w: &ClientWorld, class: u8) -> Vec<SkillEntr
                 && p.stat(STAT_DEX) >= i32::from(r.reqdex)
                 && p.stat(STAT_ENERGY) >= i32::from(r.reqint)
                 && p.stat(STAT_VIT) >= i32::from(r.reqvit);
-            // D2RUST's own, unverified: the point cost is 1 (`skpoints` is
+            // D2Gamma's own, unverified: the point cost is 1 (`skpoints` is
             // empty in the shipped table).
             let learnable = reqs_ok && below_max && stats_ok && free >= 1;
             SkillEntry {

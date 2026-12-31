@@ -230,6 +230,10 @@ pub struct DrawEnv<'a> {
 }
 
 impl SocketDialog {
+    /// Where a click places or takes the item: left, top, right, bottom,
+    /// the last two outside.
+    pub const ITEM_AREA: (i32, i32, i32, i32) = (123, 106, 212, 221);
+
     /// A closed dialog for the NPC/object of the open.
     pub fn new() -> Self {
         Self {
@@ -449,9 +453,10 @@ impl SocketDialog {
                 }
             }
         }
-        // The item area: x 123-211, y 106-220, keyed on the model's cursor
-        // item (it stays the placed item while placed).
-        if (123..=211).contains(&pos.0) && (106..=220).contains(&pos.1) {
+        // The item area, keyed on the model's cursor item (it stays the
+        // placed item while placed).
+        let (l, t, r, b) = Self::ITEM_AREA;
+        if (l..r).contains(&pos.0) && (t..b).contains(&pos.1) {
             if let (Step::Open | Step::Placed, Some(c)) = (self.step, cursor) {
                 let accepted = c.type_ok
                     && match self.mode {

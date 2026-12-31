@@ -1,4 +1,4 @@
-// D2RUST's own: the fake market's sales and price checks.
+// D2Gamma's own: the fake market's sales and price checks.
 //! The sales [`super::FakeSource`] remembers and its answer to a price
 //! check, with the contract's rules (3.4): the price key of an item (the
 //! unique, set or runeword name; else the base code and group; a

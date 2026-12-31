@@ -309,3 +309,156 @@ fn a_dead_hireling_is_kept_when_her_room_goes_inactive() {
     assert_eq!(path.and_then(|p| p.room()), None);
     assert!(node(&fx).is_empty());
 }
+
+fn quiet(fx: &mut Fx, u: UnitId) {
+    let mut g = std::mem::take(&mut fx.game);
+    fx.sim.compress_unit(&mut g, u);
+    fx.game = g;
+}
+
+fn wake(fx: &mut Fx, room: RoomId) {
+    let mut g = std::mem::take(&mut fx.game);
+    assert!(fx.sim.restore(&mut g, room));
+    fx.game = g;
+}
+
+/// A monster stored because of its keep flag comes back every time, not
+/// only the first, with what else is kept: "no drops" and bit 0x200.
+#[test]
+fn a_monster_with_a_keep_flag_survives_every_quiet_spell() {
+    let mut fx = Fx::new();
+    fx.sim.hooks().enable_inactive_store();
+    let a = fx.a;
+    std::sync::Arc::make_mut(&mut fx.sim.sys.hooks.tables)
+        .combat
+        .monstats2[0]
+        .restore = 1;
+    let mon = fx.spawn(UnitType::Monster, 0, a, 6, 6);
+    let r = fx.sim.sys.units.get_mut(mon).unwrap();
+    r.flags |= 0x202_0000;
+    r.flags2 |= 0x200;
+    let guid = r.guid;
+    let mut unit = mon;
+    for round in 1..=3 {
+        quiet(&mut fx, unit);
+        assert!(fx.game.lists.unit(unit).is_none());
+        wake(&mut fx, a);
+        let back = fx.game.lists.find_unit(UnitType::Monster, guid);
+        unit = back.unwrap_or_else(|| panic!("gone after round {round}"));
+        let r = fx.sim.sys.units.get(unit).unwrap();
+        assert_eq!(r.flags & 0x302_0000, 0x302_0000, "round {round}");
+        assert_eq!(r.flags2 & 0x200, 0x200, "round {round}");
+    }
+}
+
+/// A player's body is the same unit after its area was quiet, dead, on its
+/// spot and still its owner's, any number of times.
+#[test]
+fn a_body_lies_where_it_was_after_every_quiet_spell() {
+    let mut fx = Fx::new();
+    fx.sim.hooks().enable_inactive_store();
+    let a = fx.a;
+    let p = fx.spawn(UnitType::Player, 1, a, 10, 10);
+    let c = fx.sim.load_corpse(&mut fx.game, p).expect("a body");
+    fx.sim
+        .with(&mut fx.game, |g, v| v.lay_body(g, c, a, (7, 5)));
+    for round in 1..=3 {
+        quiet(&mut fx, c);
+        let e = fx.game.lists.unit(c).expect("the body is kept");
+        assert_eq!(e.room(), None);
+        assert_ne!(fx.sim.sys.units.get(c).unwrap().flags2 & 0x100, 0);
+        wake(&mut fx, a);
+        assert_eq!(fx.game.lists.unit(c).unwrap().room(), Some(a));
+        assert_eq!(fx.sim.hooks().path_position(c), (7, 5));
+        let r = fx.sim.sys.units.get(c).unwrap();
+        assert_eq!((r.mode, r.flags2 & 0x100), (17, 0), "round {round}");
+        assert_eq!(fx.sim.bodies_of(p), [c]);
+    }
+    let players = fx.game.lists.units_of_type(UnitType::Player);
+    assert_eq!(players.len(), 2, "the player and one body");
+    fx.assert_clean();
+}
+
+#[test]
+fn restored_superunique_relinks_quest_chain_and_corpse_state() {
+    use crate::units::inactive::{mrec, MonsterRecord};
+    use crate::wiring::action::objects::{ObjectRoute, QuestObjectCall, QuestObjectHost};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct LinkLog(Rc<RefCell<Vec<(UnitId, u8)>>>);
+    impl QuestObjectHost<crate::wiring::action::tests::TestPending> for LinkLog {
+        fn run(
+            &mut self,
+            _: &mut crate::game::Game,
+            _: &mut crate::wiring::action::View<'_, crate::wiring::action::tests::TestPending>,
+            _: QuestObjectCall,
+        ) -> Option<ObjectRoute> {
+            None
+        }
+        fn add_link(
+            &mut self,
+            _: &mut crate::game::Game,
+            _: &mut crate::wiring::action::View<'_, crate::wiring::action::tests::TestPending>,
+            unit: UnitId,
+            chain: u8,
+        ) -> bool {
+            self.0.borrow_mut().push((unit, chain));
+            true
+        }
+        fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+            self
+        }
+    }
+
+    let mut fx = Fx::new();
+    fx.sim.hooks().enable_inactive_store();
+    let links = Rc::new(RefCell::new(Vec::new()));
+    fx.sim.sys.hooks.quest_host = Some(Box::new(LinkLog(links.clone())));
+    let a = fx.a;
+    let rect = crate::path::CollisionRooms::subtile_rect(&fx.sim.sys.hooks.drlg, a).unwrap();
+
+    let cases = [
+        (101u32, 26u16, 19u8, false),
+        (102, 6, 5, true),
+        (103, 42, 31, true),
+    ];
+    {
+        let store = fx.sim.sys.hooks.inactive.as_mut().unwrap();
+        let node = store.node_mut(0, rect.x, rect.y);
+        for &(guid, su, _, _) in &cases {
+            node.monsters.push(MonsterRecord {
+                x: 6,
+                y: 6,
+                class: 0,
+                guid,
+                bits: mrec::TYPE_FLAG_1 | mrec::SUPERUNIQUE,
+                superunique: su,
+                max_life: 2560,
+                life: 2560,
+                ..MonsterRecord::default()
+            });
+        }
+    }
+
+    wake(&mut fx, a);
+
+    let recorded = links.borrow();
+    for &(guid, su, chain, noselect) in &cases {
+        let u = fx
+            .game
+            .lists
+            .find_unit(UnitType::Monster, guid)
+            .expect("superunique restored");
+        assert!(
+            recorded.contains(&(u, chain)),
+            "superunique {su} must relink quest chain {chain}, got {:?}",
+            *recorded
+        );
+        assert_eq!(
+            fx.sim.sys.stats.has_state(u, 118),
+            noselect,
+            "superunique {su} corpse-noselect state mismatch"
+        );
+    }
+}

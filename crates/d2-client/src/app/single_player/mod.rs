@@ -83,7 +83,7 @@ fn build_game(
             .character(character)
             .rules(rules)
             .build()?,
-        saves: Saves::d2rust(),
+        saves: Saves::d2gamma(),
     })
 }
 /// The local client's player and its GUID once the join has run (C→S

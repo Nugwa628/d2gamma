@@ -1,0 +1,60 @@
+# Act 1 from a new barbarian to Andariel's death, with player commands only.
+# `dev` makes the character strong enough; every step of the way is played.
+#
+#   autoplay-host --new barbarian Tester --seed 1234 --script act1.play --repeat 2
+
+dev level 90
+dev statpts 400
+dev gold 20000
+dev item uar magic
+dev item 7cr magic
+dev item uit magic
+spend strength 210
+spend dexterity 120
+spend vitality 450 max 120
+learn Sword Mastery 20
+equip uar
+equip 7cr on right_arm
+equip uit on left_arm
+
+talk Akara
+choose trade
+buy hp1 4
+leave
+operate Waypoint
+leave
+
+goto level Blood Moor
+goto level Cold Plains
+operate Waypoint
+leave
+waypoint Rogue Encampment
+waypoint Cold Plains
+clear 15
+goto level Stony Field
+goto level Underground Passage Level 1
+goto level Dark Wood
+goto level Black Marsh
+goto level Tamoe Highland
+goto level Monastery Gate
+goto level Outer Cloister
+dev heal
+goto level Barracks
+dev heal
+goto level Jail Level 1
+goto level Jail Level 2
+dev heal
+goto level Jail Level 3
+goto level Inner Cloister
+goto level Cathedral
+dev heal
+goto level Catacombs Level 1
+dev heal
+goto level Catacombs Level 2
+dev heal
+goto level Catacombs Level 3
+dev heal
+goto level Catacombs Level 4
+dev heal
+attack Andariel max 300
+look

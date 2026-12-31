@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 /// `format` key of every manifest.
-pub const FORMAT: &str = "d2rust-native";
+pub const FORMAT: &str = "d2gamma-native";
 /// The `format` earlier builds wrote (legacy-name: still read, so packs
 /// converted before the rename keep loading; never written).
 pub const LEGACY_FORMAT: &str = "d2rs-native";
@@ -568,7 +568,7 @@ mod tests {
         let text = m.to_toml();
         assert_eq!(text, m.to_toml());
         assert_eq!(Manifest::from_toml(&text).unwrap(), m);
-        assert!(text.starts_with("format = \"d2rust-native\"\nformat_version = 1\n"));
+        assert!(text.starts_with("format = \"d2gamma-native\"\nformat_version = 1\n"));
         assert!(!text.contains("time") && !text.contains("date"));
     }
 
@@ -579,7 +579,7 @@ mod tests {
             .replace("format_version = 1", "format_version = 2");
         let e = Manifest::from_toml(&text).unwrap_err();
         assert!(e.to_string().contains("format_version 2"), "{e}");
-        let text = sample().to_toml().replace("d2rust-native", "other");
+        let text = sample().to_toml().replace("d2gamma-native", "other");
         assert!(Manifest::from_toml(&text).is_err());
     }
 

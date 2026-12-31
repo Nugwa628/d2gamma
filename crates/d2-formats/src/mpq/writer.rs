@@ -1,6 +1,6 @@
 //! A test-only MPQ writer: builds format-version-0 archives that
 //! [`super::Archive`] reads, so the load path can be tested without game
-//! files. Not used by the game: D2RUST only reads archives, and this module exists
+//! files. Not used by the game: D2Gamma only reads archives, and this module exists
 //! only behind the `test-support` feature (and for this crate's own tests).
 //!
 //! Layout written: the 32-byte header at offset 0, the file data in the

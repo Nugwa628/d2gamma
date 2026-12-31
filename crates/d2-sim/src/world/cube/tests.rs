@@ -202,7 +202,7 @@ pub(super) struct Fake {
     pub(super) requests: Vec<ItemRequest>,
     pub(super) log: Vec<String>,
     pub(super) sent: Vec<Vec<u8>>,
-    /// The rules the fake game runs under (D2RUST's by default).
+    /// The rules the fake game runs under (D2Gamma's by default).
     pub(super) rules: crate::rules::Ruleset,
 }
 

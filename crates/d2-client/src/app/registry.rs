@@ -6,8 +6,8 @@
 //!
 //! The read: HKCU, then HKLM; a REG_DWORD
 //! is the value, a REG_SZ is parsed with `strtoul(s, NULL, 0)`, any other
-//! type is found but leaves the caller's variable as it was. D2RUST never
-//! guesses that variable: a value of another type that D2RUST reads is an
+//! type is found but leaves the caller's variable as it was. D2Gamma never
+//! guesses that variable: a value of another type that D2Gamma reads is an
 //! error.
 
 use super::config::{Settings, INT_KEYS};
@@ -30,7 +30,7 @@ pub enum RegValue {
 pub enum RegistryError {
     #[error("registry file line {0}: {1}")]
     Parse(usize, String),
-    #[error("registry value `{0}` has type {1} (neither REG_DWORD nor REG_SZ): the registry reader leaves the value unset, which D2RUST does not guess")]
+    #[error("registry value `{0}` has type {1} (neither REG_DWORD nor REG_SZ): the registry reader leaves the value unset, which D2Gamma does not guess")]
     Kind(String, u32),
     #[error("registry value `{0}` = {1} is outside {2}..={3}")]
     Range(String, u32, i64, i64),
@@ -44,7 +44,7 @@ pub struct HostRegistry {
 }
 
 /// The registry names of the [`INT_KEYS`] rows, same order; the rows
-/// after them (the FPS counter) are D2RUST's own and have none.
+/// after them (the FPS counter) are D2Gamma's own and have none.
 pub const INT_KEY_NAMES: [&str; 17] = [
     "Master Volume",
     "Music Volume",
@@ -222,7 +222,7 @@ impl HostRegistry {
         }
     }
 
-    /// The Options rows (the registry value read over the default). D2RUST's
+    /// The Options rows (the registry value read over the default). D2Gamma's
     /// own: a value outside the row's range is an error (the rows' own clamps
     /// are not modelled).
     pub fn apply_settings(&self, s: &mut Settings) -> Result<(), RegistryError> {

@@ -44,7 +44,7 @@ const LEAP_ATTACK: i16 = 78;
 
 /// The COF weapon class the sequence is looked up with:
 /// `hth`, the class the composite draws a
-/// preview player with (`unit_assets` weapon class; D2RUST's own, unverified,
+/// preview player with (`unit_assets` weapon class; D2Gamma's own, unverified,
 /// the preview).
 const PREVIEW_CLASS: usize = 0;
 

@@ -2,7 +2,7 @@
 //! provider: Charsi sells a magic cap at the player's level + 2 and, from
 //! player level 5 on (a tier requirement it reads through the host), a
 //! rare skull cap; it draws once from the NPC-control seed. A provider
-//! without a stock builder leaves D2RUST's store as it is.
+//! without a stock builder leaves D2Gamma's store as it is.
 
 use std::sync::Arc;
 
@@ -106,7 +106,7 @@ fn a_mod_builds_the_store_stock() {
 fn the_engines_store_stock_is_unchanged() {
     for level in [1, 6] {
         let own = charsi(Ruleset::Original, level);
-        assert!(own.1 > 2, "D2RUST's lists");
+        assert!(own.1 > 2, "D2Gamma's lists");
         assert_eq!(charsi(Ruleset::Mod(Arc::new(Game(Bare))), level), own);
     }
 }

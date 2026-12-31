@@ -40,7 +40,7 @@ impl Checks {
             return Ok(());
         }
         self.frame = Some(server.frame);
-        let state = host.state()?;
+        let state = host.vitals();
         let sent = &state["client"]["sent"];
         let mut events = checks::conservation::events(scenario, tick, sent, &self.sent);
         if checks::conservation::goto_in_flight(scenario, gotos_finished, tick) {

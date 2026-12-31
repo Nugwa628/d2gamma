@@ -1,6 +1,6 @@
 //! A mod game's NPC roles and menu actions (`docs/plans/mods/seams.md`
 //! MS8c), with a synthetic provider: class 527 (an interact class with no
-//! D2RUST role) trades and heals, Charsi loses her store, and menu actions
+//! D2Gamma role) trades and heals, Charsi loses her store, and menu actions
 //! 7 and 8 are the mod's own.
 
 use std::sync::Arc;
@@ -9,7 +9,7 @@ use super::*;
 use crate::rules::{ModRules, NpcProvider, Ruleset};
 use crate::world::npc::{NpcHost, NpcRoles};
 
-/// The mod's NPC class (an `interact` row with no D2RUST role).
+/// The mod's NPC class (an `interact` row with no D2Gamma role).
 const MOD_NPC: u16 = 527;
 
 #[derive(Debug)]
@@ -25,7 +25,7 @@ impl NpcProvider for TestNpcs {
             }),
             class::CHARSI => Some(NpcRoles {
                 trades: false,
-                ..NpcRoles::d2rust(class)
+                ..NpcRoles::d2gamma(class)
             }),
             _ => None,
         }
@@ -72,17 +72,17 @@ fn modded() -> Fake {
 }
 
 #[test]
-fn roles_come_from_the_mod_else_d2rust() {
+fn roles_come_from_the_mod_else_d2gamma() {
     let m = Ruleset::Mod(Arc::new(TestRules(TestNpcs)));
     let o = Ruleset::Original;
     assert_eq!(NpcRoles::of(&o, MOD_NPC), NpcRoles::default());
     assert!(NpcRoles::of(&m, MOD_NPC).trades && NpcRoles::of(&m, MOD_NPC).heals);
     assert!(NpcRoles::of(&o, class::CHARSI).trades);
     assert!(!NpcRoles::of(&m, class::CHARSI).trades);
-    // A class the mod leaves alone keeps D2RUST's roles.
+    // A class the mod leaves alone keeps D2Gamma's roles.
     assert_eq!(
         NpcRoles::of(&m, class::GHEED),
-        NpcRoles::d2rust(class::GHEED)
+        NpcRoles::d2gamma(class::GHEED)
     );
     assert!(NpcRoles::of(&m, class::GHEED).gambles);
 }
@@ -127,7 +127,7 @@ fn mod_menu_actions_run_first() {
         c.menu_action(&mut w, PLAYER, &msg38(8, 6, 0)),
         Err(NpcError::Table(_))
     ));
-    // `None` runs D2RUST's action: the hire list at Kashya.
+    // `None` runs D2Gamma's action: the hire list at Kashya.
     w.sent.clear();
     let kashya = w.npc(class::KASHYA, 12);
     talk(&mut c, &mut w, kashya);
@@ -143,7 +143,7 @@ fn mod_menu_actions_run_first() {
 }
 
 #[test]
-fn d2rust_checks_run_before_the_mod() {
+fn d2gamma_checks_run_before_the_mod() {
     let mut c = control(0);
     let mut w = modded();
     let charsi = w.npc(class::CHARSI, 6);

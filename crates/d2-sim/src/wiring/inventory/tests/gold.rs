@@ -121,3 +121,19 @@ fn gold_pickup_caps_at_the_limit() {
     );
     assert!(w.state.errors.is_empty());
 }
+
+#[test]
+fn drop_gold_piles_drops_at_player_room_without_staged_spot() {
+    let mut w = World::new();
+    let p = w.player;
+    let piles = w.desk(|d| d.drop_gold_piles(p, 2500));
+    assert_eq!(piles.len(), 1);
+    let pile = piles[0];
+    let g = w.units.get(pile).unwrap().guid;
+    assert_eq!(w.units.get(pile).unwrap().class, GOLD as u32);
+    assert_eq!(gold(&w, pile), 2500);
+    assert_eq!(w.mode(g), 3);
+    assert!(w.in_room(g));
+    assert!(w.state.dropped.contains(&pile));
+    assert!(w.state.errors.is_empty());
+}

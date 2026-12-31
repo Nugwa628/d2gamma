@@ -356,7 +356,7 @@ fn set_ui_state_1_on_with_nothing_open() {
         vec![UiEffect::Opened(1), UiEffect::InventoryHook, mode(1)]
     );
     assert_eq!(
-        ViewRect::new(FrameSize::D2RUST, s.open_mode()).shift_x,
+        ViewRect::new(FrameSize::D2GAMMA, s.open_mode()).shift_x,
         -200
     );
 }

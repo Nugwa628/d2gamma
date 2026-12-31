@@ -183,7 +183,7 @@ pub enum Placement {
     AutomaticPick(String),
     /// The creator chose this official server.
     Official(String),
-    /// The creator's own PC (`d2rust-node --host`).
+    /// The creator's own PC (`d2gamma-node --host`).
     HostOnMyPc,
 }
 

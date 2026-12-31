@@ -1,6 +1,6 @@
 //! A mod game's property functions (`docs/plans/mods/seams.md` MS7a):
-//! asked first for the functions they answer, also past D2RUST's ids;
-//! `None` and the functions they don't answer run D2RUST's own.
+//! asked first for the functions they answer, also past D2Gamma's ids;
+//! `None` and the functions they don't answer run D2Gamma's own.
 
 use std::sync::Arc;
 
@@ -9,13 +9,13 @@ use crate::items::props::{apply_property, roll_value, PropCtx};
 use crate::items::provider::{ItemProvider, PropCall, PropHost};
 use crate::rules::{ModRules, Ruleset};
 
-/// A property function id D2RUST has none for.
+/// A property function id D2Gamma has none for.
 const MOD_FN: u8 = 40;
 const STAT_A: u16 = 7;
 const STAT_B: u16 = 9;
 
 /// Function 40 adds twice a roll of `min..=max`; function 1 with `param`
-/// 7 adds 1000 and otherwise falls through to D2RUST's.
+/// 7 adds 1000 and otherwise falls through to D2Gamma's.
 #[derive(Debug)]
 struct Funcs;
 
@@ -108,7 +108,7 @@ fn slot_0_result_is_prev_for_later_slots() {
 }
 
 #[test]
-fn mod_overrides_a_d2rust_function_or_falls_through() {
+fn mod_overrides_a_d2gamma_function_or_falls_through() {
     let (t, i) = tables_with(mod_rules(true), &[(1, STAT_A)]);
     let it = run(&t, i, rec(0, 7, 3, 9));
     assert_eq!(it.stats.item_list(STAT_A, 0), 1000);
@@ -126,7 +126,7 @@ fn mod_overrides_a_d2rust_function_or_falls_through() {
 }
 
 #[test]
-fn mod_without_item_provider_is_d2rusts() {
+fn mod_without_item_provider_is_d2gammas() {
     let slots = [(1, STAT_A), (MOD_FN, STAT_B)];
     let (o, i) = tables_with(Ruleset::Original, &slots);
     let (m, _) = tables_with(mod_rules(false), &slots);

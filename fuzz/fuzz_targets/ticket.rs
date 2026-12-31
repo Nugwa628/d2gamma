@@ -47,7 +47,8 @@ fuzz_target!(|data: &[u8]| {
 
     // The raw bytes as a ticket never pass: no good signature.
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-    let mut checker = SignedChecker::new("d2rust", d2_tickets::NodeId("fi-1".into()), keys.clone());
+    let mut checker =
+        SignedChecker::new("d2gamma", d2_tickets::NodeId("fi-1".into()), keys.clone());
     assert!(checker.verify(data, now).is_err());
 
     // The bytes as a body signed with the checker's key, the checker set
@@ -61,7 +62,7 @@ fuzz_target!(|data: &[u8]| {
             c.offer(seat(b), now);
             c
         }
-        None => SignedChecker::new("d2rust", d2_tickets::NodeId("fi-1".into()), keys.clone()),
+        None => SignedChecker::new("d2gamma", d2_tickets::NodeId("fi-1".into()), keys.clone()),
     };
     let at = decoded.as_ref().map_or(now, |b| {
         SystemTime::UNIX_EPOCH + Duration::from_millis(b.issued_ms.min(1 << 50))

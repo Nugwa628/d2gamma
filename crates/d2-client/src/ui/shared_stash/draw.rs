@@ -1,4 +1,4 @@
-// D2RUST's own: the shared stash's draw on the stash panel.
+// D2Gamma's own: the shared stash's draw on the stash panel.
 //! The shared stash's parts over the stash panel art, in the colours of
 //! the Display v3 kit (`ui::settings::widgets::colour`: dark panels, gold
 //! accents, greyed rows), matched to the act palette ([`Kit::of`]): the

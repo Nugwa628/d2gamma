@@ -7,7 +7,7 @@
 //! `Trigger::Rebuild` with `refresh` set; `build` then keeps the model
 //! (selection, scroll, pop-up, doll phases) instead of rescanning.
 //!
-//! Preview fills are `// D2RUST's own, unverified`; each open point carries its
+//! Preview fills are `// D2Gamma's own, unverified`; each open point carries its
 //! own marker and oracle below (METHODS M22).
 
 use std::fs;
@@ -237,7 +237,7 @@ pub fn read_header(b: &[u8], name: &str, mtime: u128) -> Option<Entry> {
         if b.len() < 0x82 || version < 0x47 {
             return None;
         }
-        // D2RUST's own, unverified: the legacy level offset is not in
+        // D2Gamma's own, unverified: the legacy level offset is not in
         // the legacy save layout; level 1 is shown.
         Some(Entry {
             name: name.to_string(),
@@ -251,7 +251,7 @@ pub fn read_header(b: &[u8], name: &str, mtime: u128) -> Option<Entry> {
     }
 }
 
-/// The default component set: D2RUST's own, unverified;
+/// The default component set: D2Gamma's own, unverified;
 /// the standard unequipped set.
 const DEFAULT_COMPONENTS: [u8; 11] = [0xFF; 11];
 
@@ -265,7 +265,7 @@ fn mtime_of(p: &Path) -> u128 {
 
 /// Scan `dir`: `*.d2s`, name up to the first `.`, filtered,
 /// header-checked, sorted newest first (expansion) or in scan order
-/// (classic). Scan order is the sorted file-name order (D2RUST: the file
+/// (classic). Scan order is the sorted file-name order (D2Gamma: the file
 /// system's order is not stable).
 pub fn scan(dir: &Path, expansion_front_end: bool) -> Vec<Entry> {
     scan_files(dir, expansion_front_end, &D2sFiles)
@@ -992,7 +992,7 @@ impl Screen for CharSelect {
     fn build(&mut self, ctx: &mut FrontCtx) -> Vec<Control> {
         let fresh = !self.refresh || self.model.is_none();
         if fresh {
-            // D2RUST's own, unverified: no folder = an empty list.
+            // D2Gamma's own, unverified: no folder = an empty list.
             self.model = Some(match &self.list {
                 Some(list) => Model::with_entries(list.clone(), ctx.expansion),
                 None => Model::with_files(
@@ -1252,7 +1252,7 @@ impl Screen for CharSelect {
         }
         if m.popup != Popup::None {
             // The pop-up layer owns the input: the list's controls go dead.
-            // D2RUST's own, unverified: Esc/Enter belong to the pop-up only.
+            // D2Gamma's own, unverified: Esc/Enter belong to the pop-up only.
             let n = v.len();
             let popup_start = v
                 .iter()

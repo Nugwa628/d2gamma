@@ -2358,7 +2358,7 @@ fn borders_model(
                         stamp(g0, g2, mx, my, a);
                     }
                     if b != 0 {
-                        stamp(g0, g2, mx + dx, my + dy, b);
+                        stamp(g0, g2, mx + dx.abs(), my + dy.abs(), b);
                     }
                 }
                 _ => {}
@@ -3205,9 +3205,9 @@ fn dirt_paths_by_the_rules() {
                 );
                 let snapshot = m2.clone();
                 let path = grid_path(a, b, gw, gh, |c| snapshot.get(c.0, c.1) & cell::PRESET != 0);
-                let mut kk = (s.step() & 3) as usize;
                 let mut out = Vec::new();
                 if let Some(p) = &path {
+                    let mut kk = (s.step() & 3) as usize;
                     for &(x, y) in p {
                         m2.op(x, y, Op::Or, cell::PATH);
                     }

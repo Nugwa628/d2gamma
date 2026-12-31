@@ -6,7 +6,7 @@ use d2_formats::d2s::{status, Header};
 
 fn temp(test: &str) -> PathBuf {
     let dir = std::env::temp_dir()
-        .join("d2rust-accounts-tests")
+        .join("d2gamma-accounts-tests")
         .join(format!("{test}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -574,7 +574,7 @@ fn backup_holds_the_database_and_the_files() {
 fn backup_holds_the_realm_database() {
     let dir = temp("backup-realm");
     let cfg = config(&dir);
-    let realm = cfg.data.join("realms").join("d2rust").join("realm.sqlite");
+    let realm = cfg.data.join("realms").join("d2gamma").join("realm.sqlite");
     std::fs::create_dir_all(realm.parent().unwrap()).unwrap();
     // Open (and written to) while the backup runs, as the market keeps it.
     let live = rusqlite::Connection::open(&realm).unwrap();
@@ -584,7 +584,7 @@ fn backup_holds_the_realm_database() {
     .unwrap();
     let acc = Accounts::open_with(cfg)
         .unwrap()
-        .with_backup_db("realms/d2rust/realm.sqlite")
+        .with_backup_db("realms/d2gamma/realm.sqlite")
         .with_backup_db("realms/other/realm.sqlite");
     let id = run(acc.register("Nugwa", PW, ip(1))).unwrap().id;
     assert_eq!(acc.account_id("nugwa").unwrap(), Some(id));
@@ -593,7 +593,7 @@ fn backup_holds_the_realm_database() {
     std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
     acc.backup_into(&dest).unwrap();
     assert!(dest.join(crate::backup::COMPLETE).exists());
-    let copy = dest.join("realms").join("d2rust").join("realm.sqlite");
+    let copy = dest.join("realms").join("d2gamma").join("realm.sqlite");
     let v: i64 = rusqlite::Connection::open(&copy)
         .unwrap()
         .query_row("SELECT v FROM t", [], |r| r.get(0))
@@ -921,7 +921,7 @@ fn the_records_key_takes_d2s_or_game() {
     assert_eq!(cfg.records, RecordFormat::Game);
     cfg.set("records", "d2s", &dir).unwrap();
     assert_eq!(cfg.records, RecordFormat::D2s);
-    assert!(cfg.set("records", "mxl", &dir).is_err());
+    assert!(cfg.set("records", "sample-mod", &dir).is_err());
     assert!(AccountsConfig::KEYS.contains(&"records"));
 }
 

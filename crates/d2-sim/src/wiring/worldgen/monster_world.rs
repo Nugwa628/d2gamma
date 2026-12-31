@@ -44,6 +44,14 @@ impl<X: WorldPending> MonsterWorld<X> for WorldState {
         let n = usize::from(r.mon_count).min(r.entries.len());
         Some(r.entries[..n].iter().map(|e| i32::from(e.class)).collect())
     }
+    fn region_ai_field(&self, level: u32) -> Option<i32> {
+        self.pop.regions.get(level as i32).map(|r| r.ai_field)
+    }
+    fn set_region_ai_field(&mut self, level: u32, value: i32) {
+        if let Some(r) = self.pop.regions.get_mut(level as i32) {
+            r.ai_field = value;
+        }
+    }
     fn level_mon_list(&self, level: u32) -> Option<Vec<i32>> {
         let l = self.tables.pop.level(i32::try_from(level).ok()?)?;
         Some(l.mon.iter().map(|&c| i32::from(c)).collect())
@@ -153,6 +161,14 @@ impl<X: WorldPending> MonsterWorld<X> for WorldState {
                 init::run_umod_init(&cx, &mut wh, unit, u, false);
             }
         }
+        true
+    }
+
+    fn make_unique(&mut self, sim: &mut Sim<'_>, h: &mut ActionHooks<X>, unit: UnitId) -> bool {
+        let t = self.tables.clone();
+        let cx = t.init();
+        let mut wh = host(sim, h, self);
+        init::make_unique(&cx, &mut wh, unit);
         true
     }
 
@@ -297,12 +313,23 @@ impl<X: WorldPending> MonsterWorld<X> for WorldState {
         room: crate::units::RoomId,
         class: i32,
     ) -> Option<Option<(i32, i32)>> {
+        self.spawn_point_coord(sim, h, room, None, class)
+    }
+
+    fn spawn_point_coord(
+        &mut self,
+        sim: &mut Sim<'_>,
+        h: &mut ActionHooks<X>,
+        room: crate::units::RoomId,
+        cl: Option<pop::CoordRect>,
+        class: i32,
+    ) -> Option<Option<(i32, i32)>> {
         if self.pop_lent {
             return None;
         }
         Some(h.as_world_holder(|h| {
             let mut wh = host(sim, h, self);
-            wh.population(|cx| placement::spawn_point(cx, room, None, class, false))
+            wh.population(|cx| placement::spawn_point(cx, room, cl, class, false))
         }))
     }
 
@@ -526,6 +553,103 @@ mod restore_umod_tests {
         // No world lent: nothing runs (the caller keeps the copied ids).
         assert!(!restore(&mut fx, u, false));
         assert_eq!(level(&fx, u), before + 3);
+        fx.assert_clean();
+    }
+
+    #[test]
+    fn make_unique_promotes_normal_monster_to_unique_boss() {
+        let mut fx = Fx::new(isle_ds1s());
+        let (_, rooms) = fx.generate(ISLE).unwrap();
+        let r = *rooms
+            .iter()
+            .find(|&&r| fx.drlg().room(r).rect == TileRect::new(8000, 8000, 8, 8))
+            .unwrap();
+        let room = fx.stream(&[r]).unwrap()[0];
+        fx.sim.create_regions();
+        let req = AllocRequest {
+            ty: UnitType::Monster,
+            class: 0,
+            room: Some(room),
+            add: true,
+            fixed_guid: None,
+            mode: 1,
+            allied: false,
+        };
+        let u = fx
+            .sim
+            .with(&mut fx.game, |g, v| v.allocate(g, &req, 40010, 40010))
+            .expect("monster");
+        assert_eq!(
+            fx.sim.world.monsters.get(u).unwrap().type_flags & type_flag::UNIQUE,
+            0
+        );
+        let promoted = fx.sim.lend(|a| {
+            a.with(&mut fx.game, |g, v| {
+                let mut sim = crate::units::hooks::Sim {
+                    game: g,
+                    units: &mut *v.units,
+                    stats: &mut *v.stats,
+                    data: v.data,
+                };
+                v.h.with_monster_world(|mw, h| mw.make_unique(&mut sim, h, u))
+                    .unwrap_or(false)
+            })
+        });
+        assert!(promoted, "WorldState::make_unique must promote the monster");
+        let md = fx.sim.world.monsters.get(u).unwrap();
+        assert_ne!(md.type_flags & type_flag::BOSS, 0);
+        assert_ne!(md.type_flags & type_flag::UNIQUE, 0);
+        assert!(md.data_flag1);
+        fx.assert_clean();
+    }
+
+    #[test]
+    fn f2b_trap_kind_and_free_spot_on_world_state() {
+        use crate::monsters::ai::AiSummons;
+        let mut fx = Fx::new(isle_ds1s());
+        let (_, rooms) = fx.generate(ISLE).unwrap();
+        let r = *rooms
+            .iter()
+            .find(|&&r| fx.drlg().room(r).rect == TileRect::new(8000, 8000, 8, 8))
+            .unwrap();
+        let room = fx.stream(&[r]).unwrap()[0];
+        fx.sim.create_regions();
+        let req = AllocRequest {
+            ty: UnitType::Monster,
+            class: 0,
+            room: Some(room),
+            add: true,
+            fixed_guid: None,
+            mode: 1,
+            allied: false,
+        };
+        let trap = fx
+            .sim
+            .with(&mut fx.game, |g, v| v.allocate(g, &req, 40010, 40010))
+            .expect("trap");
+
+        let (before, after, cl, spot_all, spot_cl) = fx.sim.lend(|a| {
+            a.with(&mut fx.game, |g, v| {
+                let before = AiSummons::trap_kind(v, g, trap);
+                AiSummons::set_trap_kind(v, g, trap, 2);
+                let after = AiSummons::trap_kind(v, g, trap);
+                let cl = AiSummons::spot_class(v, g, Some(room), 40010, 40010);
+                let spot_all = AiSummons::free_spot(v, g, Some(room), 0, 0);
+                let spot_cl = AiSummons::free_spot(v, g, Some(room), cl, 0);
+                (before, after, cl, spot_all, spot_cl)
+            })
+        });
+        assert_eq!(before, -1);
+        assert_eq!(after, 2);
+        assert_eq!(
+            fx.sim.world.pop.regions.get(ISLE as i32).unwrap().ai_field,
+            2
+        );
+        assert!(cl > 0);
+        let (x0, y0) = spot_all.expect("free_spot with cl=0 must find a point");
+        let (x1, y1) = spot_cl.expect("free_spot with cl>0 must find a point");
+        assert!((40000..40040).contains(&x0) && (40000..40040).contains(&y0));
+        assert!((40000..40040).contains(&x1) && (40000..40040).contains(&y1));
         fx.assert_clean();
     }
 }

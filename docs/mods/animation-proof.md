@@ -1,6 +1,6 @@
 # Local walk/run proof
 
-`D2Gamma-Game animation-proof --out artifacts/proof/<new-run> [--game-dir LOCAL_INSTALL] [--class 0..6]` generates one class's walk and run cycles without a window. The default class is Sorceress (1); `D2_GAME_DIR` supplies the install directory when `--game-dir` is absent.
+`D2Gamma-Game animation-proof --out E:/work/artifacts/cx-s7s8/proof/<new-run> [--game-dir LOCAL_INSTALL] [--class 0..6]` generates one class's walk and run cycles without a window. The default class is Sorceress (1); `D2_GAME_DIR` supplies the install directory when `--game-dir` is absent.
 
 The tool uses the shared generator with the install's act 1 palette and colour-map ramps, then composes unlit body components at fixed feet. It preserves the starting COF layer order, covers the 16 source facings, and writes side-by-side PNG sequences at 60 Hz: Original left, Smooth right. Missing and rejected samples retain their source picture. This isolated comparison omits a scene, equipment variants, lighting and gameplay movement; broader coverage follows the owner's look check.
 

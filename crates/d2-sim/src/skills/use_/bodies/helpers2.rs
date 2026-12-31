@@ -279,7 +279,7 @@ pub fn summon_class<W: BodyWorld>(
     // The summon mode read writes `mode` only with a
     // valid class from `summon`; R invalid or `summon` outside 0…count − 1
     // leave the caller's variable unwritten, and every caller's is an
-    // uninitialised local: D2RUST gives them 0 (no base-game row reaches it).
+    // uninitialised local: D2Gamma gives them 0 (no base-game row reaches it).
     let (c, mode) = match rec(t, skill) {
         Some(r) => {
             let c = s16(r.summon);
@@ -369,7 +369,7 @@ pub fn spawn<W: BodyWorld>(w: &mut W, q: Summon<W::Unit>) -> Option<W::Unit> {
         b: 0,
     });
     if w.has_state(m, st::UNINTERRUPTABLE as u16) {
-        // A fatal assertion in the base game; D2RUST refuses.
+        // A fatal assertion in the base game; D2Gamma refuses.
         return None;
     }
     w.set_ai_state(m, q.ai);

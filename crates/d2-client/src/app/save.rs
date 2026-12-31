@@ -3,13 +3,14 @@
 //! The server writes the player's `.d2s`: the
 //! app installs a [`FileStore`] as the server's character storage, and
 //! the server runs it in the leave of C→S 0x69 (Save and Exit,
-//! [`request_save_and_exit`]) before its 0x05, and every 8192 frames.
+//! [`request_save_and_exit`]) before its 0x05, every 8192 frames, and when
+//! the quests ask for it (Diablo, Baal, the last portal).
 //! Where it goes: `play --save <file>` writes that file;
-//! `play --new <class> <name>` writes `<name>.d2s` in a D2RUST save
+//! `play --new <class> <name>` writes `<name>.d2s` in a D2Gamma save
 //! folder ([`default_save_dir`], or `--save-dir`; never inside the game
 //! install).
 //!
-//! What a save holds today (D2RUST's own, unverified): the character the
+//! What a save holds today (D2Gamma's own, unverified): the character the
 //! join loaded (a parsed save, or a fresh header for `--new`) with the
 //! live values the load restores overlaid: the 16 base stats
 //! ([`SNAPSHOT_STATS`]; `ActionCharacter::set_base_stat` loads them
@@ -67,7 +68,7 @@ pub fn default_save_dir() -> PathBuf {
 /// is not saved. A folder inside `game_dir` (the install) is refused, and
 /// so is a `--new` file that already exists (it would overwrite a
 /// character; load it with `--save`).
-// D2RUST's own, unverified
+// D2Gamma's own, unverified
 pub fn save_path(
     save: Option<&Path>,
     new: Option<&str>,
@@ -107,7 +108,7 @@ pub fn save_path(
 /// so two paths compare in the same form: on Windows `canonicalize`
 /// gives a `\\?\C:\...` path, which never `starts_with` a plain one.
 /// `p` as it is when no ancestor resolves (or a `..` is in the tail).
-// D2RUST's own, unverified
+// D2Gamma's own, unverified
 fn resolved(p: &Path) -> PathBuf {
     let mut tail = Vec::new();
     let mut cur = p;
@@ -271,7 +272,7 @@ pub fn server_paths_on<C: d2_server::seams::Clock + Send + 'static>(
 
 /// The server's character writer of the app's game (`d2-server`
 /// `adapters::storage`): the server runs it when the player saves and
-/// exits (C→S 0x69, before S→C 0x05) and every 8192 frames; it reads the
+/// exits (C→S 0x69, before S→C 0x05), every 8192 frames and when the quests ask; it reads the
 /// running game ([`read_live`]), lays it over `base` ([`apply_live`]) and
 /// writes `path` in the game's character format ([`write_file_with`]).
 #[derive(Clone)]
@@ -283,7 +284,7 @@ pub struct FileStore {
     /// with them a save rebuilds the header's appearance bytes from the
     /// equipped items; `None` (no tables): the loaded bytes stay.
     pub appearance: Option<Arc<AppearanceTables>>,
-    /// The game's character format (D2RUST's: [`D2sCodec`]).
+    /// The game's character format (D2Gamma's: [`D2sCodec`]).
     pub codec: Arc<dyn CharacterCodec>,
 }
 

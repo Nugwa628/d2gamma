@@ -846,3 +846,43 @@ fn input_reset_ends_a_fight() {
     st.input_reset();
     assert_eq!(st.fighting, [false; 2]);
 }
+
+#[test]
+fn press_while_busy_keeps_button_held_for_repeat() {
+    let (mut w, m, _) = fight();
+    w.can_act = false;
+    let mut st = ClickState::default();
+    assert!(codes(&run(&w, &mut st, Kind::LeftDown, 0)).is_empty());
+    assert!(st.left_held && st.fighting[0]);
+    w.can_act = true;
+    st.end_pass();
+    let mut out = Vec::new();
+    held_repeat(&mut st, &w, 0, &mut out);
+    assert!(
+        on_unit(&out, m),
+        "held repeat must attack once free: {out:?}"
+    );
+
+    let (mut w, m, _) = fight();
+    w.left = None;
+    w.right = Some(SkillRef { id: 0, mode: 1 });
+    w.rows = vec![(
+        0,
+        SkillRowFacts {
+            range: range::H2H,
+            ..SkillRowFacts::default()
+        },
+    )];
+    w.can_act = false;
+    let mut st = ClickState::default();
+    assert!(codes(&run(&w, &mut st, Kind::RightDown, 0)).is_empty());
+    assert!(st.right_held && st.fighting[1]);
+    w.can_act = true;
+    st.end_pass();
+    let mut out = Vec::new();
+    held_repeat(&mut st, &w, 0, &mut out);
+    assert!(
+        on_unit(&out, m),
+        "held right repeat must attack once free: {out:?}"
+    );
+}

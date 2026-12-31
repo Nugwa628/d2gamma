@@ -73,7 +73,7 @@ pub fn load_act(act: u8, init_seed: u32, town: u16, obj_seed: u32) -> [u8; 12] {
 /// `false`: no act is built, or the creation
 /// failed (logged).
 // TODO: an arena game passes its arena level as the
-// town; D2RUST keeps no arena flag, so the act's own town is used.
+// town; D2Gamma keeps no arena flag, so the act's own town is used.
 fn build_act<X: Pending>(c: &mut PathCtx<'_, X>, act: u8) -> bool {
     let drlg = &mut c.v.h.drlg;
     if drlg
@@ -115,8 +115,8 @@ fn build_act<X: Pending>(c: &mut PathCtx<'_, X>, act: u8) -> bool {
 /// when the new room is ready. No spawn room or no free point leaves the
 /// player where it is: nothing is sent and the client state stays 5.
 pub fn run<X: Pending>(mut c: PathCtx<'_, X>, player: UnitId, level: u32, tile_index: u32) -> bool {
-    // Step 1: D2RUST has no arena record; its flag bit 1 is
-    // clear in every game D2RUST runs.
+    // Step 1: D2Gamma has no arena record; its flag bit 1 is
+    // clear in every game D2Gamma runs.
     let act = c.v.h.rules.act_of_level(level);
     let client = c
         .game
@@ -161,7 +161,7 @@ pub fn run<X: Pending>(mut c: PathCtx<'_, X>, player: UnitId, level: u32, tile_i
     // hireling call (module docs).
     // TODO: the disguise check
     // (a shapeshifted player loses its disguise states) has
-    // no D2RUST implementation; the states stay.
+    // no D2Gamma implementation; the states stay.
     // Steps 8–9: the spawn search, then the free point
     // from it (mask 0x1C89). Failing, steps 3–7
     // stay done and nothing is sent (the client stays in state 5).
@@ -213,7 +213,7 @@ pub fn run<X: Pending>(mut c: PathCtx<'_, X>, player: UnitId, level: u32, tile_i
     }
     // UnloadComplete.
     c.v.h.x.send(player, &[UNLOAD_COMPLETE]);
-    // Step 14: D2RUST keeps no client act of its own: the client's act is
+    // Step 14: D2Gamma keeps no client act of its own: the client's act is
     // its room's, which step 17 sets. Step 15: the unit record's act
     // (+0x18; the act record +0x1C is the act's DRLG).
     if let Some(r) = c.v.units.get_mut(player) {

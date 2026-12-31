@@ -124,7 +124,7 @@ pub fn wanderer_target<W: QuestWorld>(
     let (tx, ty) = TARGET_TRIES
         .iter()
         .map(|&(dx, dy)| (x + dx, y + dy))
-        .find(|&(tx, ty)| room.is_none_or(|r| !w.blocked(r, tx, ty, 0x3C01)))
+        .find(|&(tx, ty)| room.is_none_or(|r| !w.box_collides(r, tx, ty, 1, 0x3C01)))
         .unwrap_or((x, y - 3));
     let e = x7(ctl, i);
     e.target_x = tx;

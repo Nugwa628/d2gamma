@@ -1,7 +1,7 @@
 //! [`SkillActions`] on the skill view: the world actions a mod game's
 //! skill bodies get, on the unit placement, auto pickup, portal pair and
 //! town portal code, the unit sound and "can't do that" message, the aura
-//! callback D2RUST's own aura bodies run, and D2RUST's own bodies by slot.
+//! callback D2Gamma's own aura bodies run, and D2Gamma's own bodies by slot.
 
 use super::skill_use::UseView;
 use super::UseRest;

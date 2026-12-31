@@ -54,11 +54,11 @@ pub use reach::PingServer;
 /// The application protocol name both ends offer in the TLS handshake.
 /// It names the stream layout (control stream, then game streams), so a
 /// client of another layout fails the TLS handshake instead of misreading.
-pub const ALPN: &[u8] = b"d2rust/5";
+pub const ALPN: &[u8] = b"d2gamma/5";
 
 /// The server name a client asks for. Servers are reached by address, so
 /// the name only has to agree with the server's own certificate.
-pub const SERVER_NAME: &str = "d2rust";
+pub const SERVER_NAME: &str = "d2gamma";
 
 /// How long a closing end waits for its goodbye to be acknowledged.
 const CLOSE_WAIT: Duration = Duration::from_millis(500);

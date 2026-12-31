@@ -719,15 +719,15 @@ pub fn zigzag<W: BodyWorld>(
         req.init = Some((cb, s.step()));
         let mm = w.spawn_missile(req);
         // Written through M without a null test (fatal on a failed
-        // creation; D2RUST skips it).
+        // creation; D2Gamma skips it).
         if let Some(mm) = mm {
             if ring || m == 568 {
                 w.effect(BodyEffect::MissileData28 { missile: mm, v: p2 });
             }
         }
-        // Edge case 1 (D2RUST decision): a step ≤ 0 never
+        // Edge case 1 (D2Gamma decision): a step ≤ 0 never
         // ends the base game's loop (it hangs, or a negative step reads
-        // past the ring tables). D2RUST stops here, after the i = 0
+        // past the ring tables). D2Gamma stops here, after the i = 0
         // missile the base game makes first, creates no further missile
         // and reports the fault.
         if step <= 0 {

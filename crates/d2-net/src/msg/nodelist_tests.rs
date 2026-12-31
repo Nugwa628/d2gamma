@@ -6,9 +6,9 @@ use super::*;
 fn node(id: &str, load_pct: u8, state: NodeState, suggested: bool) -> NodeInfo {
     NodeInfo {
         node: id.into(),
-        name: format!("D2RUST {id}"),
+        name: format!("D2Gamma {id}"),
         location: "Helsinki, Finland".into(),
-        ping_addr: "node.example:6113".into(),
+        ping_addr: "203.0.113.10:6113".into(),
         cert_sha256: [7; 32],
         load_pct,
         state,

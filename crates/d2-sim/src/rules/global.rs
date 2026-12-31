@@ -56,7 +56,6 @@ pub static DEFAULT: GlobalRules = GlobalRules::defaults();
 /// | `players.stun.duration_percent`, `monsters.stun.duration_percent` | 100 | Scale stun duration after the existing duration caps. |
 /// | `players.freeze.enabled`, `monsters.freeze.enabled` | true | Allow freeze application, including its existing fallback to cold slow on players and immune monster classes. Ordinary cold damage is unaffected. |
 /// | `players.freeze.duration_percent`, `monsters.freeze.duration_percent` | 100 | Scale freeze duration, including its cold fallback, before difficulty scaling. |
-/// | `animation.classic_25hz` | `false` | Opt into 40 ms animation steps; simulation and movement remain 60 Hz. |
 /// | `animation.diminishing` | `[120,120,120,120,150]` | Coefficients for attack/recovery/cast/block/movement, each 1–10000. |
 /// | `animation.attack_percent` | `[15,175]` | Inclusive lower/upper attack-rate percent bounds, ordered in 1–10000. |
 /// | `animation.cast_base_percent` | `100` | Base cast percent before diminished bonus, 1–10000. |

@@ -694,7 +694,6 @@ impl Gen<'_> {
                     self.op(2, x, y, Op::Or, cell::PATH);
                 }
             }
-            // Edge case 7: the jitter draws even without a path.
             paths.push(self.jitter(e, path.unwrap_or_default()));
         }
         self.info.path_ends = ends;
@@ -706,11 +705,10 @@ impl Gen<'_> {
     pub fn jitter(&mut self, e: &PathEnds, grid: Vec<(i32, i32)>) -> Vec<(i32, i32)> {
         const XJ: [i32; 4] = [1, 0, -1, 0];
         const YJ: [i32; 4] = [0, 1, 0, -1];
-        // Site, always.
-        let mut k = self.seed().mask(4) as usize;
         if grid.is_empty() {
             return Vec::new();
         }
+        let mut k = self.seed().mask(4) as usize;
         let mut out = Vec::new();
         if e.join.direction != 4 {
             out.push((e.join.x, e.join.y));
@@ -730,5 +728,41 @@ impl Gen<'_> {
         }
         out.push((e.start.x, e.start.y));
         out
+    }
+}
+
+#[cfg(test)]
+mod world_01_tests {
+    use super::super::tests::Env;
+    use super::super::{PathEnds, PathPoint};
+
+    #[test]
+    fn empty_road_path_does_not_step_level_seed() {
+        let mut e = Env::new(6, 10, 10);
+        let ends = PathEnds {
+            start: PathPoint {
+                x: 1,
+                y: 2,
+                direction: 3,
+            },
+            start_adjusted: PathPoint {
+                x: 3,
+                y: 4,
+                direction: 3,
+            },
+            join_adjusted: PathPoint {
+                x: 5,
+                y: 6,
+                direction: 1,
+            },
+            join: PathPoint {
+                x: 7,
+                y: 8,
+                direction: 1,
+            },
+        };
+        let s0 = e.seed();
+        assert!(e.gen().jitter(&ends, Vec::new()).is_empty());
+        assert_eq!(e.seed(), s0);
     }
 }

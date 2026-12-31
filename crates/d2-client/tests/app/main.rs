@@ -149,6 +149,8 @@ mod app_single_player;
 mod app_skill_gaps;
 #[path = "../app_skill_rates.rs"]
 mod app_skill_rates;
+#[path = "../app_smooth_picture.rs"]
+mod app_smooth_picture;
 #[path = "../app_sorc.rs"]
 mod app_sorc;
 #[path = "../app_stamina.rs"]
@@ -174,6 +176,8 @@ mod app_waypoint_warp;
 mod app_check_mod;
 #[path = "../app_coverage.rs"]
 mod app_coverage;
+#[path = "../app_host_save.rs"]
+mod app_host_save;
 #[path = "../app_sweep.rs"]
 mod app_sweep;
 

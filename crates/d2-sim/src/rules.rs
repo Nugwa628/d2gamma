@@ -1,15 +1,15 @@
 //! The ruleset a game runs under (`docs/plans/mods/seams.md` MS0).
 //!
-//! Each mod is its own game: its own binary, built on the D2RUST crates,
+//! Each mod is its own game: its own binary, built on the D2Gamma crates,
 //! launched directly. That binary installs its overrides by building its
 //! games under [`Ruleset::Mod`]. D2Gamma's exe builds [`Ruleset::Original`]
 //! unless it was started with a mod-kit mod (`--mod`), whose files-only
 //! rules the built-in [`DataMod`] hosts.
 //!
-//! [`Ruleset::Original`] is D2RUST's own rules: the seams change nothing,
-//! so behaviour, frame hashes, determinism and save formats are D2RUST's.
+//! [`Ruleset::Original`] is D2Gamma's own rules: the seams change nothing,
+//! so behaviour, frame hashes, determinism and save formats are D2Gamma's.
 //! [`Ruleset::Mod`] carries a mod game's [`ModRules`]; each seam asks it
-//! first and falls back to D2RUST's rules where it has no answer. The
+//! first and falls back to D2Gamma's rules where it has no answer. The
 //! seams are override points, not a closed plugin API: when a mod game
 //! needs to override something that has no seam yet, one is added here.
 //!
@@ -137,7 +137,7 @@ pub trait ModRules: Send + Sync + Debug {
         None
     }
 
-    /// The mod game's skill bodies (MS1); `None`: D2RUST's.
+    /// The mod game's skill bodies (MS1); `None`: D2Gamma's.
     fn skills(&self) -> Option<&dyn SkillProvider> {
         None
     }
@@ -148,49 +148,49 @@ pub trait ModRules: Send + Sync + Debug {
     }
 
     /// The mod game's world rules (stat and skill point requests); `None`:
-    /// D2RUST's.
+    /// D2Gamma's.
     fn world_hooks(&self) -> Option<&dyn WorldHooks> {
         None
     }
 
-    /// The mod game's formula functions (MS9); `None`: D2RUST's only.
+    /// The mod game's formula functions (MS9); `None`: D2Gamma's only.
     fn calc(&self) -> Option<&dyn CalcProvider> {
         None
     }
 
     /// The mod game's combat and progression formulas (MS3); `None`:
-    /// D2RUST's.
+    /// D2Gamma's.
     fn formulas(&self) -> Option<&dyn FormulaHooks> {
         None
     }
 
-    /// The mod game's item overrides (MS7); `None`: D2RUST's.
+    /// The mod game's item overrides (MS7); `None`: D2Gamma's.
     fn items(&self) -> Option<&dyn ItemProvider> {
         None
     }
 
-    /// The mod game's cube ops and outputs (MS8a); `None`: D2RUST's.
+    /// The mod game's cube ops and outputs (MS8a); `None`: D2Gamma's.
     fn cube(&self) -> Option<&dyn CubeProvider> {
         None
     }
 
-    /// The mod game's object operate functions (MS8b); `None`: D2RUST's.
+    /// The mod game's object operate functions (MS8b); `None`: D2Gamma's.
     fn objects(&self) -> Option<&dyn ObjectProvider> {
         None
     }
 
-    /// The mod game's NPC roles and menu actions (MS8c); `None`: D2RUST's.
+    /// The mod game's NPC roles and menu actions (MS8c); `None`: D2Gamma's.
     fn npcs(&self) -> Option<&dyn NpcProvider> {
         None
     }
 
-    /// The mod game's quest callbacks (MS8d); `None`: D2RUST's.
+    /// The mod game's quest callbacks (MS8d); `None`: D2Gamma's.
     fn quests(&self) -> Option<&dyn QuestProvider> {
         None
     }
 
     /// The mod game's town levels (read from its own data); `None`:
-    /// D2RUST's five act towns.
+    /// D2Gamma's five act towns.
     fn acts(&self) -> Option<&acts::Acts> {
         None
     }
@@ -199,7 +199,7 @@ pub trait ModRules: Send + Sync + Debug {
         None
     }
 
-    /// The mod game's store roles (MS8e); `None`: D2RUST's.
+    /// The mod game's store roles (MS8e); `None`: D2Gamma's.
     fn stores(&self) -> Option<&dyn StoreProvider> {
         None
     }
@@ -210,13 +210,13 @@ pub trait ModRules: Send + Sync + Debug {
         None
     }
 
-    /// The mod game's monster AI and umods (MS5); `None`: D2RUST's.
+    /// The mod game's monster AI and umods (MS5); `None`: D2Gamma's.
     fn monsters(&self) -> Option<&dyn MonsterProvider> {
         None
     }
 
     /// The mod game's missile server-do and server-hit functions (MS6);
-    /// `None`: D2RUST's.
+    /// `None`: D2Gamma's.
     fn missiles(&self) -> Option<&dyn MissileProvider> {
         None
     }
@@ -275,17 +275,17 @@ pub trait ModOutbox {
     fn send(&mut self, player: UnitId, payload: &[u8]) -> bool;
 }
 
-/// D2RUST's own rules, for seams that hand out a ruleset by reference
+/// D2Gamma's own rules, for seams that hand out a ruleset by reference
 /// where the game has none of its own (test worlds, tools).
 pub static ORIGINAL: Ruleset = Ruleset::Original;
 
 /// The rules a game runs under.
 #[derive(Clone, Debug, Default)]
 pub enum Ruleset {
-    /// D2RUST's own rules.
+    /// D2Gamma's own rules.
     #[default]
     Original,
-    /// A mod game's overrides over D2RUST's rules.
+    /// A mod game's overrides over D2Gamma's rules.
     Mod(Arc<dyn ModRules>),
 }
 
@@ -368,7 +368,7 @@ impl Ruleset {
         self.mod_rules()?.items()
     }
 
-    /// The data rules the game's tables load under (MS10): D2RUST's own
+    /// The data rules the game's tables load under (MS10): D2Gamma's own
     /// under [`Ruleset::Original`], a mod game's under [`Ruleset::Mod`]
     /// (row counts from the loaded data, MS10b). The game builder passes
     /// them to `d2_data::bin::load_from_with`.
@@ -387,7 +387,7 @@ impl Ruleset {
 
     /// The players-X scaling of a monster created in a game of `info`
     /// (`align` its monstats alignment): the mod game's
-    /// [`FormulaHooks::player_bonus`] first, else D2RUST's.
+    /// [`FormulaHooks::player_bonus`] first, else D2Gamma's.
     pub fn player_bonus(&self, info: &GameInfo, align: u8) -> PlayerBonus {
         self.formulas()
             .and_then(|f| f.player_bonus(info, align))
@@ -489,7 +489,7 @@ impl Ruleset {
 /// compiles its tables with that registry
 /// (`d2_data::compile_set::compile_all_with`), so a keyword compiles to a
 /// CALL with a function index past the family's own. The evaluator sends
-/// exactly those calls here; calls to D2RUST's own functions, and to an
+/// exactly those calls here; calls to D2Gamma's own functions, and to an
 /// index nothing is registered at, never reach the provider.
 pub trait CalcProvider: Send + Sync + Debug {
     /// The keywords this mod game adds, per family.
@@ -497,13 +497,13 @@ pub trait CalcProvider: Send + Sync + Debug {
     /// Function `index` of `family` (registered in
     /// [`CalcProvider::registry`]) with its arguments in source order.
     /// `ctx` is the evaluation's own context: its `param` and `call` give
-    /// D2RUST's parameters and functions (`rand` draws from the game's
+    /// D2Gamma's parameters and functions (`rand` draws from the game's
     /// seeded RNG).
     fn call(&self, family: Family, index: u8, args: &[i32], ctx: &mut dyn CalcContext) -> i32;
     /// Parameter `code` of `family` (its `skillcalc` / `misscalc` row, as
-    /// the mod game's own tables compiled it), asked before D2RUST's: a
-    /// mod game answers the rows its tables add past D2RUST's, or
-    /// replaces one. `None`: D2RUST's value (0 past its rows).
+    /// the mod game's own tables compiled it), asked before D2Gamma's: a
+    /// mod game answers the rows its tables add past D2Gamma's, or
+    /// replaces one. `None`: D2Gamma's value (0 past its rows).
     fn param(&self, family: Family, code: u8, ctx: &mut dyn CalcContext) -> Option<i32> {
         let _ = (family, code, ctx);
         None
@@ -567,18 +567,18 @@ pub trait FormulaHost {
 
 /// A mod game's combat and progression formulas (MS3).
 ///
-/// Each hook answers first; `None` runs D2RUST's own formula. A hook gets
+/// Each hook answers first; `None` runs D2Gamma's own formula. A hook gets
 /// the formula's inputs: its units through a [`FormulaHost`], or the plain
-/// values D2RUST's formula reads.
+/// values D2Gamma's formula reads.
 pub trait FormulaHooks: Send + Sync + Debug {
-    /// The attacker's chance in percent to hit the defender (D2RUST: the
+    /// The attacker's chance in percent to hit the defender (D2Gamma: the
     /// attack rating against the defense and both levels, 5 to 95). The
     /// roll is one draw from the attacker's seed against the answer.
     fn hit_chance(&self, h: &mut dyn FormulaHost, terms: HitTerms) -> Option<i32> {
         let _ = (h, terms);
         None
     }
-    /// The defender's block chance in percent (D2RUST: shield, block
+    /// The defender's block chance in percent (D2Gamma: shield, block
     /// stat, class block factor, dexterity and level, capped at
     /// [`crate::combat::hit::BLOCK_CAP`]). The roll still divides it by 3 for a running
     /// player.
@@ -589,21 +589,21 @@ pub trait FormulaHooks: Send + Sync + Debug {
     /// The defender's chance in percent of one way to avoid a hit:
     /// `kind` is [`BlockResult::Evade`] (while moving),
     /// [`BlockResult::WeaponBlock`], [`BlockResult::Avoid`] (missiles) or
-    /// [`BlockResult::Dodge`] (melee). D2RUST: the passive stat's value.
+    /// [`BlockResult::Dodge`] (melee). D2Gamma: the passive stat's value.
     /// 0 or less never rolls.
     fn avoid_chance(&self, h: &mut dyn FormulaHost, kind: BlockResult) -> Option<i32> {
         let _ = (h, kind);
         None
     }
     /// The resist penalty a player or hireling takes at `difficulty`,
-    /// added to each resist (D2RUST: the difficulty table's penalty in
+    /// added to each resist (D2Gamma: the difficulty table's penalty in
     /// the expansion, -20 / -50 in the classic game).
     fn resist_penalty(&self, difficulty: usize, expansion: bool) -> Option<i32> {
         let _ = (difficulty, expansion);
         None
     }
     /// The cap on a player's or hireling's positive resist of stat
-    /// `resist` (`None` for the leech rows). D2RUST: 75 plus the matching
+    /// `resist` (`None` for the leech rows). D2Gamma: 75 plus the matching
     /// max-resist stat, at most 95; damage reduction 50. Monsters have no
     /// cap.
     fn resist_cap(&self, h: &mut dyn FormulaHost, resist: Option<u16>) -> Option<i32> {
@@ -631,7 +631,7 @@ pub trait FormulaHooks: Send + Sync + Debug {
         let _ = (info, align);
         None
     }
-    /// The highest level of player class `class` (D2RUST: the experience
+    /// The highest level of player class `class` (D2Gamma: the experience
     /// table's max level row). Levels past the table need
     /// [`FormulaHooks::exp_threshold`].
     fn max_level(&self, class: i32) -> Option<u32> {
@@ -639,14 +639,14 @@ pub trait FormulaHooks: Send + Sync + Debug {
         None
     }
     /// The experience a player of `class` needs to reach level
-    /// `level + 1` (D2RUST: the experience table).
+    /// `level + 1` (D2Gamma: the experience table).
     fn exp_threshold(&self, class: i32, level: u32) -> Option<u32> {
         let _ = (class, level);
         None
     }
     /// The resist penalty of the defender of `h`, of any unit type, added
     /// to each resist that takes the difficulty penalty. Asked before
-    /// [`FormulaHooks::resist_penalty`]; `None` keeps D2RUST's: that hook
+    /// [`FormulaHooks::resist_penalty`]; `None` keeps D2Gamma's: that hook
     /// or the difficulty penalty for players and hirelings, none for
     /// monsters.
     fn defender_resist_penalty(&self, h: &mut dyn FormulaHost) -> Option<i32> {
@@ -654,7 +654,7 @@ pub trait FormulaHooks: Send + Sync + Debug {
         None
     }
     /// The whole block and avoid sequence of a hit on the defender of `h`
-    /// (D2RUST: shield block, then evade while moving, weapon block, and
+    /// (D2Gamma: shield block, then evade while moving, weapon block, and
     /// avoid or dodge, each chance through the hooks above). Its draws come
     /// from the defender's seed. A block that sets the 0x8000 result flag
     /// (blocked by the defender's animation) answers
@@ -665,7 +665,7 @@ pub trait FormulaHooks: Send + Sync + Debug {
     }
     /// The result flags of a hit on the defender of `h`
     /// ([`crate::combat::hit::result`]) once the hit test, the block and
-    /// avoid sequence and the get-hit reaction are in: `flags` is D2RUST's
+    /// avoid sequence and the get-hit reaction are in: `flags` is D2Gamma's
     /// result, the answer replaces it. `missile`: the hit of a missile.
     fn hit_result(&self, h: &mut dyn FormulaHost, flags: u16, missile: bool) -> Option<u16> {
         let _ = (h, flags, missile);
@@ -761,9 +761,9 @@ pub enum UnitEvent {
 /// A mod game's skill start and do bodies, by slot (MS1).
 ///
 /// The skill use core calls a slot the provider
-/// [`has`](SkillProvider::has) even where D2RUST's tables have no
+/// [`has`](SkillProvider::has) even where D2Gamma's tables have no
 /// function, and past their end. The provider answers first; `None`
-/// keeps what D2RUST does for that slot (its own body, or nothing for
+/// keeps what D2Gamma does for that slot (its own body, or nothing for
 /// an empty slot).
 pub trait SkillProvider: Send + Sync + Debug {
     /// Handle a learned skill's passive refresh; false keeps its table behavior.
@@ -822,7 +822,7 @@ pub trait SkillProvider: Send + Sync + Debug {
         false
     }
     /// `ev` happened to `u`; `other` is the other unit of the event (the
-    /// one hit, the attacker, the victim). Runs after D2RUST's own handlers
+    /// one hit, the attacker, the victim). Runs after D2Gamma's own handlers
     /// of the event.
     fn unit_event(&self, w: &mut dyn SkillHost, ev: UnitEvent, u: UnitId, other: Option<UnitId>) {
         let _ = (w, ev, u, other);
@@ -833,9 +833,9 @@ pub trait SkillProvider: Send + Sync + Debug {
     fn state_removed(&self, w: &mut dyn SkillHost, u: UnitId, state: u16) {
         let _ = (w, u, state);
     }
-    /// Resets `player`'s skills in place of D2RUST's own skill reset (the
+    /// Resets `player`'s skills in place of D2Gamma's own skill reset (the
     /// NPC respec and the reset item; the stat reset still runs): true
-    /// when the mod did it, false keeps D2RUST's own.
+    /// when the mod did it, false keeps D2Gamma's own.
     fn respec(&self, w: &mut dyn SkillHost, player: UnitId) -> bool {
         let _ = (w, player);
         false
@@ -846,14 +846,14 @@ pub trait SkillProvider: Send + Sync + Debug {
     fn tick(&self, w: &mut dyn SkillHost, u: UnitId, tick: &Tick) {
         let _ = (w, u, tick);
     }
-    /// Called after D2RUST resurrected `player` (passive states back on,
+    /// Called after D2Gamma resurrected `player` (passive states back on,
     /// life, mana and stamina full, in town), for the mod's own part.
     fn resurrected(&self, w: &mut dyn SkillHost, player: UnitId) {
         let _ = (w, player);
     }
     /// The form test of a skill use (`use_state` test 7, the skill's
     /// `restrict` column) on the server and the client: `Some` answers
-    /// in place of D2RUST's own rule
+    /// in place of D2Gamma's own rule
     /// ([`crate::skills::use_::form::form_ok`]), `None` keeps it.
     fn form_ok(&self, skill: &FormSkill, unit: &dyn UnitForm) -> Option<bool> {
         let _ = (skill, unit);
@@ -865,7 +865,7 @@ pub trait SkillProvider: Send + Sync + Debug {
 /// bit layout reads its stat save widths from (MS10c).
 ///
 /// A mod game that changes how wide its item stats are saved and sent adds
-/// its own `int` columns and names them here; D2RUST names none and keeps
+/// its own `int` columns and names them here; D2Gamma names none and keeps
 /// its `Save Bits`, `Save Add` and `Save Param Bits`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SaveColumns {

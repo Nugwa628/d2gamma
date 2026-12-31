@@ -2,7 +2,7 @@
 //! drawn as one panel of the play UI.
 //!
 //! The panel is added to the root only when the game's [`ClientMods`]
-//! has a HUD line source, so D2RUST's own UI has the same panels as
+//! has a HUD line source, so D2Gamma's own UI has the same panels as
 //! without mods. It sits right above the control panel's overlays (the
 //! HUD), below the game's boxes, menus and the cursor, is open for good,
 //! takes no input and is never hit.

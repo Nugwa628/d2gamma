@@ -5,12 +5,12 @@
 //! intents leave through the root. The client decides nothing: the server
 //! validates every move.
 //!
-//! Preview fills (D2RUST's own, unverified): the GoldMax line reads the
+//! Preview fills (D2Gamma's own, unverified): the GoldMax line reads the
 //! string table by id (`ctx.strings`); the stash gold button opens the
 //! withdraw dialog (kind 4) and the inventory gold button the deposit
 //! (kind 3, `gold_dialog`, whose frame-wide panel sees the right half).
 //!
-//! D2RUST's own: the shared stash ([`crate::ui::shared_stash`]) is drawn on
+//! D2Gamma's own: the shared stash ([`crate::ui::shared_stash`]) is drawn on
 //! the panel and takes its presses first; on a shared page it covers the
 //! game's grid. The inventory gets one button, "Send stackables to stash".
 //! The panel has the Market button too ([`super::market_ui`]).
@@ -39,7 +39,7 @@ use crate::ui::shared_stash::{self as shared, draw::DrawIn, Mods, Places, StashA
 use crate::ui::PointerButton;
 use d2_sim::world::stash::STASH_CAP;
 
-/// D2RUST's shared stash parts are shown and pressed: a store is there
+/// D2Gamma's shared stash parts are shown and pressed: a store is there
 /// and no mod game's stash panel takes their place.
 pub(super) fn shared_on(sh: &super::Shared) -> bool {
     sh.shared_stash.on && sh.mod_stash.is_none()
@@ -319,7 +319,7 @@ const SEND_SIZE: i32 = 32;
 /// frame 1 pressed.
 const SEND_FRAME_FILE: &str = "panel\\buysellbtn";
 
-/// The inventory's "Send stackables to stash" button (D2RUST's own): right
+/// The inventory's "Send stackables to stash" button (D2Gamma's own): right
 /// of the gold row, under the grid's last column.
 pub(super) fn send_button_rect(sh: &super::Shared, ctx: &UiCtx) -> Option<Rect> {
     if !shared_on(sh)
@@ -447,7 +447,7 @@ impl Panel for StashUi {
         if let Some(i) = &shared_in {
             shared::draw::draw(i, out);
         }
-        // D2RUST's own: the Market button (`market_ui`).
+        // D2Gamma's own: the Market button (`market_ui`).
         super::market_ui::draw_button(&sh, out);
         if shared_in.as_ref().is_some_and(|i| i.st.covers()) {
             Self::draw_close_tip(&sh, ctx, out);
@@ -693,7 +693,7 @@ impl StashUi {
         let s = sh.config.screen;
         let exp = sh.env().exp;
         // The inventory close rectangle (the belt popup
-        // covering it is not tested: D2RUST's own, the popup is the HUD's).
+        // covering it is not tested: D2Gamma's own, the popup is the HUD's).
         let in_inv_close = crate::ui::panels::inventory::close_rect(&sh.tables, &s)
             .is_some_and(|r| r.contains(at));
         let left = s.left_side_rect();

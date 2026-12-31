@@ -338,7 +338,7 @@ impl Default for ShadeChain {
 }
 
 /// How a shaded source index combines with the destination. The framebuffer is indexed (u8 per
-/// pixel, palette applied at present): D2RUST composes in the index domain, so RGB blending is
+/// pixel, palette applied at present): D2Gamma composes in the index domain, so RGB blending is
 /// not an op.
 ///
 /// One pixel write is a shade chain then a blend op; [`PixelTables::ops`] builds both from the
@@ -463,7 +463,7 @@ pub struct DrawItem {
     pub x: i32,
     /// Screen y of the image's top-left.
     pub y: i32,
-    /// Reserved; always `false`. No D2RUST draw mirrors horizontally, so `true` is rejected
+    /// Reserved; always `false`. No D2Gamma draw mirrors horizontally, so `true` is rejected
     /// ([`SceneError::FlipX`]).
     pub flip_x: bool,
     /// Pixels outside this screen rectangle are not drawn.

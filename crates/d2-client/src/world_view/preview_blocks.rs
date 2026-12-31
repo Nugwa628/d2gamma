@@ -8,22 +8,183 @@
 //! alpha byte stays 0xFF (roofs), so the wall blend the tile
 //! ops give it draws opaque.
 //!
-//! `D2RUST's own, unverified`:
+//! `D2Gamma's own, unverified`:
 //! - a tile whose light cannot be read (wall direction 0 or past 9, a grid
 //!   index out of range) keeps its flat tile shade.
 
+use std::sync::Arc;
+
+use crate::rules::blend::{wall_block_ops, wall_draw, WallDraw};
 use crate::rules::draw_order::{Dt1Facts, TileKind};
 use crate::rules::lighting::draws::{
-    floor_light_grid, roof_light_grid, wall_block_shades, wall_light_words,
+    floor_light_grid, roof_light_grid, wall_block_corners, wall_light_words, MATERIAL_UNLIT,
 };
-use crate::rules::lighting::map::LightCell;
+use crate::rules::lighting::map::{LightCell, LightMap};
 use crate::rules::lighting::view::FrameLight;
-use crate::rules::shading::{floor_block_chain, floor_block_light};
+use crate::rules::shading::{floor_block_chain, floor_block_light, BlockLight};
 use crate::rules::{BlockRect, BlockShade};
 use crate::scene::BlendOp;
 
 /// Sub-tiles per tile edge.
 const SUBTILES: i32 = 5;
+
+fn read_light_values(map: &LightMap, sub_tile: (i32, i32)) -> [u8; 64] {
+    let mut cells = [0u8; 64];
+    for j in 0..8 {
+        let y = 8 * (sub_tile.1 - 1 + j as i32);
+        let row = j * 8;
+        for i in 0..8 {
+            cells[row + i] = map.read(8 * (sub_tile.0 - 1 + i as i32), y).i;
+        }
+    }
+    cells
+}
+
+fn floor_light_values(map: &LightMap, origin_sub_tile: (i32, i32), material: u32) -> [u8; 64] {
+    if material & MATERIAL_UNLIT != 0 {
+        return [0xFF; 64];
+    }
+    read_light_values(map, origin_sub_tile)
+}
+
+fn roof_light_values(
+    map: &LightMap,
+    draw_pos: (i32, i32),
+    height: u32,
+    environment: LightCell,
+) -> [u8; 64] {
+    if height != 0 {
+        return [environment.i; 64];
+    }
+    read_light_values(map, (draw_pos.0 >> 3, draw_pos.1 >> 3))
+}
+
+fn grid_shades_arc(
+    light: &FrameLight,
+    cells: [u8; 64],
+    blend: BlendOp,
+    blocks: &[BlockRect],
+    grids: &[(u8, u8)],
+) -> Arc<[BlockShade]> {
+    let n = blocks.len().min(grids.len());
+    if n == 0
+        || grids[..n]
+            .iter()
+            .any(|&(gx, gy)| usize::from(gx) + 8 * usize::from(gy) + 26 >= cells.len())
+    {
+        return Arc::default();
+    }
+    let first = cells[0];
+    if cells[1..].iter().all(|&v| v == first) {
+        let shade = floor_block_chain(&light.tables, BlockLight::Flat(first >> 3), 0, 0);
+        return Arc::from_iter(blocks[..n].iter().map(|&block| BlockShade {
+            block,
+            shade,
+            blend,
+        }));
+    }
+    Arc::from_iter(
+        blocks[..n]
+            .iter()
+            .zip(&grids[..n])
+            .map(|(block, &(gx, gy))| {
+                let l =
+                    floor_block_light(&cells, gx, gy, false).expect("grid bounds checked above");
+                let shade = floor_block_chain(&light.tables, l, 0, 0);
+                let block = match shade.gradient() {
+                    Some(g) => BlockRect {
+                        height: block.height.min(g.kind.rows()),
+                        ..*block
+                    },
+                    None => *block,
+                };
+                BlockShade {
+                    block,
+                    shade,
+                    blend,
+                }
+            }),
+    )
+}
+
+fn wall_shades_arc(
+    light: &FrameLight,
+    origin: (i32, i32),
+    light_direction: u32,
+    fade_state: u8,
+    alpha: u8,
+    blocks: &[BlockRect],
+) -> Arc<[BlockShade]> {
+    if blocks.is_empty() || matches!(wall_draw(alpha), WallDraw::Hidden) {
+        return Arc::default();
+    }
+    let Ok(words) = wall_light_words(&light.map, origin, light_direction, u32::from(fade_state))
+    else {
+        return Arc::default();
+    };
+    if blocks
+        .iter()
+        .any(|b| wall_block_corners(&words, b.x).is_err())
+    {
+        return Arc::default();
+    }
+    Arc::from_iter(blocks.iter().map(|&block| {
+        let corners = wall_block_corners(&words, block.x).expect("column bounds checked above");
+        let (shade, blend) =
+            wall_block_ops(&light.tables, alpha, corners, false, 0, 0).expect("not hidden");
+        BlockShade {
+            block,
+            shade,
+            blend,
+        }
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn block_shades_arc(
+    light: &FrameLight,
+    environment: LightCell,
+    kind: TileKind,
+    dt1: &Dt1Facts,
+    cell: (i32, i32),
+    fade: (u8, u8),
+    blend: BlendOp,
+    blocks: &[BlockRect],
+    grids: &[(u8, u8)],
+) -> Arc<[BlockShade]> {
+    let (alpha, fade_state) = fade;
+    let origin = (SUBTILES * cell.0, SUBTILES * cell.1);
+    match kind {
+        TileKind::ShadowTile => Arc::default(),
+        TileKind::Floor { .. } => grid_shades_arc(
+            light,
+            floor_light_values(&light.map, origin, u32::from(dt1.material)),
+            blend,
+            blocks,
+            grids,
+        ),
+        TileKind::Roof { .. } => grid_shades_arc(
+            light,
+            roof_light_values(
+                &light.map,
+                (8 * origin.0, 8 * origin.1),
+                dt1.roof_height as u32,
+                environment,
+            ),
+            blend,
+            blocks,
+            grids,
+        ),
+        TileKind::Wall | TileKind::LowerWall => wall_shades_arc(
+            light,
+            origin,
+            dt1.light_direction,
+            fade_state,
+            alpha,
+            blocks,
+        ),
+    }
+}
 
 /// The per-block shades of the tile at absolute tile `cell`; empty when
 /// the tile keeps its flat shade (shadow tiles, unreadable light).
@@ -42,59 +203,18 @@ pub fn block_shades(
     blocks: &[BlockRect],
     grids: &[(u8, u8)],
 ) -> Vec<BlockShade> {
-    let (alpha, fade_state) = fade;
-    let origin = (SUBTILES * cell.0, SUBTILES * cell.1);
-    let grid_shades = |cells: [u8; 64]| -> Vec<BlockShade> {
-        let mut out = Vec::with_capacity(blocks.len());
-        for (block, &(gx, gy)) in blocks.iter().zip(grids) {
-            let Ok(l) = floor_block_light(&cells, gx, gy, false) else {
-                return Vec::new();
-            };
-            let shade = floor_block_chain(&light.tables, l, 0, 0);
-            // floors: the floor drawer lights rows
-            // r = 0…14 of a block, RLE (32 × 32, DT1 format 0x2005) or
-            // iso; a gradient block draws those rows only.
-            let block = match shade.gradient() {
-                Some(g) => BlockRect {
-                    height: block.height.min(g.kind.rows()),
-                    ..*block
-                },
-                None => *block,
-            };
-            out.push(BlockShade {
-                block,
-                shade,
-                blend,
-            });
-        }
-        out
-    };
-    match kind {
-        TileKind::ShadowTile => Vec::new(),
-        TileKind::Floor { .. } => grid_shades(
-            floor_light_grid(&light.map, origin, u32::from(dt1.material)).light_values(),
-        ),
-        TileKind::Roof { .. } => grid_shades(
-            roof_light_grid(
-                &light.map,
-                (8 * origin.0, 8 * origin.1),
-                dt1.roof_height as u32,
-                environment,
-            )
-            .light_values(),
-        ),
-        TileKind::Wall | TileKind::LowerWall => {
-            let Ok(words) = wall_light_words(
-                &light.map,
-                origin,
-                dt1.light_direction,
-                u32::from(fade_state),
-            ) else {
-                return Vec::new();
-            };
-            wall_block_shades(&light.tables, &words, blocks, alpha, false).unwrap_or_default()
-        }
-    }
+    block_shades_arc(
+        light,
+        environment,
+        kind,
+        dt1,
+        cell,
+        fade,
+        blend,
+        blocks,
+        grids,
+    )
+    .to_vec()
 }
 
 /// The light bytes a tile's drawer reads, for the
@@ -556,5 +676,125 @@ mod tests {
         );
         assert_eq!(level_ambient(&rows, 2).map(|a| a.i), Some(8));
         assert_eq!(level_ambient(&rows, 9), None, "past the table");
+    }
+
+    fn reference_grid_shades(
+        light: &FrameLight,
+        cells: [u8; 64],
+        blend: BlendOp,
+        blocks: &[BlockRect],
+        grids: &[(u8, u8)],
+    ) -> Vec<BlockShade> {
+        let mut out = Vec::with_capacity(blocks.len());
+        for (block, &(gx, gy)) in blocks.iter().zip(grids) {
+            let Ok(l) = floor_block_light(&cells, gx, gy, false) else {
+                return Vec::new();
+            };
+            let shade = floor_block_chain(&light.tables, l, 0, 0);
+            let block = match shade.gradient() {
+                Some(g) => BlockRect {
+                    height: block.height.min(g.kind.rows()),
+                    ..*block
+                },
+                None => *block,
+            };
+            out.push(BlockShade {
+                block,
+                shade,
+                blend,
+            });
+        }
+        out
+    }
+
+    #[test]
+    fn intensity_and_uniform_fast_path_match_reference_grids() {
+        let blocks: Vec<BlockRect> = (0..5).map(|i| rect(i * 32)).collect();
+        let grids = [(0, 0), (1, 0), (2, 1), (3, 2), (4, 4)];
+        let cell = (20, 20);
+        let origin = (SUBTILES * cell.0, SUBTILES * cell.1);
+
+        for (label, f) in [
+            ("uniform", frame(&[])),
+            ("non-uniform", frame(&[((102, 102), 6, (255, 255, 255))])),
+        ] {
+            for material in [0u16, 0x100u16] {
+                let dt1 = Dt1Facts {
+                    material,
+                    ..Dt1Facts::default()
+                };
+                let ref_cells =
+                    floor_light_grid(&f.map, origin, u32::from(material)).light_values();
+                assert_eq!(
+                    floor_light_values(&f.map, origin, u32::from(material)),
+                    ref_cells,
+                    "{label} floor values material={material:#x}"
+                );
+                let want = reference_grid_shades(&f, ref_cells, BlendOp::Opaque, &blocks, &grids);
+                let got = block_shades_arc(
+                    &f,
+                    env(),
+                    floor(),
+                    &dt1,
+                    cell,
+                    (0xFF, 0),
+                    BlendOp::Opaque,
+                    &blocks,
+                    &grids,
+                );
+                assert_eq!(
+                    got.as_ref(),
+                    want.as_slice(),
+                    "{label} floor material={material:#x}"
+                );
+            }
+
+            for roof_height in [0i32, 3i32] {
+                let dt1 = Dt1Facts {
+                    roof_height,
+                    ..Dt1Facts::default()
+                };
+                let draw_pos = (8 * origin.0, 8 * origin.1);
+                let ref_cells =
+                    roof_light_grid(&f.map, draw_pos, roof_height as u32, env()).light_values();
+                assert_eq!(
+                    roof_light_values(&f.map, draw_pos, roof_height as u32, env()),
+                    ref_cells,
+                    "{label} roof values height={roof_height}"
+                );
+                let want = reference_grid_shades(&f, ref_cells, BlendOp::Opaque, &blocks, &grids);
+                let got = block_shades_arc(
+                    &f,
+                    env(),
+                    TileKind::Roof { pass: 1 },
+                    &dt1,
+                    cell,
+                    (0xFF, 0),
+                    BlendOp::Opaque,
+                    &blocks,
+                    &grids,
+                );
+                assert_eq!(
+                    got.as_ref(),
+                    want.as_slice(),
+                    "{label} roof height={roof_height}"
+                );
+            }
+        }
+
+        // Out-of-range grid index on a uniform grid still yields empty.
+        let uniform = frame(&[]);
+        assert!(block_shades_arc(
+            &uniform,
+            env(),
+            floor(),
+            &Dt1Facts::default(),
+            cell,
+            (0xFF, 0),
+            BlendOp::Opaque,
+            &[rect(0)],
+            &[(7, 5)],
+        )
+        .is_empty());
     }
 }

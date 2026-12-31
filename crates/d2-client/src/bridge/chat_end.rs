@@ -7,7 +7,7 @@
 //! then runs the chat end (`QuestControl::npc_deactivate`) and a second
 //! talk starts a fresh interaction.
 //!
-//! D2RUST's own, unverified (the base game's close comes 15 frames
+//! D2Gamma's own, unverified (the base game's close comes 15 frames
 //! after the message).
 
 use super::link::ServerLink;

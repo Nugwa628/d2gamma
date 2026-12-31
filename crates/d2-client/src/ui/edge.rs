@@ -76,7 +76,7 @@ pub fn cursor_frame_pos(window: &Window) -> Result<FramePos, FrameError> {
 }
 
 /// Bevy key codes of the controls' keyboard [`Key`]s: one row
-/// per key; the mouse inputs are the pointer events. Keys are a D2RUST
+/// per key; the mouse inputs are the pointer events. Keys are a D2Gamma
 /// table (the game's key table is `crate::controls::keymap`).
 pub const KEY_CODES: &[(KeyCode, Key)] = {
     use KeyCode as C;
@@ -266,7 +266,7 @@ pub fn wheel_key(acc: &mut WheelAccumulator, delta: i32) -> Option<Key> {
 /// The typed characters of the keys pressed this frame, for the text
 /// the UI asks for (the gold dialog's digits): digit keys → the digit,
 /// Backspace → 8, Enter → 0x0D, Escape → 0x1B, as [`UiEvent::Char`].
-/// D2RUST's own, unverified (D1): a raw key map (no layout, no shift); the
+/// D2Gamma's own, unverified (D1): a raw key map (no layout, no shift); the
 /// panels that take no text ignore these events.
 pub fn key_chars(pressed: &[KeyCode]) -> Vec<UiEvent> {
     use KeyCode as C;
@@ -298,7 +298,7 @@ pub fn key_chars(pressed: &[KeyCode]) -> Vec<UiEvent> {
             C::Backspace => Some(8),
             C::Enter | C::NumpadEnter => Some(0x0D),
             C::Escape => Some(0x1B),
-            // The Esc menu's arrows (private-use units, D2RUST's own).
+            // The Esc menu's arrows (private-use units, D2Gamma's own).
             C::ArrowLeft => Some(0xF025),
             C::ArrowUp => Some(0xF026),
             C::ArrowRight => Some(0xF027),
@@ -311,7 +311,7 @@ pub fn key_chars(pressed: &[KeyCode]) -> Vec<UiEvent> {
 
 /// The typed characters of the keys pressed this frame while a text box
 /// of the UI has the typing (the shared stash's search): [`key_chars`]
-/// plus the letters (lower case), Space and Minus. D2RUST's own: a raw
+/// plus the letters (lower case), Space and Minus. D2Gamma's own: a raw
 /// key map, as [`key_chars`].
 pub fn text_chars(pressed: &[KeyCode]) -> Vec<UiEvent> {
     use KeyCode as C;

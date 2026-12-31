@@ -10,8 +10,10 @@ fn key(account: &str) -> Option<LayoutKey> {
 
 /// A fresh config folder for one test.
 fn temp_dir(name: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("d2rust-lobby-layout-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "d2gamma-lobby-layout-{name}-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

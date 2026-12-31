@@ -356,7 +356,7 @@ mod tests {
     }
 
     /// The step is per base-rate tick: a looping overlay (kind 3) plays
-    /// the same frames a second at 25 Hz and at the game's 60 Hz (F5).
+    /// the same frames a second at 25 Hz and at 60 Hz (F5).
     #[test]
     fn a_looping_overlay_plays_in_real_time_at_every_rate() {
         for hz in [25u32, 60] {

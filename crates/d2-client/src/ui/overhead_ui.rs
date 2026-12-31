@@ -4,7 +4,7 @@
 //! [`crate::ui::messages::overhead`] (point, text, box, placement, draw);
 //! this adapter owns the records in the UI's shared state, the unit
 //! points and the draw requests.
-// D2RUST's own, unverified: the overhead counter steps once per 40 ms of the
+// D2Gamma's own, unverified: the overhead counter steps once per 40 ms of the
 // UI clock ([`super::ui_clock`]: the wall clock in live play, 40 ms per bridge
 // frame in check runs) instead of once per text pass, so a bubble lasts
 // d · 40 ms at any frame rate;
@@ -227,6 +227,7 @@ impl Panel for OverheadUi {
                 draw: Some(draw), ..
             } = pass.bubble(bx, w, h, open_mode)
             {
+                out.follow(Some(*key));
                 if let Some(file) = fill {
                     backing(file, &draw.backing, out);
                 }
@@ -242,6 +243,7 @@ impl Panel for OverheadUi {
                         clip,
                     }));
                 }
+                out.follow(None);
             }
         }
         for k in freed {
@@ -348,6 +350,7 @@ mod tests {
 
     #[test]
     fn a_player_overhead_message_makes_a_bubble_that_expires_on_its_end() {
+        let _guard = crate::ui::ui_space::test_lock();
         let (mut ui, root, w) = setup();
         assert!(texts(&root, &w, 1).is_empty());
         // The record of "hi": end = counter at creation + 8 · 2 + 125.
@@ -374,6 +377,7 @@ mod tests {
     // second a per-draw counter ended "hi" after 1 s instead of 5.6 s.
     #[test]
     fn a_bubble_lasts_its_steps_of_40_ms_at_25_60_and_144_draws_a_second() {
+        let _guard = crate::ui::ui_space::test_lock();
         use crate::ui::ui_clock::{draw_ms, period_ms, RATES};
         for fps in RATES {
             let (mut ui, root, mut w) = setup();
@@ -400,6 +404,7 @@ mod tests {
 
     #[test]
     fn a_monster_overhead_record_shows_its_string() {
+        let _guard = crate::ui::ui_space::test_lock();
         let (mut ui, root, w) = setup();
         let m = UnitKey::new(MONSTER, 5);
         ui.apply_output(&chat5(m, "2500"), &w).unwrap();
@@ -415,6 +420,7 @@ mod tests {
 
     #[test]
     fn a_shrine_overhead_text_draws_above_the_object_for_its_frames() {
+        let _guard = crate::ui::ui_space::test_lock();
         let (mut ui, root, mut w) = setup();
         let shrine = UnitKey::new(OBJECT, 9);
         let mut u = ClientUnit::new(shrine);
@@ -440,6 +446,7 @@ mod tests {
 
     #[test]
     fn a_bubble_is_clipped_to_the_screen_at_640_and_800() {
+        let _guard = crate::ui::ui_space::test_lock();
         for screen in [Screen::R800, Screen::R640] {
             let (mut ui, root, w) = setup_at(screen);
             ui.apply_output(&chat5(ME, "hi"), &w).unwrap();
@@ -464,6 +471,7 @@ mod tests {
 
     #[test]
     fn the_overhead_clear_removes_the_bubble() {
+        let _guard = crate::ui::ui_space::test_lock();
         let (mut ui, root, w) = setup();
         ui.apply_output(&chat5(ME, "hi"), &w).unwrap();
         assert_eq!(texts(&root, &w, 1).len(), 1);
@@ -486,6 +494,7 @@ mod tests {
     // width off its unit (200 more columns at 800 x 600).
     #[test]
     fn a_bubble_moves_with_its_unit_when_a_side_panel_opens() {
+        let _guard = crate::ui::ui_space::test_lock();
         let (mut ui, mut root, mut w) = setup();
         ui.apply_output(&chat5(ME, "hi"), &w).unwrap();
         let closed = at(&texts(&root, &w, 1), "hi");
@@ -510,7 +519,8 @@ mod tests {
     // 800 x 600 lays the UI out on 1067 x 800, the box 133 columns in).
     #[test]
     fn a_bubble_stands_over_its_unit_under_ui_scale() {
-        use crate::ui::ui_space::{set_native, set_ui_scale, UiSpace, UI_SCALE_DEFAULT};
+        use crate::ui::ui_space::{set_native, set_ui_scale, test_lock, UiSpace};
+        let _guard = test_lock();
         let monster = UnitKey::new(MONSTER, 5);
         let draw = |screen: Screen| {
             let (mut ui, root, w) = setup_at(screen);
@@ -532,9 +542,7 @@ mod tests {
         set_ui_scale(75);
         let space = crate::ui::ui_space::current();
         let (me75, monster75, _) = draw(Screen::for_frame(space.ui));
-        set_ui_scale(UI_SCALE_DEFAULT);
-        set_native(false);
-        assert_eq!(space, UiSpace::new(FrameSize::D2RUST, 75));
+        assert_eq!(space, UiSpace::new(FrameSize::D2GAMMA, 75));
         assert_eq!(space.ui.ui_left(), 133);
         for ((p, at100), at75) in points.into_iter().zip([me75, monster75]) {
             let b = space.frame_to_box(Point::new(p.0, p.1));
@@ -571,7 +579,7 @@ mod anchor_tests {
             let at = moving_to_client(c(103), c(100));
             assert_eq!(
                 cam,
-                Camera::new(FrameSize::D2RUST, OpenMode::new(mode).unwrap(), at, (0, 0))
+                Camera::new(FrameSize::D2GAMMA, OpenMode::new(mode).unwrap(), at, (0, 0))
             );
             // The player's feet: where the player is drawn.
             assert_eq!(

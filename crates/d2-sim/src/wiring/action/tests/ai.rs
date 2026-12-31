@@ -472,6 +472,23 @@ fn natural_skill_level_is_read_by_the_ai() {
 }
 
 #[test]
+fn the_host_hears_that_a_unit_is_gone() {
+    let mut fx = Fx::new();
+    let m = monster(&mut fx);
+    fx.sim.with(&mut fx.game, |g, v| {
+        let mut sim = crate::units::hooks::Sim {
+            game: g,
+            units: &mut *v.units,
+            stats: &mut *v.stats,
+            data: v.data,
+        };
+        crate::units::lifecycle::remove(&mut sim, &mut *v.h, m).unwrap();
+        assert_eq!(v.h.x.freed, [m]);
+    });
+    fx.assert_clean();
+}
+
+#[test]
 fn used_skill_takes_the_monster_entry_level() {
     // A monster without a skill list casts with its init entry's base
     // level (for example doomknight2's DoomKnightMissile at `Sk1lvl` 3 makes
@@ -628,4 +645,35 @@ fn every_player_heads_its_own_target_list_past_eight() {
     fx.sim.sys.units.remove(players[3]);
     let next = fx.spawn(UnitType::Player, 0, fx.a, 30, 10);
     assert_eq!(fx.sim.sys.units.get(next).unwrap().node_index, 3);
+}
+
+/// A skill's parameter is kept on the monster's own entry.
+#[test]
+fn a_skill_parameter_is_kept_on_the_entry() {
+    use crate::missiles::MissileBodies;
+    use crate::monsters::ai::AiActs;
+    let mut fx = Fx::new();
+    let m = monster(&mut fx);
+    fx.sim.with(&mut fx.game, |g, v| {
+        assert!(!v.set_skill_param(m, 352, 770));
+        v.assign_skill(g, m, 352, 1);
+        assert_eq!(v.skill_entry_param1(m, 352), Some(0));
+        assert!(v.set_skill_param(m, 352, 770));
+        v.assign_skill(g, m, 352, 1);
+        assert_eq!(v.skill_entry_param1(m, 352), Some(770));
+    });
+    fx.assert_clean();
+}
+
+/// A monster that takes another class carries it on its state list.
+#[test]
+fn a_changed_class_is_on_the_state_list() {
+    use crate::monsters::ai::AiActs;
+    let mut fx = Fx::new();
+    let m = monster(&mut fx);
+    fx.sim.with(&mut fx.game, |g, v| {
+        v.change_class_list(g, m, 559);
+        assert_eq!(v.state_stat(m, 142, 355), Some(559));
+    });
+    fx.assert_clean();
 }

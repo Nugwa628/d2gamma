@@ -8,7 +8,7 @@
 //! - **A game on a realm:** the chat window ([`super::chat_window`]) takes
 //!   them all: the players' lines as Game-tab chat, every other line as a
 //!   game message in its colour. The top-left list stays empty.
-// D2RUST's own, unverified: the `GetTickCount` of the expiry is the UI clock
+// D2Gamma's own, unverified: the `GetTickCount` of the expiry is the UI clock
 // ([`super::ui_clock`]: the wall clock in live play, so a line lasts 10 s at
 // any frame rate; 40 ms per bridge frame in check runs); the text of a chat line is read
 // as Latin-1 (the chat code page); the backing is the HUD's dark fill
@@ -55,7 +55,7 @@ pub struct GameMessages {
     /// The chat window (a game on a realm; none in single player).
     window: Option<ChatWindow>,
     pending_ids: Vec<(u16, u32)>,
-    /// D2RUST's own notes (an item shortcut that could not move its item),
+    /// D2Gamma's own notes (an item shortcut that could not move its item),
     /// shown at the next draw.
     pending_notes: Vec<Vec<u16>>,
     strings: Option<ChatStrings>,
@@ -121,7 +121,7 @@ impl GameMessages {
         self.pending_ids.push((id, color));
     }
 
-    /// A short note of D2RUST's own in white (an item-moving shortcut that
+    /// A short note of D2Gamma's own in white (an item-moving shortcut that
     /// sent nothing, `crate::ui::item_moves::Refusal`), shown at the next
     /// draw.
     pub fn add_note(&mut self, text: &str) {
@@ -182,7 +182,11 @@ impl super::OriginalUi {
     /// The game messages the delivered `o` shows (the chat lines and the
     /// game messages). The 0x26 gates (squelch, conversion, the overhead record) stay in
     /// [`Self::chat_line`].
-    pub(super) fn game_message(&mut self, o: &Output, frames: u64) {
+    pub(super) fn game_message(
+        &mut self,
+        o: &Output,
+        frames: u64,
+    ) -> Result<(), super::OriginalUiError> {
         let (w, log_open, now) = {
             let sh = self.shared.borrow();
             (
@@ -191,9 +195,22 @@ impl super::OriginalUi {
                 sh.ui_ms32(frames),
             )
         };
-        if matches!(o, Output::ChatLine { .. }) {
-            if self.chat_line(o, false).is_none() {
-                return;
+        if let Output::ChatLine { text, .. } = o {
+            let Some(action) = self.chat_line(o, false) else {
+                return Ok(());
+            };
+            match action {
+                super::msg_ui::ChatAction::Type7(color) => {
+                    let out = self.shared.borrow_mut().scroll.recipe.set(text, color);
+                    if let crate::ui::panels::PanelOutput::SetUi { ui, mode, jump } = out {
+                        self.set_ui(u32::from(ui), u32::from(mode), jump)?;
+                    }
+                    return Ok(());
+                }
+                super::msg_ui::ChatAction::ScreenMessage(_)
+                | super::msg_ui::ChatAction::Formatted(_)
+                | super::msg_ui::ChatAction::Named { .. }
+                | super::msg_ui::ChatAction::Overhead(..) => {}
             }
             let mut sh = self.shared.borrow_mut();
             let sh = &mut *sh;
@@ -206,6 +223,7 @@ impl super::OriginalUi {
                 }
             }
         }
+        Ok(())
     }
 
     /// A screen message of string `id`, colour 0.
@@ -265,8 +283,7 @@ impl super::OriginalUi {
             .window
             .as_ref()
             .is_some_and(|w| w.shown && w.focused);
-        // A mod game's own chat prompt takes the typed text while open.
-        window || (self.mods_chat_prompt() && sh.states.is_open(crate::ui::states::id::CHAT))
+        window || sh.states.is_open(crate::ui::states::id::CHAT)
     }
 }
 
@@ -400,7 +417,7 @@ impl Panel for MessagesUi {
         None
     }
 
-    fn event(&mut self, e: UiEvent, _ctx: &UiCtx) -> UiResponse {
+    fn event(&mut self, e: UiEvent, ctx: &UiCtx) -> UiResponse {
         let mut sh = self.sh.borrow_mut();
         let sh = &mut *sh;
         let screen = sh.config.screen;
@@ -411,7 +428,15 @@ impl Panel for MessagesUi {
             Taken::No => UiResponse::Ignored,
             Taken::Yes => UiResponse::Consumed,
             Taken::Send(body) => {
-                sh.outputs.push(PanelOutput::Intent(ClientIntent(body)));
+                if body.starts_with(&[0x15, 1, 0]) {
+                    let rest = &body[3..];
+                    let end = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
+                    let text = String::from_utf8_lossy(&rest[..end]).into_owned();
+                    let now = sh.ui_ms32(ctx.tick);
+                    super::chat_prompt::submit_line(sh, &text, now);
+                } else {
+                    sh.outputs.push(PanelOutput::Intent(ClientIntent(body)));
+                }
                 UiResponse::Consumed
             }
         }
@@ -718,12 +743,13 @@ mod tests {
         // The chat window's key (command 3's) is the message log's here.
         send(&mut ui, &mut root, &w, act(Action::ToggleChatWindow));
         assert!(ui.is_open(UI_MESSAGE_LOG));
-        // Enter does nothing (no input line).
+        // Enter opens the single-player chat prompt (UI state 0x05).
         assert_eq!(
             send(&mut ui, &mut root, &w, act(Action::OpenChat)),
             Routed::Unhandled
         );
-        assert!(!ui.text_focus());
+        assert!(ui.is_open(crate::ui::states::id::CHAT));
+        assert!(ui.chat_typing() && ui.text_focus());
     }
 
     #[test]

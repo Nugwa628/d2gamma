@@ -1,4 +1,4 @@
-// D2RUST's own: the fake market's listings and search.
+// D2Gamma's own: the fake market's listings and search.
 //! The listings of [`super::FakeSource`] and the search over them, with the
 //! contract's rules: every set field must match; the facet counts leave
 //! out their own filter; type codes match their descendants and are

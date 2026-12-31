@@ -3,7 +3,7 @@
 //! use, no town portal cast in them, the waypoint arrival tile, the town
 //! test of units in their rooms).
 //!
-//! D2RUST's are the five act towns ([`super::TOWN_LEVELS`]). A mod game
+//! D2Gamma's are the five act towns ([`super::TOWN_LEVELS`]). A mod game
 //! hands out its own ([`crate::rules::ModRules::town_levels`]); the host
 //! gives them to the game's [`super::Dungeon`] when it creates the game
 //! ([`super::Dungeon::set_towns`]).
@@ -33,7 +33,7 @@ impl TownLevels {
 }
 
 impl Default for TownLevels {
-    /// D2RUST's: the five act towns.
+    /// D2Gamma's: the five act towns.
     fn default() -> Self {
         Self::new(super::TOWN_LEVELS)
     }

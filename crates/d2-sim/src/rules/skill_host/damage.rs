@@ -8,7 +8,7 @@ use crate::units::UnitId;
 
 /// What a skill body does to land a hit: the rolls, the damage record's
 /// fill from the skill and the weapon, and the record queued or applied,
-/// all on D2RUST's combat code.
+/// all on D2Gamma's combat code.
 pub trait HostDamage {
     /// Whether the queued pair record is a landed hit, after start_combat.
     fn queued_hit(&mut self, a: UnitId, d: UnitId) -> bool {

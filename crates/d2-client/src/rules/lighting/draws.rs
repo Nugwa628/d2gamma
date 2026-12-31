@@ -33,7 +33,7 @@ pub const GRID: usize = 8;
 /// every byte of its grid is 0xFF.
 pub const MATERIAL_UNLIT: u32 = 0x100;
 
-/// Errors of the draw light values. A case D2RUST does not define is an
+/// Errors of the draw light values. A case D2Gamma does not define is an
 /// error naming it, never a made-up value.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DrawLightError {

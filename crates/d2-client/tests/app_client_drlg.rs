@@ -284,7 +284,7 @@ fn the_summit_background_draws_from_the_users_archives() {
     w.room_units.place(p, Some(DrlgRoomId(1)));
     let mut frame = WorldFrame {
         camera: Some(Camera::new(
-            FrameSize::D2RUST,
+            FrameSize::D2GAMMA,
             OpenMode::NONE,
             ClientPos { x: 0, y: 0 },
             (0, 0),

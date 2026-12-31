@@ -8,18 +8,11 @@
 // source, `IndexTableSrcRow` the transpose); `clear_after` sets the result
 // to 0. Integers only; frames are read with textureLoad.
 //
-// Alongside the frame it keeps two presentation layers for smooth
-// scrolling between ticks: the world layer (the same compose with the
-// screen-layer items left out) and which pixels still depend on the screen
-// layer (UI, the local player) after subsequent translucent blends. They
-// never change `indices`.
-//
 // With the native UI pass on (`params.native_ui`; `ui_pass.wgsl` draws the
 // UI at the output resolution) the UI items are kept out of what is
-// presented: `rgba` is the scene (the frame without the UI items) and the
-// screen layer is the scene's own screen part (the local player, the
-// fade). `indices` stays the whole frame either way, UI included: it is
-// the next frame's base and what the frame hashes read.
+// presented: `rgba` is the scene (the frame without the UI items).
+// `indices` stays the whole frame either way, UI included: it is the next
+// frame's base and what the frame hashes read.
 // Buffer layouts: `pack.rs` (all little-endian).
 
 struct Params {
@@ -39,7 +32,7 @@ struct Item {
     area: vec4<u32>,   // x0, y0, x1, y1 in view pixels, ends exclusive
     texel: vec4<u32>,  // atlas x, y of the area's top-left; page; shade length
     shade: vec4<u32>,  // map rows, used in order
-    blend: vec4<u32>,  // op (0 opaque, 1 index table, 2 index table src row), table base row, layer (0 world, 1 screen, 2 UI), 0
+    blend: vec4<u32>,  // op (0 opaque, 1 index table, 2 index table src row), table base row, 1 for a UI item, 0
     light: vec4<u32>,  // gradient kind (0 none, 1 wall, 2 RLE floor), light map 0 row, corners c0..c3 (bytes), dx | dy << 16
 }
 
@@ -49,8 +42,6 @@ const BLEND_INDEX_TABLE_SRC_ROW: u32 = 2u;
 const GRADIENT_WALL: u32 = 1u;
 const GRADIENT_RLE_FLOOR: u32 = 2u;
 const GRADIENT_ISO_FLOOR: u32 = 3u;
-const LAYER_WORLD: u32 = 0u;
-const LAYER_UI: u32 = 2u;
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read> items: array<Item>;
@@ -62,9 +53,7 @@ const LAYER_UI: u32 = 2u;
 @group(0) @binding(7) var<storage, read> palette: array<u32, 256>;
 @group(0) @binding(8) var<storage, read_write> rgba: array<u32>;
 @group(0) @binding(9) var<storage, read> base: array<u32>;
-@group(0) @binding(10) var<storage, read_write> layers: array<u32>;
-@group(0) @binding(11) var<storage, read_write> world_rgba: array<u32>;
-@group(0) @binding(12) var<storage, read_write> screen_rgba: array<u32>;
+@group(0) @binding(10) var<storage, read_write> scene_indices: array<u32>;
 
 // Byte `i` of the base framebuffer: four pixels per word, little-endian;
 // with `base_wide` one pixel per word (the previous frame's `indices`).
@@ -140,12 +129,7 @@ fn compose(@builtin(global_invocation_id) gid: vec3<u32>) {
     if py >= params.clear_rows {
         value = base_byte(at);
     }
-    var world = value;
-    var screen = false;
-    // The frame without the UI items, and whether a screen item that is
-    // not UI still contributes to it.
     var scene = value;
-    var scene_screen = false;
     for (var k = bin_ranges[bin]; k < bin_ranges[bin + 1u]; k++) {
         let it = items[bin_items[k]];
         if px < it.area.x || px >= it.area.z || py < it.area.y || py >= it.area.w {
@@ -181,36 +165,23 @@ fn compose(@builtin(global_invocation_id) gid: vec3<u32>) {
             s = map_byte(gradient_row(it, px - it.area.x, py - it.area.y, run_cut), s);
         }
         value = blend(it, s, value);
-        // A translucent wall still contains the player drawn beneath it.
-        // Keep that composite on the screen layer until an opaque item covers it.
-        let on_screen = it.blend.z != LAYER_WORLD;
-        let translucent = it.blend.x != BLEND_OPAQUE;
-        screen = on_screen || (screen && translucent);
-        if !on_screen {
-            world = blend(it, s, world);
-        }
-        if it.blend.z != LAYER_UI {
+        if it.blend.z == 0u {
             scene = blend(it, s, scene);
-            scene_screen = on_screen || (scene_screen && translucent);
         }
     }
     if params.clear_after != 0u {
         value = 0u;
-        world = 0u;
-        screen = false;
         scene = 0u;
-        scene_screen = false;
     }
     indices[at] = value;
-    layers[at] = world | (select(0u, 1u, screen) << 8u) | (scene << 16u)
-        | (select(0u, 1u, scene_screen) << 24u);
+    scene_indices[at] = scene;
 }
 
 // The index the presented image shows at pixel `i`: the frame, or with the
 // native UI pass the scene (the frame without the UI items).
 fn shown(i: u32) -> u32 {
     if params.native_ui != 0u {
-        return (layers[i] >> 16u) & 0xffu;
+        return scene_indices[i];
     }
     return indices[i] & 0xffu;
 }
@@ -224,24 +195,4 @@ fn to_rgba(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let i = gid.y * params.size.x + gid.x;
     rgba[i] = palette[shown(i)];
-}
-
-// The presentation layers through the same palette: the world layer
-// everywhere, the screen layer where it still contributes (elsewhere all
-// zero, so alpha 0 lets the world layer show through). With the native UI
-// pass it is the scene's screen part: the scene's colour where a screen
-// item that is not UI still contributes.
-@compute @workgroup_size(16, 16, 1)
-fn to_layers(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if gid.x >= params.size.x || gid.y >= params.size.y {
-        return;
-    }
-    let i = gid.y * params.size.x + gid.x;
-    let l = layers[i];
-    world_rgba[i] = palette[l & 0xffu];
-    var mark = 0x100u;
-    if params.native_ui != 0u {
-        mark = 0x1000000u;
-    }
-    screen_rgba[i] = select(0u, palette[shown(i)], (l & mark) != 0u);
 }

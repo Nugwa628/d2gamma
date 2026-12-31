@@ -1,4 +1,4 @@
-// D2RUST's own: the in-game chat window's frame step and its realm side.
+// D2Gamma's own: the in-game chat window's frame step and its realm side.
 //! Each frame the chat window learns whether the game is online
 //! ([`crate::ui::original::OriginalUi::pump_chat`]): a game on a realm (its
 //! link is a realm's) has the window, single player has none (the top-left
@@ -19,12 +19,12 @@
 //! saved one; a moved, resized, locked or reset window is written back.
 //!
 //! Tests and offscreen shots turn the in-process fake realm chat on with
-//! `D2RUST_CHAT=fake` ([`crate::chat::FakeChat`]): the game counts as
+//! `D2GAMMA_CHAT=fake` ([`crate::chat::FakeChat`]): the game counts as
 //! online and the fake answers (its layout is saved as realm and account
 //! `fake`).
 
 use bevy::log::warn;
-use bevy::prelude::{App, Local, NonSendMut, Res, Resource, Update};
+use bevy::prelude::{App, Local, NonSendMut, Res, ResMut, Resource, Update};
 
 use crate::app::config::ConfigRes;
 use crate::app::realm_pump::{RealmInbox, RealmOutbox};
@@ -36,9 +36,9 @@ use crate::ui::original::chat_window::{tab_name, ChatWindow};
 use crate::world_view::present::WorldViewUi;
 
 /// The environment variable that turns the fake realm chat on.
-pub const ENV: &str = "D2RUST_CHAT";
+pub const ENV: &str = "D2GAMMA_CHAT";
 
-/// Whether `D2RUST_CHAT=fake` asks for the fake realm chat.
+/// Whether `D2GAMMA_CHAT=fake` asks for the fake realm chat.
 pub fn fake_wanted() -> bool {
     crate::launch::env_os(ENV).is_some_and(|v| v == "fake")
 }
@@ -65,7 +65,7 @@ fn run_chat(
     ui: Option<NonSendMut<WorldViewUi>>,
     inbox: Option<Res<RealmInbox>>,
     outbox: Option<Res<RealmOutbox>>,
-    config: Option<Res<ConfigRes>>,
+    mut config: Option<ResMut<ConfigRes>>,
     owner: Option<Res<LayoutOwner>>,
     mut fake: Local<Option<bool>>,
     mut placed: Local<bool>,
@@ -84,6 +84,11 @@ fn run_chat(
         }
         realm_source(inbox.as_deref()?, outbox.as_deref()?)
     };
+    if o.take_fps_toggle() {
+        if let Some(cfg) = config.as_deref_mut() {
+            cfg.settings.fps_counter = u8::from(cfg.settings.fps_counter == 0);
+        }
+    }
     o.pump_chat(remote || fake, &mut realm);
     let Some(mut win) = o.chat_window_mut() else {
         *placed = false;

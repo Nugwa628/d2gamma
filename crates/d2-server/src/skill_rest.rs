@@ -11,7 +11,7 @@
 //! not list fields.
 //!
 //! Everything else here is a preview fill (decision D1): the narrowest
-//! answer unless noted, each marked `// D2RUST's own, unverified`.
+//! answer unless noted, each marked `// D2Gamma's own, unverified`.
 
 use std::collections::BTreeMap;
 
@@ -73,7 +73,7 @@ pub struct SkillFlagsRow {
 
 /// The players whose state is the `aurastate` of a `srvdofunc` 116 skill
 /// (Werewolf, Werebear), for [`SkillStore::shifted`]:
-/// `UseRest::shapeshifted` has no game to read. D2RUST's own, unverified.
+/// `UseRest::shapeshifted` has no game to read. D2Gamma's own, unverified.
 pub fn sync_shapes(game: &Game, sim: &mut d2_sim::wiring::worldgen::WorldSim<LocalSeams>) {
     let hooks = sim.action.sys.hooks.tables.clone();
     let forms: Vec<u32> = hooks
@@ -163,7 +163,7 @@ impl LocalSeams {
     // q-barb: the paths of skill moves are not provided (Leap, Whirlwind:
     // not provided yet), but a body that retargets the unit (Double Swing's
     // second swing) is kept as the unit's mode target, which `UseRest::target`
-    // reads back. D2RUST's own, unverified.
+    // reads back. D2Gamma's own, unverified.
     pub(super) fn path_op(&mut self, u: UnitId, op: d2_sim::skills::use_::bodies::PathOp<UnitId>) {
         use d2_sim::skills::use_::bodies::PathOp;
         match op {
@@ -182,12 +182,12 @@ impl LocalSeams {
 /// (`crate::adapters::handlers::skills::world::World`), so the
 /// answers below for those are reached only on the timer path.
 impl UseRest for LocalSeams {
-    // D2RUST's own, unverified: the skill messages have no layout yet;
+    // D2Gamma's own, unverified: the skill messages have no layout yet;
     // logged.
     fn send(&mut self, u: UnitId, msg: ServerMsg) {
         self.note(format!("skill send {} {msg:?}", u.0));
     }
-    // D2RUST's own, unverified: players have player data (the loader sets
+    // D2Gamma's own, unverified: players have player data (the loader sets
     // it), no other unit does.
     fn has_player_data(&self, u: UnitId) -> bool {
         self.sides
@@ -200,12 +200,12 @@ impl UseRest for LocalSeams {
     fn set_last_point_frame(&mut self, u: UnitId, frame: i32) {
         self.skills.unit_mut(u).last_point_frame = frame;
     }
-    // D2RUST's own, unverified: no cursor item (the inventory model is the
+    // D2Gamma's own, unverified: no cursor item (the inventory model is the
     // wired host's, not reachable here).
     fn cursor_item(&self, _: UnitId) -> bool {
         false
     }
-    // D2RUST's own, unverified (relations and reach not specified): the
+    // D2Gamma's own, unverified (relations and reach not specified): the
     // narrowest answers.
     fn in_own_inventory(&self, _: UnitId, _: UnitId) -> bool {
         false
@@ -223,7 +223,7 @@ impl UseRest for LocalSeams {
         false
     }
     // The list calls: reached only for a unit without a d2-sim list
-    // (module docs); D2RUST's own, unverified: none.
+    // (module docs); D2Gamma's own, unverified: none.
     fn left_skill(&self, _: UnitId) -> Option<SkillEntry> {
         None
     }
@@ -278,7 +278,7 @@ impl UseRest for LocalSeams {
     // server's), and the HUD button colour comes from the model's use state
     // (`char_desc::hand_use_code`).
     // Before the first [`sync_shapes`] the flag table is empty and only the
-    // level test runs. D2RUST's own.
+    // level test runs. D2Gamma's own.
     fn use_state(&mut self, _: UnitId, e: &SkillEntry) -> UseState {
         if !self.skills.flags.is_empty() {
             let f = usize::try_from(e.skill)
@@ -300,17 +300,17 @@ impl UseRest for LocalSeams {
             _ => UseState::Usable,
         }
     }
-    // D2RUST's own, unverified: the player has the state of a Werewolf /
+    // D2Gamma's own, unverified: the player has the state of a Werewolf /
     // Werebear row ([`sync_shapes`], refreshed before each intent and tick).
     fn shapeshifted(&self, u: UnitId) -> bool {
         self.skills.shifted.contains(&u)
     }
-    // D2RUST's own, unverified: a native entry has no charges to spend; an
+    // D2Gamma's own, unverified: a native entry has no charges to spend; an
     // item entry's charges are refused (no item provider).
     fn consume_charges(&mut self, _: UnitId, e: &SkillEntry) -> bool {
         e.is_native() && !e.has_charges
     }
-    // D2RUST's own, unverified: a life cost is refused (the stat write is not
+    // D2Gamma's own, unverified: a life cost is refused (the stat write is not
     // reachable from here).
     fn pay_life(&mut self, u: UnitId, cost: i32) -> bool {
         if cost <= 0 {
@@ -368,11 +368,11 @@ impl UseRest for LocalSeams {
         false
     }
     // The message handlers run the start on the unit records (`World`);
-    // on the timer path it is logged. D2RUST's own, unverified.
+    // on the timer path it is logged. D2Gamma's own, unverified.
     fn start_mode(&mut self, _: &mut Game, u: UnitId, mode: u32, _: ModeTarget<UnitId>) {
         self.note(format!("start mode {} {mode}", u.0));
     }
-    // D2RUST's own, unverified (path spec not written): logged.
+    // D2Gamma's own, unverified (path spec not written): logged.
     fn run_to(&mut self, u: UnitId, target: UnitId, e: SkillEntry) {
         self.note(format!("run to {} {} skill {}", u.0, target.0, e.skill));
     }
@@ -391,7 +391,7 @@ impl UseRest for LocalSeams {
         self.skills.unit_mut(u).target = None;
         self.monsters.clear_target(u);
     }
-    // D2RUST's own, unverified: the mode start's target kept per
+    // D2Gamma's own, unverified: the mode start's target kept per
     // unit.
     fn keep_target(&mut self, u: UnitId, target: ModeTarget<UnitId>) {
         self.skills.unit_mut(u).target = Some(target);
@@ -402,11 +402,11 @@ impl UseRest for LocalSeams {
     fn set_event_arg(&mut self, u: UnitId, a: i32) {
         self.skills.unit_mut(u).event_arg = a;
     }
-    // D2RUST's own, unverified: no path step here (0: not finished).
+    // D2Gamma's own, unverified: no path step here (0: not finished).
     fn step_path(&mut self, _: UnitId) -> i32 {
         0
     }
-    // D2RUST's own, unverified: the kept point, or the kept unit's position.
+    // D2Gamma's own, unverified: the kept point, or the kept unit's position.
     fn target_position(&self, u: UnitId) -> Option<(i32, i32)> {
         match self.skills.unit(u)?.target? {
             ModeTarget::Point(x, y) => Some((x, y)),
@@ -434,7 +434,7 @@ impl UseRest for LocalSeams {
     // this seam. A slot the wiring does not run reaches this seam and is
     // only logged, result 0. The play tests with every
     // `srvst` / `srvdo` note printed (`--ignored`) reach it with no index,
-    // Leap and Whirlwind included. D2RUST's own.
+    // Leap and Whirlwind included. D2Gamma's own.
     fn srvst(&mut self, index: u16, u: UnitId, skill: i32, lvl: i32) -> i32 {
         self.note(format!("srvst {index} {} {skill} {lvl}", u.0));
         0

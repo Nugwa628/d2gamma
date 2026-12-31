@@ -1,11 +1,11 @@
 //! The damage a missile carries from its creation, filled by a mod game.
 //!
-//! D2RUST fills a new missile's damage itself ([`super::damage::setup`]
+//! D2Gamma fills a new missile's damage itself ([`super::damage::setup`]
 //! through [`super::MissileCombat::damage_setup`]). A mod game's
 //! [`MissileProvider::fill_damage`] can fill it instead; [`run_fill`] asks
 //! it first. The reads a fill needs beyond the rest of the missile world
 //! (the owner's weapon and its facts, the item-type masteries, the
-//! damage lines of a missile row or a skill) are [`MissileFill`]. D2RUST's
+//! damage lines of a missile row or a skill) are [`MissileFill`]. D2Gamma's
 //! own bodies never call them.
 //!
 //! [`MissileProvider::fill_damage`]: super::MissileProvider::fill_damage
@@ -118,7 +118,7 @@ pub trait MissileFill {
 }
 
 /// The creation fill of a new missile: the mod game's
-/// [`super::MissileProvider::fill_damage`] when it answers, else D2RUST's
+/// [`super::MissileProvider::fill_damage`] when it answers, else D2Gamma's
 /// [`super::MissileCombat::damage_setup`]. Returns the missile data flag
 /// bits to set.
 pub fn run_fill<W: MissileWorld + ?Sized>(

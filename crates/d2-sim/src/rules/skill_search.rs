@@ -4,7 +4,7 @@
 //! With these a mod's skill body finds the units around a point, tests
 //! them against a skill's unit filter and a line of sight, asks whether a
 //! curse or a skill's state may land on a unit, and tells a monster's AI
-//! it was cursed, the same way D2RUST's own skill bodies do. Every method
+//! it was cursed, the same way D2Gamma's own skill bodies do. Every method
 //! has a default that finds and allows nothing, so a host without the
 //! seam keeps compiling.
 

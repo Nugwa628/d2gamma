@@ -376,7 +376,7 @@ impl Accounts {
     }
 
     /// Every backup also holds the database `rel` of the data folder
-    /// (`realms/d2rust/realm.sqlite`), copied consistently while it is in
+    /// (`realms/d2gamma/realm.sqlite`), copied consistently while it is in
     /// use; one that doesn't exist yet is skipped. Call before cloning: it
     /// does nothing once the accounts are shared.
     pub fn with_backup_db(mut self, rel: impl Into<PathBuf>) -> Self {
@@ -1178,7 +1178,7 @@ impl Accounts {
             }
         }
         let marker = dest.join(format!("{}.tmp", crate::backup::COMPLETE));
-        write_new(&marker, b"D2RUST server backup v1\n")?;
+        write_new(&marker, b"D2Gamma server backup v1\n")?;
         std::fs::rename(&marker, dest.join(crate::backup::COMPLETE)).map_err(|e| e.to_string())?;
         self.log(&format!(
             "backup {}: {count} character files",

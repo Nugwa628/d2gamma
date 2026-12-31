@@ -1,10 +1,10 @@
 #!/bin/bash
-# server-ctl: runs the D2RUST main server (d2rust-realm), or a game server (d2rust-node), on its
+# server-ctl: runs the D2Gamma main server (d2gamma-realm), or a game server (d2gamma-node), on its
 # box, without root.
 #
 #   server-ctl setup [--node]        first install: folders, config, identity, scheduler (--node: a game server)
 #                                    --node --program NAME: a mod game's own game server program (default
-#                                    d2rust-node); --release BASE, --release-tag PREFIX, --release-package
+#                                    d2gamma-node); --release BASE, --release-tag PREFIX, --release-package
 #                                    NAME: the folder's release channel (below)
 #   server-ctl --realm NAME COMMAND  the same for a second realm on this box (a mod's), see below; setup
 #                                    takes --port N (required) and --label TEXT
@@ -31,49 +31,49 @@
 #   server-ctl pre-start | trial-check | upgrade-job
 #                                    internal: the swap before a start, its health check, the countdown's job
 #
-# The server folder is $D2RUST_SERVER_HOME, else the folder this script is in once `setup` wrote its
-# `program` file there, else ~/d2rust-server (the server package's name):
+# The server folder is $D2GAMMA_SERVER_HOME, else the folder this script is in once `setup` wrote its
+# `program` file there, else ~/d2gamma-server (the server package's name):
 #
-#   current -> bin/d2rust-realm-<version>    previous -> the one before
-#   d2rust-realm.cfg (0600)   identity/   data/   game/   logs/   backups/   run/
+#   current -> bin/d2gamma-realm-<version>    previous -> the one before
+#   d2gamma-realm.cfg (0600)   identity/   data/   game/   logs/   backups/   run/
 #   data/realms/<mod>/realm.sqlite    one database per mod realm (its characters and economy)
 #   release-signers   release.token (optional, 0600)   downloads/      used by `upgrade` and `fetch`
-#   program           d2rust-realm, or the game server's program (`setup --node`: d2rust-node, or a
+#   program           d2gamma-realm, or the game server's program (`setup --node`: d2gamma-node, or a
 #                     mod game's own, `--program mygame-node`); its config is <program>.cfg
 #   channel           optional: the folder's release channel (`setup --release ...`), below
 #
-# A game server's folder is the same, with d2rust-node.cfg (`update_command = server-ctl`) and no
-# backups. During an upgrade its d2rust-node fetches the version (`server-ctl fetch V`), and at zero
+# A game server's folder is the same, with d2gamma-node.cfg (`update_command = server-ctl`) and no
+# backups. During an upgrade its d2gamma-node fetches the version (`server-ctl fetch V`), and at zero
 # saves its games, writes run/swap and exits 75; `pre-start` (before every start, by the unit or the
 # cron loop) swaps to the staged version, and `trial-check` rolls it back if it never reports healthy.
 #
 # A second realm on the same box (`--realm mymod`, the option goes first): it is a whole server folder of
-# its own, ~/d2rust-server-mymod (its game servers' ~/d2rust-server-mymod-node), with its own config
+# its own, ~/d2gamma-server-mymod (its game servers' ~/d2gamma-server-mymod-node), with its own config
 # (`game = mymod`, `mod_label`, its own `listen` port from `setup --port`), data/ (and so its own
 # data/nodes.toml, characters and realm.sqlite), identity, logs, backups and installed versions,
-# and its own units (d2rust-realm-mymod.service, d2rust-realm-mymod-backup.timer) or cron lines.
+# and its own units (d2gamma-realm-mymod.service, d2gamma-realm-mymod-backup.timer) or cron lines.
 # The realm's name is written to the folder's `realm` file by `setup`, so the units, cron and
 # every later command in that folder need no flag. Install, upgrade, rollback and backup touch
-# only that folder's realm. Without --realm nothing changes: ~/d2rust-server, d2rust-realm.service.
+# only that folder's realm. Without --realm nothing changes: ~/d2gamma-server, d2gamma-realm.service.
 #
 # A mod game's game server (`setup --node --program mygame-node`) is the same with the mod's program
-# (bin/mygame-node-<version>, mygame-node.cfg made from d2rust-node.cfg.example) and, with
+# (bin/mygame-node-<version>, mygame-node.cfg made from d2gamma-node.cfg.example) and, with
 # `--release BASE --release-tag PREFIX --release-package NAME`, its own release channel in the
 # folder's `channel` file: `fetch V` and `upgrade V` download <BASE>/<PREFIX>V/<NAME>-V-linux-x86_64.tar.gz
 # (with SHA256SUMS.linux, signed as D2Gamma's releases are, by a key in release-signers) holding
-# <NAME>-V/bin/<program>. Without a channel file: D2Gamma's releases (server-V, d2rust-server-V).
+# <NAME>-V/bin/<program>. Without a channel file: D2Gamma's releases (server-V, d2gamma-server-V).
 #
 # Two ways to keep the server running, picked by `setup` (and again by every `install`);
-# D2RUST_SERVER_MODE=systemd|cron|none forces one (none: no scheduler, for tests):
+# D2GAMMA_SERVER_MODE=systemd|cron|none forces one (none: no scheduler, for tests):
 #   - systemd user units, when the account has lingering on (`loginctl enable-linger`, an admin step):
-#     d2rust-realm.service (restart on failure) and d2rust-realm-backup.timer (nightly).
+#     d2gamma-realm.service (restart on failure) and d2gamma-realm-backup.timer (nightly).
 #   - otherwise cron: a supervisor loop restarts the server when it exits, `ensure` runs every minute
 #     to start the supervisor after a reboot or a crash of the loop, and the backup runs nightly.
 set -u
 
-# A second realm's name: `--realm NAME` before the command, else $D2RUST_SERVER_REALM, else the
+# A second realm's name: `--realm NAME` before the command, else $D2GAMMA_SERVER_REALM, else the
 # folder's `realm` file (below). Letters and digits; "backup" would clash with the backup unit.
-REALM=${D2RUST_SERVER_REALM:-}
+REALM=${D2GAMMA_SERVER_REALM:-}
 if [ "${1:-}" = --realm ]; then
     [ $# -ge 2 ] || { printf 'server-ctl: --realm needs a name\n' >&2; exit 2; }
     REALM=$2
@@ -85,7 +85,7 @@ case "$REALM" in
         printf 'server-ctl: realm name %s: 1-15 of a-z and 0-9, not "backup"\n' "$REALM" >&2
         exit 2 ;;
 esac
-SETUP_NODE= SETUP_PROGRAM=d2rust-node
+SETUP_NODE= SETUP_PROGRAM=d2gamma-node
 if [ "${1:-}" = setup ] && [ "${2:-}" = --node ]; then
     SETUP_NODE=1
     prev=
@@ -99,30 +99,30 @@ fi
 valid_program() {
     case "$1" in "" | -* | *[!a-z0-9-]* | ????????????????????????????????*) return 1 ;; esac
 }
-if [ -n "$SETUP_NODE" ] && { ! valid_program "$SETUP_PROGRAM" || [ "$SETUP_PROGRAM" = d2rust-realm ]; }; then
+if [ -n "$SETUP_NODE" ] && { ! valid_program "$SETUP_PROGRAM" || [ "$SETUP_PROGRAM" = d2gamma-realm ]; }; then
     printf 'server-ctl: --program %s: a game server program name (a-z, 0-9, -)\n' "$SETUP_PROGRAM" >&2
     exit 2
 fi
 HERE_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)
-if [ -n "${D2RUST_SERVER_HOME:-}" ]; then
-    HOME_DIR=$D2RUST_SERVER_HOME
+if [ -n "${D2GAMMA_SERVER_HOME:-}" ]; then
+    HOME_DIR=$D2GAMMA_SERVER_HOME
 elif [ -n "$REALM" ]; then
-    HOME_DIR=$HOME/d2rust-server-$REALM
+    HOME_DIR=$HOME/d2gamma-server-$REALM
     [ -n "$SETUP_NODE" ] && HOME_DIR=$HOME_DIR-node
 elif [ -f "$HERE_DIR/program" ]; then
     HOME_DIR=$HERE_DIR
 else
-    HOME_DIR=$HOME/d2rust-server
+    HOME_DIR=$HOME/d2gamma-server
 fi
 # The folder's own realm (written by `setup --realm`), when none was named.
 [ -n "$REALM" ] || REALM=$(cat "$HOME_DIR/realm" 2>/dev/null)
 # The program it runs: the main server, or a game server (`setup --node` writes `program`):
-# d2rust-node or a mod game's own game server program.
+# d2gamma-node or a mod game's own game server program.
 PROGRAM=$(cat "$HOME_DIR/program" 2>/dev/null)
 [ -n "$SETUP_NODE" ] && PROGRAM=$SETUP_PROGRAM
-valid_program "$PROGRAM" || PROGRAM=d2rust-realm
-is_node() { [ "$PROGRAM" != d2rust-realm ]; }
-# The units' base name: d2rust-realm, or d2rust-realm-mymod for a second realm.
+valid_program "$PROGRAM" || PROGRAM=d2gamma-realm
+is_node() { [ "$PROGRAM" != d2gamma-realm ]; }
+# The units' base name: d2gamma-realm, or d2gamma-realm-mymod for a second realm.
 UNIT_BASE=$PROGRAM${REALM:+-$REALM}
 CFG=$HOME_DIR/$PROGRAM.cfg
 CURRENT=$HOME_DIR/current
@@ -132,43 +132,41 @@ LOGS=$HOME_DIR/logs
 UNIT=$UNIT_BASE.service
 SELF=$HOME_DIR/server-ctl
 # How long a stop waits for the server to save everyone before it is killed.
-STOP_WAIT=${D2RUST_SERVER_STOP_WAIT:-60}
+STOP_WAIT=${D2GAMMA_SERVER_STOP_WAIT:-60}
 # How long an install waits for the new version to report itself healthy.
-START_WAIT=${D2RUST_SERVER_START_WAIT:-45}
-# `upgrade`: release packages are <base>/server-<version>/<file>, where <base> is your release
-# download base: $D2RUST_RELEASE_BASE, else the server folder's release-base file (one line).
-# There is no default; `upgrade` and `fetch` stop until one is set. The package's SHA256SUMS.linux is signed (`ssh-keygen -Y sign`, namespace below) with
+START_WAIT=${D2GAMMA_SERVER_START_WAIT:-45}
+# `upgrade`: release packages are <base>/server-<version>/<file>, the forge's release download
+# links. The package's SHA256SUMS.linux is signed (`ssh-keygen -Y sign`, namespace below) with
 # the release key, whose public half the admin puts once into release-signers
-# (`d2rust-release ssh-ed25519 AAAA...`). release.token, when the repository needs a login to
-# download, holds a read-only download token; it is sent on stdin, never on a command line.
+# (`d2gamma-release ssh-ed25519 AAAA...`). release.token, when the repository needs a login to
+# download, holds a read-only forge token; it is sent on stdin, never on a command line.
 # A folder's `channel` file (`setup --release`) names another channel: `base=`, `tag=` and
-# `package=` lines; $D2RUST_RELEASE_BASE (tests) overrides the base.
+# `package=` lines; $D2GAMMA_RELEASE_BASE (tests) overrides the base.
 CHANNEL=$HOME_DIR/channel
 channel_value() { sed -n "s/^$1=//p" "$CHANNEL" 2>/dev/null | head -n 1; }
 RELEASE_BASE=$(channel_value base)
-RELEASE_BASE=${D2RUST_RELEASE_BASE:-$RELEASE_BASE}
-[ -z "$RELEASE_BASE" ] && [ -s "$HOME_DIR/release-base" ] && RELEASE_BASE=$(tr -d '\r\n' <"$HOME_DIR/release-base")
+RELEASE_BASE=${D2GAMMA_RELEASE_BASE:-${RELEASE_BASE:-https://git.wyrd.games/WyrdGames/D2Gamma/releases/download}}
 RELEASE_TAG=$(channel_value tag)
 RELEASE_TAG=${RELEASE_TAG:-server-}
 RELEASE_PACKAGE=$(channel_value package)
-RELEASE_PACKAGE=${RELEASE_PACKAGE:-d2rust-server}
-RELEASE_NAMESPACE=d2rust-release
+RELEASE_PACKAGE=${RELEASE_PACKAGE:-d2gamma-server}
+RELEASE_NAMESPACE=d2gamma-release
 SIGNERS=$HOME_DIR/release-signers
 TOKEN_FILE=$HOME_DIR/release.token
 # A game server's exit code when an upgrade's version is staged (run/swap): start it again at once.
 SWAP_EXIT=75
 # The countdown upgrade: how long it waits for the main server to take its request, and after the
 # countdown for the game servers to save.
-UPGRADE_TAKE_WAIT=${D2RUST_UPGRADE_TAKE_WAIT:-15}
-UPGRADE_EXTRA_WAIT=${D2RUST_UPGRADE_EXTRA_WAIT:-600}
+UPGRADE_TAKE_WAIT=${D2GAMMA_UPGRADE_TAKE_WAIT:-15}
+UPGRADE_EXTRA_WAIT=${D2GAMMA_UPGRADE_EXTRA_WAIT:-600}
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'server-ctl: %s\n' "$*" >&2; exit 1; }
 
 # systemd mode needs a user manager that outlives logins (lingering).
 use_systemd() {
-    case "${D2RUST_SERVER_MODE:-}" in cron | none) return 1 ;; esac
-    [ "${D2RUST_SERVER_MODE:-}" = systemd ] && return 0
+    case "${D2GAMMA_SERVER_MODE:-}" in cron | none) return 1 ;; esac
+    [ "${D2GAMMA_SERVER_MODE:-}" = systemd ] && return 0
     [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ] || return 1
     systemctl --user show-environment >/dev/null 2>&1
 }
@@ -227,7 +225,7 @@ cmd_setup() {
     printf '%s\n' "$PROGRAM" >"$HOME_DIR/program"
     # The release channel, when named: kept across a setup that names none.
     if [ -n "$base" ]; then
-        printf 'base=%s\ntag=%s\npackage=%s\n' "$base" "${tag:-server-}" "${package:-d2rust-server}" >"$HOME_DIR/channel"
+        printf 'base=%s\ntag=%s\npackage=%s\n' "$base" "${tag:-server-}" "${package:-d2gamma-server}" >"$HOME_DIR/channel"
     fi
     if [ -n "$REALM" ]; then
         printf '%s\n' "$REALM" >"$HOME_DIR/realm"
@@ -243,10 +241,10 @@ cmd_setup() {
         here=$(dirname "$(readlink -f "$0")")
         example=$here/$PROGRAM.cfg.example
         [ -f "$example" ] || example=$HOME_DIR/$PROGRAM.cfg.example
-        # A mod game's game server reads the same keys as d2rust-node.
+        # A mod game's game server reads the same keys as d2gamma-node.
         if is_node && [ ! -f "$example" ]; then
-            example=$here/d2rust-node.cfg.example
-            [ -f "$example" ] || example=$HOME_DIR/d2rust-node.cfg.example
+            example=$here/d2gamma-node.cfg.example
+            [ -f "$example" ] || example=$HOME_DIR/d2gamma-node.cfg.example
         fi
         [ -f "$example" ] || die "no $PROGRAM.cfg.example next to server-ctl"
         cp "$example" "$CFG"
@@ -256,7 +254,7 @@ cmd_setup() {
         fi
         say "wrote $CFG from the example: check it"
     fi
-    # A game server's identity comes with its bundle (d2rust-realm --add-node).
+    # A game server's identity comes with its bundle (d2gamma-realm --add-node).
     if ! is_node && [ -x "$CURRENT" ] && [ ! -f "$HOME_DIR/identity/cert.der" ]; then
         "$CURRENT" --config "$CFG" --new-identity || die "making the identity failed"
     fi
@@ -292,12 +290,12 @@ write_units() {
     fi
     cat >"$1/$UNIT" <<EOF
 [Unit]
-Description=D2RUST main server${REALM:+ ($REALM realm)}
+Description=D2Gamma main server${REALM:+ ($REALM realm)}
 After=network-online.target
 
 [Service]
 # Every connection is QUIC (d2-quic) over UDP, on the config's listen address: 6112 for the main
-# server; a game server (d2rust-node) uses 6113. The admin opens the port (tools/server/README.md).
+# server; a game server (d2gamma-node) uses 6113. The admin opens the port (tools/server/README.md).
 WorkingDirectory=$HOME_DIR
 ExecStart=$CURRENT --config $CFG
 Restart=on-failure
@@ -319,7 +317,7 @@ WantedBy=default.target
 EOF
     cat >"$1/$UNIT_BASE-backup.service" <<EOF
 [Unit]
-Description=D2RUST main server${REALM:+ ($REALM realm)} backup
+Description=D2Gamma main server${REALM:+ ($REALM realm)} backup
 
 [Service]
 Type=oneshot
@@ -327,7 +325,7 @@ ExecStart=$SELF backup
 EOF
     cat >"$1/$UNIT_BASE-backup.timer" <<EOF
 [Unit]
-Description=Nightly D2RUST main server${REALM:+ ($REALM realm)} backup
+Description=Nightly D2Gamma main server${REALM:+ ($REALM realm)} backup
 
 [Timer]
 OnCalendar=*-*-* 04:30:00
@@ -344,7 +342,7 @@ EOF
 write_node_unit() {
     cat >"$1/$UNIT" <<EOF
 [Unit]
-Description=D2RUST game server${REALM:+ ($REALM realm)}
+Description=D2Gamma game server${REALM:+ ($REALM realm)}
 After=network-online.target
 
 [Service]
@@ -378,7 +376,7 @@ install_scheduler() {
     # Every game server folder, and every second realm's, has its own lines.
     if is_node || [ -n "$REALM" ]; then cron_tag="# $PROGRAM $HOME_DIR"; fi
     # `none`: no units and no crontab (tests; a box where the admin runs it some other way).
-    [ "${D2RUST_SERVER_MODE:-}" = none ] && return 0
+    [ "${D2GAMMA_SERVER_MODE:-}" = none ] && return 0
     if use_systemd; then
         local units=$HOME/.config/systemd/user
         write_units "$units"
@@ -583,7 +581,7 @@ prune_versions() {
     done
 }
 
-# Downloads $1 to file $2, with the download token when there is one.
+# Downloads $1 to file $2, with the forge token when there is one.
 fetch() {
     if [ -f "$TOKEN_FILE" ]; then
         { printf 'Authorization: token '; tr -d '\r\n' <"$TOKEN_FILE"; printf '\n'; } |
@@ -601,7 +599,6 @@ valid_version() { expr "$1" : '[0-9][0-9.]*$' >/dev/null; }
 # package is downloads/V/<package>-V; anything that fails leaves nothing behind.
 stage_release() {
     local ver=$1
-    [ -n "$RELEASE_BASE" ] || die "no release download base: set D2RUST_RELEASE_BASE or write it into $HOME_DIR/release-base"
     [ -s "$SIGNERS" ] || die "no $SIGNERS: the admin adds the release key once (tools/server/README.md)"
     command -v ssh-keygen >/dev/null || die "upgrade needs ssh-keygen (openssh-client) to check the signature"
     local name=$RELEASE_PACKAGE-$ver
@@ -980,7 +977,7 @@ cmd_node_name() {
 
 # The server's own log file: logs/<program>.log, where the program is the one setup named or, when
 # there is none by that name, the one the installed binary says it is (its --version line starts
-# with the program's name: a mod game's realm runs in the d2rust-realm slot and logs under its
+# with the program's name: a mod game's realm runs in the d2gamma-realm slot and logs under its
 # own name). The console output when neither exists.
 server_log_file() {
     local f=$LOGS/$PROGRAM.log name

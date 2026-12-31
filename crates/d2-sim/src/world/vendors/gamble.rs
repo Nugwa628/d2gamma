@@ -74,7 +74,7 @@ pub fn make_list<W: VendorWorld>(
 ) {
     let t = c.tables;
     let Some(index) = t.gamble_index.as_ref() else {
-        // The gamble index is never none in 1.14d (V9); a D2RUST table set
+        // The gamble index is never none in 1.14d (V9); a D2Gamma table set
         // without one makes no list.
         return;
     };

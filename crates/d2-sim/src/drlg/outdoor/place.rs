@@ -708,9 +708,25 @@ impl Outdoor {
                     rect,
                     preset: drlg.level(n).drlg_type == 2,
                 };
-                // Entries go in at the head of the list; the polygon and link probes
-                // walk the list in that order.
-                self.info_mut(l).orth.insert(0, entry);
+                // Insert sorted by direction and coordinate, keeping head fixed once len >= 2.
+                let list = &mut self.info_mut(l).orth;
+                let before = |o: &Orth| {
+                    o.direction > entry.direction
+                        || (o.direction == entry.direction
+                            && match entry.direction {
+                                0 => o.rect.y > entry.rect.y,
+                                1 => o.rect.x < entry.rect.x,
+                                2 => o.rect.y < entry.rect.y,
+                                3 => o.rect.x > entry.rect.x,
+                                _ => false,
+                            })
+                };
+                let at = match list.len() {
+                    0 => 0,
+                    1 => usize::from(!before(&list[0])),
+                    n => (1..n).find(|&i| before(&list[i])).unwrap_or(n),
+                };
+                list.insert(at, entry);
             }
         }
         Ok(())
@@ -783,3 +799,58 @@ pub fn jungle_offsets(sy: i32) -> (i32, i32) {
 #[cfg(test)]
 #[path = "linker_tests.rs"]
 mod linker_tests;
+
+#[cfg(test)]
+mod new_c_tests {
+    use super::super::tests::data;
+    use super::super::Outdoor;
+    use crate::drlg::{Drlg, NoLevelTypes, TileRect};
+
+    #[test]
+    fn neighbours_insert_sorted_by_direction_and_coord() {
+        let mut d = data();
+        for id in [76usize, 77, 78, 79, 80] {
+            d.levels[id].drlg_type = 3;
+        }
+        d.levels[77].vis = [76, 78, 79, 80, 0, 0, 0, 0];
+        let mut drlg = Drlg::create(2, 1, 0, 0, false, &d, &mut NoLevelTypes).unwrap();
+        let mut put = |id, rect| {
+            let l = drlg.get_or_alloc_level(&d, &mut NoLevelTypes, id).unwrap();
+            drlg.level_mut(l).rect = rect;
+            l
+        };
+        let l77 = put(77, TileRect::new(200, 200, 64, 192));
+        put(76, TileRect::new(136, 264, 64, 64));
+        put(78, TileRect::new(264, 200, 64, 64));
+        put(79, TileRect::new(136, 200, 64, 64));
+        put(80, TileRect::new(200, 136, 64, 64));
+
+        let mut outdoor = Outdoor::default();
+        outdoor
+            .neighbours(&mut drlg, &d, &mut NoLevelTypes, 77, 77)
+            .unwrap();
+        let ids: Vec<u32> = outdoor
+            .level(l77)
+            .unwrap()
+            .orth
+            .iter()
+            .map(|e| e.level_id)
+            .collect();
+        assert_eq!(ids, [76, 79, 80, 78]);
+
+        // Two west neighbours: len == 1 compares head and puts smaller y first.
+        d.levels[77].vis = [76, 79, 0, 0, 0, 0, 0, 0];
+        let mut outdoor = Outdoor::default();
+        outdoor
+            .neighbours(&mut drlg, &d, &mut NoLevelTypes, 77, 77)
+            .unwrap();
+        let ids: Vec<u32> = outdoor
+            .level(l77)
+            .unwrap()
+            .orth
+            .iter()
+            .map(|e| e.level_id)
+            .collect();
+        assert_eq!(ids, [79, 76]);
+    }
+}

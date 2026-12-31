@@ -261,7 +261,7 @@ pub trait WarpTileView {
 }
 
 /// Fatal asserts of placement and warps, and malformed walk-back
-/// fields; D2RUST returns them.
+/// fields; D2Gamma returns them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PlaceError {
     /// Unit without a path.

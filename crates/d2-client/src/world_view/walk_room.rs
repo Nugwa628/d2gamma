@@ -10,7 +10,7 @@
 //! leave (S→C 0x08) of that room unlinks the player from every room (no
 //! map at all). The base-game client's own path step moves its room with it.
 //!
-//! D2RUST's own, unverified. PROVISIONAL. Only
+//! D2Gamma's own, unverified. PROVISIONAL. Only
 //! `play` adds it.
 
 use bevy::prelude::*;

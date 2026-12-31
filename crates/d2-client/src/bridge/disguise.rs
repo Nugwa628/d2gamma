@@ -131,7 +131,7 @@ pub fn transform(w: &mut ClientWorld, inputs: &ModelInputs, key: UnitKey) {
 
 /// The state on hooks, skipped
 /// for a unit dead for the state flag: the state's `setfunc`. Only
-/// `setfunc` 14 and 19 (the skill-use lock)
+/// `setfunc` 5, 14 and 19 (the skill-use lock)
 /// change the model; a state missile is presentation.
 pub fn hooks(
     w: &mut ClientWorld,
@@ -149,6 +149,10 @@ pub fn hooks(
     // setfunc 1: the progressive overlay.
     if row.setfunc == 1 {
         super::state_overlays::pgsv_set(w, inputs, key, state);
+    }
+    // setfunc 5: the monster turns into another class.
+    if row.setfunc == 5 {
+        super::change_class::set(w, inputs, key, state)?;
     }
     if row.setfunc == 14 {
         stand_still(w, msg, key)?;

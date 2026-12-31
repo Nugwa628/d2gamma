@@ -117,7 +117,7 @@ pub struct WiredWorld<R, S = NoSkills> {
     pub rest: R,
     /// Monster classes whose units get an interaction list
     /// (the game's monster init embeds one for an `interact` NPC;
-    /// D2RUST's own, unverified: monster init does not call
+    /// D2Gamma's own, unverified: monster init does not call
     /// `InteractionState::add_npc` yet, so a host names the classes and
     /// each desk call registers their units, idempotently).
     pub interact_classes: Vec<u16>,
@@ -164,7 +164,7 @@ pub struct WiredWorld<R, S = NoSkills> {
     /// An approach arrival's 0x13 is running ([`WiredWorld::handler_work`]
     /// starts no approach for it).
     pub(super) arriving: bool,
-    /// D2RUST's own, unverified (REC-244): item codes a new character gets
+    /// D2Gamma's own, unverified (REC-244): item codes a new character gets
     /// after its charstats start items, one each, to the inventory (the
     /// play preview names the Horadric Cube, `box `, which charstats
     /// does not give). Empty: the charstats start items only.
@@ -207,7 +207,7 @@ impl<R, S> WiredWorld<R, S> {
         })
     }
     /// The vendor records at game creation from the NPC records and the
-    /// global column lists (`GlobalLists::build`), under D2RUST's store
+    /// global column lists (`GlobalLists::build`), under D2Gamma's store
     /// roles; a mod game's server (MS15) builds them with
     /// `InteractionState::new_for` and `GlobalLists::build_for`. The creation fields are the
     /// action wiring's ([`super::ActionEvents::create_game`]).
@@ -393,7 +393,7 @@ fn flush_shown<X: Pending, R: TradeRest>(
         return (Vec::new(), None);
     };
     let items = std::mem::take(&mut desk.state.shown);
-    // D2RUST's own, unverified: the buy price of each shown item, for the
+    // D2Gamma's own, unverified: the buy price of each shown item, for the
     // preview client (`VendorRest::store_price`).
     let (tables, class) = (desk.vendor_tables, desk.state.shown_class);
     // A gamble window shows the gamble price.
@@ -414,7 +414,7 @@ fn flush_shown<X: Pending, R: TradeRest>(
             })
             .collect()
     };
-    // D2RUST's own, unverified: the repair-all total of a repairer (the
+    // D2Gamma's own, unverified: the repair-all total of a repairer (the
     // game's store roles), under item GUID 0 (the repair-all message's item).
     let w = InvVendors::new(desk.vendors(None), Some(&mut *parts));
     if d2_sim::world::vendors::StoreRoles::of(w.rules(), class).repairs {
@@ -809,7 +809,7 @@ impl<R: TradeRest + Default + 'static, S> WiredWorld<R, S> {
     /// players' death starts, the corpses' items, the
     /// pet deaths, the approach runs requested, the hireling calls (NPC
     /// act changes included) and the pet follows on the lent monster
-    /// world, the pet sweep and the hireling facts. D2RUST's own, unverified:
+    /// world, the pet sweep and the hireling facts. D2Gamma's own, unverified:
     /// the order within this block; that it runs after the whole timer
     /// queue rather than inside the event that raised it (the host's
     /// parts are not lent to the timer events).
@@ -1547,7 +1547,7 @@ where
             .then(|| self.state.hirelings.clone());
         let mut picks = Vec::new();
         let out = self.with_economy(game, events, |econ, parts| {
-            // D2RUST's own, unverified (D1): the preview rest reads the
+            // D2Gamma's own, unverified (D1): the preview rest reads the
             // places staged here (`MoveRest::stage`).
             let mut places = Vec::new();
             // The players' quest flags of the game's difficulty, staged
@@ -1555,6 +1555,7 @@ where
             // written back after the call.
             let difficulty = usize::from(econ.fields.difficulty);
             let mut flags = Vec::new();
+            let mut tr2_other = Vec::new();
             let mut by_owner = Vec::new();
             for u in econ
                 .game
@@ -1567,10 +1568,18 @@ where
                 let owner = d2_sim::items::moves::Owner::player(guid);
                 if let Some(q) = parts.rest.quests(u) {
                     flags.push((owner, q.flags[difficulty]));
+                    let other = q
+                        .flags
+                        .iter()
+                        .enumerate()
+                        .filter(|&(d, f)| d != difficulty && f.get(37, 7))
+                        .count() as u8;
+                    tr2_other.push((owner, other));
                     by_owner.push((owner, u));
                 }
             }
             inv.rest.stage_quest_flags(&flags);
+            inv.rest.stage_tr2_other(&tr2_other);
             for u in econ
                 .game
                 .lists

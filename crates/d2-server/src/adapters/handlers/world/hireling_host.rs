@@ -221,7 +221,7 @@ impl<R: TradeRest + Default + 'static, S> WiredWorld<R, S> {
         // that is the slot holding the name, found here by search. A seller
         // without a hire list marks nothing (a missing NPC record is no
         // error here:
-        // D2RUST marks nothing).
+        // D2Gamma marks nothing).
         let slot = u16::try_from(plan.seller)
             .ok()
             .and_then(|c| self.npc.record_mut(c))

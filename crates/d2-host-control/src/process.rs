@@ -21,9 +21,9 @@ use crate::reach::{support_details, ReachReport, ReachView};
 /// The game server program as the game package ships it, beside the game
 /// client's own executable.
 pub const NODE_PROGRAM: &str = if cfg!(windows) {
-    "D2RUST-Node.exe"
+    "D2Gamma-Node.exe"
 } else {
-    "d2rust-node"
+    "d2gamma-node"
 };
 
 /// How long a game server may take to save, close and exit after `stop`
@@ -288,7 +288,7 @@ enum Inbox {
     Eof(u32),
 }
 
-/// The hosting process of "Host on my PC" (plan N8): `d2rust-node --host`
+/// The hosting process of "Host on my PC" (plan N8): `d2gamma-node --host`
 /// as its own process. Commands go to its stdin; its lines come back as
 /// [`HostEvent`]s and in [`HostStatus`]. Dropping the handle closes its
 /// stdin, so the game server saves everyone, closes the game and exits
@@ -757,9 +757,9 @@ mod tests {
         let p = node_program_in(Path::new("game"));
         let name = p.file_name().unwrap().to_string_lossy().into_owned();
         if cfg!(windows) {
-            assert_eq!(name, "D2RUST-Node.exe");
+            assert_eq!(name, "D2Gamma-Node.exe");
         } else {
-            assert_eq!(name, "d2rust-node");
+            assert_eq!(name, "d2gamma-node");
         }
     }
 

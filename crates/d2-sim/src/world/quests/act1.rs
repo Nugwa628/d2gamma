@@ -6,7 +6,7 @@
 //! every chain to its act's module; a mod game's
 //! [`QuestProvider`](super::QuestProvider) answers first.
 //! A callback, status, active or sequence function that `quests.tsv`
-//! registers but D2RUST does not have is reported through
+//! registers but D2Gamma does not have is reported through
 //! `QuestWorld::unhandled` with its function id.
 
 pub mod intro;
@@ -122,7 +122,7 @@ pub fn den_monsters_left(r: &QuestRecord) -> u16 {
 /// with its own record: the own step, then the pass test, then the walk
 /// to the `seq_id` record. Returns the function's result (1 = true).
 pub fn sequence<W: QuestWorld>(ctl: &mut QuestControl, w: &mut W, chain: u8) -> bool {
-    // The mod's sequence function first; `None` runs D2RUST's.
+    // The mod's sequence function first; `None` runs D2Gamma's.
     let rules = w.rules().clone();
     if let Some(p) = rules.quests() {
         if let Some(r) = p.sequence(ctl, w, chain) {
@@ -315,7 +315,7 @@ pub fn callback<W: QuestWorld>(
 ) {
     let chain = ctl.records[i].chain;
     let ev = args.event;
-    // The mod's callback first; `None` runs D2RUST's.
+    // The mod's callback first; `None` runs D2Gamma's.
     let rules = w.rules().clone();
     let by_mod = match rules.quests() {
         Some(p) => p.callback(ctl, w, i, args, list.as_deref_mut(), force),
@@ -419,7 +419,7 @@ fn flavie_open<W: QuestWorld>(ctl: &QuestControl, w: &mut W, p: UnitId) -> bool 
         && !f.get(1, bit::REWARD_PENDING)
 }
 
-/// The active functions D2RUST has; others are unhandled (false).
+/// The active functions D2Gamma has; others are unhandled (false).
 pub fn active_fn<W: QuestWorld>(
     ctl: &QuestControl,
     w: &mut W,

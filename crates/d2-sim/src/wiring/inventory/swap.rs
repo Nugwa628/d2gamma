@@ -74,7 +74,7 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> InvDesk<'_, '_, H, R> {
         // 1. Targeting reset.
         self.targeting_reset(owner);
         // 2. The mouse-skill sets trade; the throw-restore slots reset
-        //    (+0x90 / +0x94 have no D2RUST state).
+        //    (+0x90 / +0x94 have no D2Gamma state).
         let saved = self.rest.trade_swap_skills(owner);
         for left in [true, false] {
             self.rest.set_saved_mouse_skill(owner, left, (0, -1));

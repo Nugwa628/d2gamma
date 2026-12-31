@@ -188,7 +188,7 @@ fn a_tick_lets_the_extension_broadcast() {
 
 #[test]
 fn unknown_channels_are_dropped_and_listed() {
-    // D2RUST's own game: no extension at all.
+    // D2Gamma's own game: no extension at all.
     let (mut hub, mut c0, _c1) = hub();
     ext(&mut c0, 9, &[1]);
     hub.poll().unwrap();

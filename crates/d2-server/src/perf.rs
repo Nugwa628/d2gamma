@@ -9,7 +9,7 @@
 //! client frame. Every time is on one clock: microseconds since [`epoch`],
 //! which the client's frame log shares. The times are only read by the
 //! perf report; they never reach the game (the sim stays clock-free,
-//! CONTRIBUTING.md rule 5).
+//! CLAUDE.md rule 5).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};

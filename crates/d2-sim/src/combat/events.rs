@@ -172,7 +172,7 @@ pub trait EventWorld: BodyWorld {
     }
     /// A mod game's event function `func` for this call (MS7b): `Some`
     /// when the game's rules have one and it answered, `None` to run
-    /// D2RUST's. Default: D2RUST's own rules (none).
+    /// D2Gamma's. Default: D2Gamma's own rules (none).
     fn mod_event(
         &mut self,
         func: i32,
@@ -292,8 +292,8 @@ fn skill_level(l: i32) -> i32 {
 
 /// Runs event function `func` (1–31, or `RAISE_FUNC`) once and returns its result: 1 when
 /// it acted, 0 when not. `r` is the event's damage record. A mod game's function for `func`
-/// ([`EventWorld::mod_event`]) runs first, also for ids past D2RUST's; when it doesn't
-/// answer, D2RUST's runs (an unknown id does nothing).
+/// ([`EventWorld::mod_event`]) runs first, also for ids past D2Gamma's; when it doesn't
+/// answer, D2Gamma's runs (an unknown id does nothing).
 pub fn call<W: EventWorld>(
     w: &mut W,
     tb: EventTables<'_>,

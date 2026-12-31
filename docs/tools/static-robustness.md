@@ -23,10 +23,10 @@ The selected mod need not be in `mods/order.toml`. Invalid names and cycles fail
 Native conversion/patch compilation is included in total time and can exceed the
 static-check budget; the tool reports total and table-check time separately.
 
-Build it:
+Build through the build host's build queue:
 
 ```sh
-cargo build -p data-tool --bin data-check
+sh "$BUILD_SLOT" cargo build -p data-tool --bin data-check
 ./target/debug/data-check
 ```
 
@@ -67,9 +67,10 @@ cargo +nightly fuzz run mod_pack seeds/mod_pack -- -max_total_time=60 -max_len=6
 cargo +nightly fuzz run scenario --features scenario-parser seeds/scenario -- -max_total_time=60 -max_len=65536
 ```
 
-Keep local fuzz artifacts under `artifacts/fuzz/`. Set libFuzzer `-artifact_prefix` there. Minimize a
+Use the build queue for fuzz builds/runs on the Windows dev host and keep local artifacts under
+`E:/work/artifacts/cx-q9-static/`. Set libFuzzer `-artifact_prefix` there. Minimize a
 crash with `cargo +nightly fuzz tmin TARGET INPUT`, preserve the minimized input and
-record the failing command. A clean
+record the failing command as **Unverified**. Do not fix it in this module. A clean
 60-second run is a smoke check, not proof that all input/state combinations are safe.
 If this Windows toolchain cannot run libFuzzer, build-check all targets with
 `cargo check --manifest-path fuzz/Cargo.toml --bins --features scenario-parser` and

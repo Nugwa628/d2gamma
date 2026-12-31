@@ -263,7 +263,7 @@ pub fn connection_terminated(w: &mut ClientWorld, _: &Message<'_>) -> Result<(),
 
 /// 0x8F Pong (33 bytes): `pong[i]` :=
 /// u32@(1 + 4i); `pong[4]` := now; `rtt` := now − `sent_ms`; the mean
-/// over the first 10 samples. D2RUST has no clock in the model and sends
+/// over the first 10 samples. D2Gamma has no clock in the model and sends
 /// no 0x6D, so now and `sent_ms` are both 0 and `rtt` is 0.
 pub fn pong(w: &mut ClientWorld, msg: &Message<'_>) -> Result<(), HandlerError> {
     let b = super::Bytes(msg.bytes);

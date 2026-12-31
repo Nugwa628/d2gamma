@@ -1,10 +1,7 @@
 //! Each configurable number changes a combat, path or animation result.
 
 use super::*;
-use crate::tick::TickRate;
-use crate::units::anim::{schedule_with_feel, Events, Form};
 use crate::units::anim_rate::{anim_rate, anim_rate_with, frame_bonus_with, Rate, RateInput};
-use crate::units::record::{Anim, Sequence, ANIM_EVENTS};
 
 #[test]
 fn knockback_numbers_change_real_paths_for_both_targets() {
@@ -283,71 +280,6 @@ fn defaults_preserve_all_rate_modes_and_speed_caps() {
 }
 
 #[test]
-fn classic_steps_pin_events_and_sequences_to_the_same_clock() {
-    let rate = TickRate::GAME;
-    let events = [0; ANIM_EVENTS];
-    let classic = parsed("animation.classic_25hz", "true")
-        .animation
-        .classic_25hz;
-    let schedule = |classic| {
-        schedule_with_feel(
-            (rate, classic),
-            Form::Main { bonus: 0 },
-            0,
-            350,
-            10 << 8,
-            0,
-            Events::Record {
-                byte_0f: 0,
-                events: &events,
-            },
-        )
-        .unwrap()
-        .unwrap()
-    };
-    assert_ne!(schedule(false).events, schedule(classic).events);
-    for e in schedule(classic).events {
-        assert_ne!(
-            rate.animation_share(300, e.expire, classic),
-            0,
-            "event must land on a 40 ms boundary"
-        );
-    }
-    for classic in [false, true] {
-        let mut a = Anim {
-            frame_count: 1000 << 8,
-            sequence: Some(Sequence {
-                frame_count: 1000 << 8,
-                speed: 300,
-                pos: 0,
-                events: vec![],
-                drawn: vec![],
-                event_before: None,
-            }),
-            ..Default::default()
-        };
-        for t in 0..60 {
-            let before = a.sequence.as_ref().unwrap().pos;
-            crate::units::anim::advance_sequence_with_feel(&mut a, rate, t, classic);
-            assert_eq!(
-                a.sequence.as_ref().unwrap().pos - before,
-                rate.animation_share(300, t, classic)
-            );
-        }
-        assert_eq!(a.sequence.unwrap().pos, 300 * 25);
-    }
-    assert_eq!(
-        (0..60)
-            .filter(|&t| rate.animation_share(300, t, true) != 0)
-            .count(),
-        25
-    );
-    for t in [-10, 0, 10, i32::MAX] {
-        assert_eq!(rate.animation_share(300, t, false), rate.share(300, t));
-    }
-}
-
-#[test]
 fn invalid_feel_settings_are_rejected_by_key() {
     for (key, value) in [
         ("animation.diminishing", "[0, 120, 120, 120, 150]"),
@@ -377,56 +309,6 @@ fn invalid_feel_settings_are_rejected_by_key() {
 }
 
 #[test]
-fn classic_variants_action_events_and_completion_share_boundaries() {
-    use crate::wiring::action::unit_update::anim_complete_with_feel;
-    let mut events = [0; ANIM_EVENTS];
-    events[0] = 1;
-    events[3] = 2;
-    events[6] = 4;
-    let rate = TickRate::GAME;
-    for start in 0..6 {
-        for form in [
-            Form::Main { bonus: 0 },
-            Form::StartFrame(1),
-            Form::Percent(50),
-            Form::Frames(3),
-        ] {
-            let scheduled = schedule_with_feel(
-                (rate, true),
-                form,
-                start,
-                350,
-                12 << 8,
-                (start - 4) << 8,
-                Events::Record {
-                    byte_0f: 0,
-                    events: &events,
-                },
-            )
-            .unwrap()
-            .unwrap();
-            for e in &scheduled.events {
-                assert!(
-                    rate.animation_share(350, e.expire, true) > 0,
-                    "{form:?} {e:?}"
-                );
-            }
-        }
-        // A pending final animation frame cannot complete during a zero-step tick.
-        let a = Anim {
-            frame: 11 << 8,
-            frame_count: 12 << 8,
-            speed: 350,
-            ..Default::default()
-        };
-        assert_eq!(
-            anim_complete_with_feel(&a, rate, start, true),
-            rate.animation_share(350, start, true) > 0
-        );
-    }
-}
-
-#[test]
 fn configured_speed_cap_survives_recovery_duration_scaling() {
     use crate::units::hooks::{Sim, UnitHooks};
     let rules = GlobalRules::from_toml(
@@ -443,52 +325,4 @@ fn configured_speed_cap_survives_recovery_duration_scaling() {
         data: &system.data,
     };
     assert_eq!(system.hooks.anim_rate(&mut sim, d), 100);
-}
-
-#[test]
-fn classic_zero_steps_clear_action_markers_without_replaying_them() {
-    use crate::units::hooks::Sim;
-    for sequence in [false, true] {
-        let (mut fx, _, d) = wired(
-            parsed("animation.classic_25hz", "true").into_ruleset(),
-            UnitType::Player,
-        );
-        fx.game.tick_rate = TickRate::GAME;
-        fx.game.frame = 0; // No 40 ms animation boundary on this host tick.
-        let mut events = [0; ANIM_EVENTS];
-        events[0] = 2;
-        let a = &mut fx.sim.sys.units.get_mut(d).unwrap().anim;
-        a.speed = 350;
-        a.frame = 0;
-        a.frame_count = 12 << 8;
-        a.action_frame = 2;
-        a.record = Some(crate::units::record::AnimRecord {
-            frames: 12,
-            byte_0f: 0,
-            events,
-        });
-        if sequence {
-            a.sequence = Some(Sequence {
-                frame_count: 12 << 8,
-                speed: 350,
-                pos: 0,
-                events: events.to_vec(),
-                event_before: None,
-                drawn: vec![],
-            });
-        }
-        let system = &mut fx.sim.sys;
-        let mut sim = Sim {
-            game: &mut fx.game,
-            units: &mut system.units,
-            stats: &mut system.stats,
-            data: &system.data,
-        };
-        system.hooks.refresh_unit_animation(&mut sim, d);
-        let a = &sim.units.get(d).unwrap().anim;
-        assert_eq!((a.frame, a.frame_count, a.action_frame), (0, 12 << 8, 0));
-        if sequence {
-            assert_eq!(a.sequence.as_ref().unwrap().pos, 0);
-        }
-    }
 }

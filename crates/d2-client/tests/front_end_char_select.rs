@@ -10,7 +10,7 @@ use d2_client::ui::geom::Point;
 use d2_formats::d2s::{checksum, status};
 
 fn folder(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("d2rust-cs-{}-{tag}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("d2gamma-cs-{}-{tag}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
     d

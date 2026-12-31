@@ -232,7 +232,7 @@ pub fn route(msg: &[u8]) -> Option<System> {
 }
 
 /// A fatal condition (or a sink failure) met by a world handler. The
-/// reference build ends the game; D2RUST records it with the host
+/// reference build ends the game; D2Gamma records it with the host
 /// ([`WorldHost::fault`]) and the handler returns [`ResultCode::Malformed`].
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WorldError {
@@ -581,29 +581,6 @@ fn code(r: u32) -> ResultCode {
     }
 }
 
-/// The first byte of a queue-walk mark (`d2_sim::wiring::action`): host-only,
-/// never sent raw.
-fn is_queue_walk_mark(b: u8) -> bool {
-    use d2_sim::wiring::action::reaction::LEVEL_UP_ITEMS_MARK;
-    use d2_sim::wiring::action::{
-        GROUND_ITEM_MARK, ITEM_BREAK_MARK, JOIN_ITEM_MARK, PLAYER_ITEMS_MARK, PLAYER_SOUND_MARK,
-        STORE_ITEMS_MARK,
-    };
-    matches!(
-        b,
-        GROUND_ITEM_MARK
-            | d2_sim::wiring::interaction::skill_use::EXHAUST_STACK_MARK
-            | ITEM_BREAK_MARK
-            | LEVEL_UP_ITEMS_MARK
-            | d2_sim::wiring::action::pending::SOCKET_RESTORE_MARK
-            | d2_sim::wiring::action::pending::KEY_USE_MARK
-            | JOIN_ITEM_MARK
-            | PLAYER_ITEMS_MARK
-            | PLAYER_SOUND_MARK
-            | STORE_ITEMS_MARK
-    )
-}
-
 /// The world handler for one dispatched message. `None`: not a world id
 /// handled here, no player, the host has no provider for its system, or
 /// another module's unit type (0x13): the caller keeps its stub.
@@ -656,7 +633,7 @@ pub fn handle<D: EventDispatch, W: WorldHost<D>>(
     for (unit, bytes) in sent {
         // A player without a client receives nothing; a
         // queue-walk mark becomes its real messages (or none) at its place.
-        if bytes.len() == 5 && is_queue_walk_mark(bytes[0]) {
+        if d2_sim::wiring::action::is_queue_walk_mark(&bytes) {
             sim.send_or_mark(out, unit, bytes);
             continue;
         }
@@ -909,7 +886,7 @@ impl<R, S> WiredWorld<R, S> {
                 r.faults.push(format!("no player unit {player:?}"));
                 return;
             };
-            // D2RUST's own, unverified: the play host never adds the player's
+            // D2Gamma's own, unverified: the play host never adds the player's
             // inventory (nothing in the unit allocation does); the quest
             // items (a reward, a delete) need it without start items.
             if !inv.state.inventories.contains_key(&player) {
@@ -926,7 +903,7 @@ impl<R, S> WiredWorld<R, S> {
                 return;
             };
             let mut slots = character::start_slots(cs).to_vec();
-            // D2RUST's own, unverified (REC-244): after the charstats slots,
+            // D2Gamma's own, unverified (REC-244): after the charstats slots,
             // one inventory copy of each extra code (loc 0, count 1).
             slots.extend(extra.iter().map(|&code| character::StartSlot {
                 code,
@@ -1134,7 +1111,7 @@ impl<X: d2_sim::wiring::action::Pending> StartItemWorld
 /// data busy and trade bytes zero, no NPC talk, no player trade; the sends are
 /// collected for [`MoveRest::take_sent`].
 ///
-/// D2RUST's own, unverified: every answer here is a preview fill, not a
+/// D2Gamma's own, unverified: every answer here is a preview fill, not a
 /// defined behaviour; the `InvRest` method docs name the open point each
 /// one stands in for.
 #[derive(Debug, Default)]
@@ -1149,6 +1126,7 @@ pub struct PreviewMoveRest {
     /// The players' quest flags staged at the start of the call, and the
     /// writes made since ([`MoveRest::stage_quest_flags`]).
     quest_flags: BTreeMap<Owner, d2_sim::world::quests::QuestFlags>,
+    tr2_other: BTreeMap<Owner, u8>,
     quest_writes: Vec<(Owner, u8, u8, bool)>,
     /// The pick-ups of the call (player, item), for the quest hook.
     picked: Vec<(Owner, d2_sim::items::moves::Guid)>,
@@ -1218,7 +1196,7 @@ impl MovePending for PreviewMoveRest {
     /// Unit distance of the staged places, out of range without both.
     /// The unit sizes: a player 2, an item 1; any other unit type 2 (a
     /// monster's `monstats2` size and an object's `SizeX` are not staged
-    /// here: D2RUST's own, unverified).
+    /// here: D2Gamma's own, unverified).
     fn distance(&self, a: Owner, b: Owner) -> i32 {
         use d2_sim::path::walk::geom::unit_distance;
         use d2_sim::path::{PathTables, Point};
@@ -1238,13 +1216,13 @@ impl MovePending for PreviewMoveRest {
             _ => i32::MAX,
         }
     }
-    /// D2RUST's own, unverified (D1): a room exists where a staged room box
+    /// D2Gamma's own, unverified (D1): a room exists where a staged room box
     /// contains the point; with no staged geometry, wherever the player's
     /// room does.
     fn room_at(&self, x: i32, y: i32) -> bool {
         self.room_containing(x, y).is_some()
     }
-    /// D2RUST's own, unverified (D1): no collision search here; the start
+    /// D2Gamma's own, unverified (D1): no collision search here; the start
     /// point is taken as free and belongs to the room that contains it, else
     /// the origin does (the player's own spot).
     fn free_spot(
@@ -1338,7 +1316,26 @@ impl InvRest for PreviewMoveRest {
     fn learn_skill(&mut self, u: Owner, skill: i32) {
         self.skills.learn_skill(u, skill)
     }
-    /// D2RUST's own, unverified (D1): the staged place of a unit.
+    fn take_player_skills(&mut self, player: Owner) -> Option<d2_sim::skills::list::SkillList> {
+        let sl = self.skills.stage.as_mut()?.lists.get_mut(&player)?;
+        Some(std::mem::take(&mut sl.list))
+    }
+    fn put_player_skills(&mut self, player: Owner, list: d2_sim::skills::list::SkillList) {
+        if let Some(sl) = self
+            .skills
+            .stage
+            .as_mut()
+            .and_then(|st| st.lists.get_mut(&player))
+        {
+            sl.list = list;
+        }
+    }
+    fn tr2_bonus(&self, player: Owner) -> i32 {
+        let other = i32::from(self.tr2_other.get(&player).copied().unwrap_or(0));
+        let cur = i32::from(self.quest_flag(player, 37, 7));
+        10 * (other + cur)
+    }
+    /// D2Gamma's own, unverified (D1): the staged place of a unit.
     fn pos(&self, u: Owner) -> (i32, i32) {
         self.places.get(&u).map_or((0, 0), |p| p.pos)
     }
@@ -1347,7 +1344,7 @@ impl InvRest for PreviewMoveRest {
             p.pos = (x, y);
         }
     }
-    /// D2RUST's own, unverified (D1): the request layout of a `gld` pile
+    /// D2Gamma's own, unverified (D1): the request layout of a `gld` pile
     /// is unwritten; a plain normal-quality item of the game's format,
     /// ground mode.
     fn gold_request(&self, _: Owner, gld: usize) -> Option<(ItemRequest, ItemSpawn)> {
@@ -1430,6 +1427,9 @@ impl MoveRest for PreviewMoveRest {
         self.quest_flags = flags.iter().copied().collect();
         self.quest_writes.clear();
     }
+    fn stage_tr2_other(&mut self, other: &[(Owner, u8)]) {
+        self.tr2_other = other.iter().copied().collect();
+    }
     fn take_quest_flag_writes(&mut self) -> Vec<(Owner, u8, u8, bool)> {
         std::mem::take(&mut self.quest_writes)
     }
@@ -1442,7 +1442,7 @@ impl MoveRest for PreviewMoveRest {
     }
 }
 
-/// D2RUST's own, unverified (REC-119): the cube's calls no written spec owns
+/// D2Gamma's own, unverified (REC-119): the cube's calls no written spec owns
 /// (`ItemPending`) in the play host. The inventory pass queues nothing
 /// (the transmuted items leave through the inventory model's own sends),
 /// a copy, a tempered affix, the runeword and repair / recharge effects
@@ -1598,5 +1598,16 @@ mod ground_spot_room_tests {
             .free_spot((5119, 5170), (5119, 5167), 1, 0, 0, 1)
             .unwrap();
         assert_eq!(spot.room, RoomId(3));
+    }
+
+    #[test]
+    fn tr2_bonus_counts_all_difficulties() {
+        let mut rest = PreviewMoveRest::default();
+        let p = Owner::player(1);
+        let mut cur = d2_sim::world::quests::QuestFlags::default();
+        cur.set(37, 7);
+        rest.stage_quest_flags(&[(p, cur)]);
+        rest.stage_tr2_other(&[(p, 2)]);
+        assert_eq!(d2_sim::wiring::inventory::InvRest::tr2_bonus(&rest, p), 30);
     }
 }

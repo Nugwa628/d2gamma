@@ -1,6 +1,6 @@
 //! The authoritative game host. Runs `d2-sim` and validates every intent.
 //! Runs in-process for single player, and inside every game server
-//! (`d2rust-node`, through `d2-games`) for online games.
+//! (`d2gamma-node`, through `d2-games`) for online games.
 //!
 //! This crate holds the server's message queues, per-client output
 //! buffers, the dispatcher and the host loop that drives one game tick per

@@ -4,21 +4,21 @@
 //! red tile as the launcher's, until real branding art lands.
 //!
 //! The version is the crate's (0.1.1) plus a 4th part, the build number:
-//! `$D2RUST_BUILD` (set by the release build; the older `$D2RS_BUILD` is
+//! `$D2GAMMA_BUILD` (set by the release build; the older `$D2RS_BUILD` is
 //! read too, legacy-name), else 0.
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-env-changed=D2RUST_BUILD");
+    println!("cargo:rerun-if-env-changed=D2GAMMA_BUILD");
     println!("cargo:rerun-if-env-changed=D2RS_BUILD");
-    let build: u16 = std::env::var("D2RUST_BUILD")
+    let build: u16 = std::env::var("D2GAMMA_BUILD")
         .or_else(|_| std::env::var("D2RS_BUILD"))
         .ok()
         .and_then(|b| b.trim().parse().ok())
         .unwrap_or(0);
     // The full version, for `--version` and the crash log.
     let version = format!("{}.{build}", env!("CARGO_PKG_VERSION"));
-    println!("cargo:rustc-env=D2RUST_VERSION={version}");
+    println!("cargo:rustc-env=D2GAMMA_VERSION={version}");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }

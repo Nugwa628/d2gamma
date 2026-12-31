@@ -1,5 +1,5 @@
 //! Synthetic registrations of each client hook (seams MS14), and the
-//! check that an empty registry leaves D2RUST's UI as it is.
+//! check that an empty registry leaves D2Gamma's UI as it is.
 
 use d2_proto::item_bits::ItemBits;
 
@@ -88,7 +88,7 @@ fn utf16(s: &str) -> Vec<u16> {
 }
 
 // An empty registry (and one with only non-HUD hooks) adds no panel: the
-// root and its draws are D2RUST's own.
+// root and its draws are D2Gamma's own.
 #[test]
 fn no_hud_hook_leaves_the_root_unchanged() {
     let w = world();
@@ -123,8 +123,8 @@ fn hud_lines_are_drawn_above_the_hud() {
     );
 }
 
-// MS14a: an item hook sees the decoded item and D2RUST's lines, and its
-// changes are the tip's lines; other items keep D2RUST's.
+// MS14a: an item hook sees the decoded item and D2Gamma's lines, and its
+// changes are the tip's lines; other items keep D2Gamma's.
 #[test]
 fn item_lines_hook_changes_the_hover_tip() {
     let plain = crate::ui::item_tip::tests::tips();
@@ -286,7 +286,7 @@ impl ItemNameFilter for CapFilter {
 }
 
 // MS14b: a label filter renames, recolours and hides ground item labels;
-// without one the labels are D2RUST's.
+// without one the labels are D2Gamma's.
 #[test]
 fn item_name_filter_changes_ground_labels() {
     let plain = crate::ui::item_tip::tests::tips();

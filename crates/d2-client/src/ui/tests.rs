@@ -1155,7 +1155,7 @@ mod text {
                 ('d', 0, 84, 0)
             ]
         );
-        // `ÿm` (a MonsterIndicators cel) is not drawn by D2RUST: an error.
+        // `ÿm` (a MonsterIndicators cel) is not drawn by D2Gamma: an error.
         assert!(matches!(
             OriginalText.place(&g, &u("aÿm1"), at, style, &vert),
             Err(TextError::Unspecified(_))

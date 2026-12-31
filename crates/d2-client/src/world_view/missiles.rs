@@ -19,7 +19,7 @@
 //!   files in its cell's shadow list ([`flat_at_end`]); a missile the
 //!   sight test hides is not drawn.
 //!
-//! D2RUST's own, unverified (the preview's fills):
+//! D2Gamma's own, unverified (the preview's fills):
 //! - a flat missile appends after its cell's shadow entries (it is in no
 //!   room unit list); the effect's lifetime stays the layer's own (the
 //!   functions 2 and 11 keep the missile at its end; not modelled);
@@ -65,7 +65,7 @@ use crate::rules::draw_order::{tile_of, DrawGrid, UnitSlot};
 use crate::rules::placement::place;
 use crate::rules::unit_composite::{file_direction, unit_offset, TableOffset};
 use crate::scene::order::pass;
-use crate::scene::{BlendOp, DrawItem, DrawKey, ItemTag, Rect, ShadeChain};
+use crate::scene::{BlendOp, DrawItem, DrawKey, ItemTag, ShadeChain};
 use crate::ui::original::msg_ui::OverlayCall;
 
 use super::overlay::{
@@ -86,7 +86,7 @@ const UNLIT: u8 = 0xFF;
 /// The tag base of an effect's draw (the unit tag space is the GUIDs).
 const TAG_BASE: u32 = 0xE000_0000;
 
-/// One `missiles` row as the client reads it. D2RUST's own, unverified.
+/// One `missiles` row as the client reads it. D2Gamma's own, unverified.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MissileRow {
     pub cel_file: String,
@@ -110,7 +110,7 @@ pub struct MissileRow {
     pub init_steps: u32,
 }
 
-/// One `overlay` row as the client reads it. D2RUST's own, unverified.
+/// One `overlay` row as the client reads it. D2Gamma's own, unverified.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OverlayRow {
     pub file: String,
@@ -275,6 +275,8 @@ struct Fx {
     /// overlay (the only effect the layer starts itself now: client
     /// missiles are the model's, drawn from `objclient`).
     missile: Option<u16>,
+    /// The `overlay` row of a cast or visual overlay; `None` for missiles.
+    overlay: Option<u16>,
     /// `CltDoFunc` and `AnimLen` of the missile row (0 for overlays).
     clt_do_func: u16,
     anim_len: u32,
@@ -352,6 +354,15 @@ enum Join {
     /// A flat missile (unit flag 0x10000): filed in its cell's shadow
     /// list, drawn in the shadow pass after the cell's entries.
     Flat { at: ClientPos },
+}
+
+/// One active overlay observed by the world view (unit record, cast effect, or pending call).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActiveOverlay {
+    pub id: u16,
+    pub unit: Option<UnitKey>,
+    pub kind: u8,
+    pub frame: i32,
 }
 
 /// The effect layer of the world view: the rows (handed in by the app),
@@ -456,14 +467,10 @@ impl Missiles {
     }
 
     /// The effect layer's share of one bridge effect output delivered at
-    /// server tick `tick`, in list order:
-    /// S→C 0x11 `UnitOverlay` queues with (U, overlay, mode, 0, …),
-    /// and the shrine on-mode function of
-    /// S→C 0x0E code 3 and 0x51 queues its
-    /// removes and creates, run like the UI's calls before the next update
-    /// advance. Returns false for an effect output this layer
-    /// does not consume yet.
+    /// server tick `tick`, in list order. Returns true when handled by this
+    /// layer, by the bridge model, or intentionally a no-op (preload/model-applied).
     pub fn effect_output(&mut self, tick: u64, o: &Output) -> bool {
+        use crate::bridge::objects::ObjFx;
         match *o {
             Output::UnitOverlay {
                 unit,
@@ -481,10 +488,6 @@ impl Missiles {
                 });
                 true
             }
-            // The shrine on-mode function:
-            // for each of the entry's two overlay ids that is
-            // not −1, a remove by id, then a create
-            // (kind 3) when the object is in mode 0.
             Output::ShrineFx {
                 kind: ShrineFxKind::OnMode,
                 object,
@@ -508,6 +511,50 @@ impl Missiles {
                 }
                 true
             }
+            Output::ObjectFx(ObjFx::OverlayCreate {
+                unit,
+                overlay,
+                kind,
+            }) => {
+                self.queue_call(HitOverlay {
+                    tick,
+                    unit: unit.key,
+                    id: overlay,
+                    kind,
+                    args: [0; 3],
+                    remove: false,
+                });
+                true
+            }
+            Output::ObjectFx(ObjFx::OverlayRemove { unit, overlay }) => {
+                self.queue_call(HitOverlay {
+                    tick,
+                    unit: unit.key,
+                    id: overlay,
+                    kind: 3,
+                    args: [0; 3],
+                    remove: true,
+                });
+                true
+            }
+            Output::ObjectFx(
+                ObjFx::GfxRefresh { .. }
+                | ObjFx::GfxLoad { .. }
+                | ObjFx::Light { .. }
+                | ObjFx::SkillStart { .. }
+                | ObjFx::FlagOr { .. }
+                | ObjFx::SpawnCritters { .. }
+                | ObjFx::Collision { .. },
+            ) => true,
+            // Handled by `Bridge::apply_effect_output` in `deliver_with`.
+            Output::SkillEvent { .. }
+            | Output::SkillDo { .. }
+            | Output::ClientMissile { .. }
+            | Output::SkillEndFx { .. } => true,
+            // Model already applies state overlays/lights; UmodFx is handled by Bridge::apply_effect_output.
+            Output::StateFx { .. } | Output::CommonCof { .. } | Output::MonsterPreload { .. } => {
+                true
+            }
             _ => false,
         }
     }
@@ -524,6 +571,50 @@ impl Missiles {
         self.unit_overlays
             .get(&unit)
             .map_or(&[], |l| l.records.as_slice())
+    }
+
+    /// All active overlays across units, cast effects, and queued creates.
+    pub fn active_overlays(&self) -> Vec<ActiveOverlay> {
+        let mut out = Vec::new();
+        for (&unit, list) in &self.unit_overlays {
+            for r in &list.records {
+                if let Ok(id) = u16::try_from(r.id) {
+                    out.push(ActiveOverlay {
+                        id,
+                        unit: Some(unit),
+                        kind: r.kind,
+                        frame: r.frame_index(),
+                    });
+                }
+            }
+        }
+        for fx in &self.live {
+            if let Some(id) = fx.overlay {
+                out.push(ActiveOverlay {
+                    id,
+                    unit: fx.follow,
+                    kind: 0,
+                    frame: 0,
+                });
+            }
+        }
+        for call in self.overlay_calls.iter().chain(&self.late_calls) {
+            if call.remove {
+                continue;
+            }
+            if !out
+                .iter()
+                .any(|o| o.unit == Some(call.unit) && o.id == call.id)
+            {
+                out.push(ActiveOverlay {
+                    id: call.id,
+                    unit: Some(call.unit),
+                    kind: call.kind,
+                    frame: 0,
+                });
+            }
+        }
+        out
     }
 
     /// The last drawn frame's effects, in draw order.
@@ -565,7 +656,8 @@ impl Missiles {
             born,
             life: u64::from(duration),
             id: tag,
-            missile: None,
+            missile: (!overlay).then_some(id),
+            overlay: overlay.then_some(id),
             clt_do_func: 0,
             anim_len: 0,
             init_steps: 0,
@@ -710,8 +802,8 @@ impl Missiles {
         let Ok(skill) = usize::try_from(req.record[0]) else {
             return;
         };
-        if let Some(&id) = self.rows.skill_overlay.get(skill) {
-            if let Some((art, row)) = self.overlay_art(id, false) {
+        if let Some(&overlay_id) = self.rows.skill_overlay.get(skill) {
+            if let Some((art, row)) = self.overlay_art(overlay_id, false) {
                 // None of the id already playing on U:
                 // a cast while the last cast's
                 // overlay still plays makes none.
@@ -723,7 +815,7 @@ impl Missiles {
                 }) || self
                     .unit_overlays
                     .get(&key)
-                    .is_some_and(|l| l.records.iter().any(|r| r.id == i32::from(id)));
+                    .is_some_and(|l| l.records.iter().any(|r| r.id == i32::from(overlay_id)));
                 if playing {
                     return;
                 }
@@ -738,6 +830,7 @@ impl Missiles {
                     life,
                     id,
                     missile: None,
+                    overlay: Some(overlay_id),
                     clt_do_func: 0,
                     anim_len: 0,
                     init_steps: 0,
@@ -983,7 +1076,7 @@ impl Missiles {
             assets.frame(&set, frame).ok()?,
         );
         let (x, y) = camera.unit_draw(moving_to_client(at.0, at.1), offset);
-        let placed = place(image, x, y, Rect::world_clip());
+        let placed = place(image, x, y, camera.draw_clip());
         let clip = placed.clip?;
         // No remap (overlays drop the blood map, Edge
         // case 5; a missile's blood map needs the green-blood switch, off
@@ -1230,7 +1323,7 @@ impl Missiles {
                     let Some(ci) = grid.cell(tile_of(at.x, at.y)) else {
                         continue;
                     };
-                    // D2RUST's own, unverified: the effect is in no room unit
+                    // D2Gamma's own, unverified: the effect is in no room unit
                     // list, so it appends after the cell's shadow entries.
                     let key = DrawKey::new(pass::SHADOWS, ci as u32, DrawKey::MINOR_MAX, u8::MAX);
                     (key, false)
@@ -1308,6 +1401,36 @@ impl Missiles {
             }
             _ => return log,
         };
+        self.last = self.place_in(world, feed, assets, camera, frame, &mut log);
+        log
+    }
+
+    /// Adds the effects to `wide`, the frame's world with a margin
+    /// ([`super::feed::build_frame_and_margin`]), as [`Self::add_to_frame`] left them:
+    /// nothing advances.
+    pub fn add_to_wide<F: ViewFeed + ?Sized>(
+        &self,
+        world: &ClientWorld,
+        feed: &F,
+        assets: &ViewAssets,
+        wide: &mut WorldFrame,
+    ) {
+        if let (false, Some(camera)) = (self.rows.is_empty(), wide.camera) {
+            // The frame's own pass logged what is wrong.
+            self.place_in(world, feed, assets, camera, wide, &mut Vec::new());
+        }
+    }
+
+    /// Puts the layer's draws into `frame` under `camera` and returns them.
+    fn place_in<F: ViewFeed + ?Sized>(
+        &self,
+        world: &ClientWorld,
+        feed: &F,
+        assets: &ViewAssets,
+        camera: Camera,
+        frame: &mut WorldFrame,
+        log: &mut Vec<String>,
+    ) -> Vec<MissileDraw> {
         let hidden = |missile: u16, pos: (u32, u32)| missile_hidden(world, feed, missile, pos);
         // An overlay draws with the light byte
         // of its host's unit draw, doubled and
@@ -1324,20 +1447,21 @@ impl Missiles {
             Some(l) => crate::rules::lighting::view::unit_light_byte(l.light, l.look, u),
             None => UNLIT,
         };
-        self.last = self.draws(world, &camera, assets, &at, &hidden, &host_light);
+        let at = |u: &ClientUnit| unit_at(feed, u);
+        let mut last = self.draws(world, &camera, assets, &at, &hidden, &host_light);
         // A host whose body fails the COF
         // box pre-test draws none of its overlays (the composite returns
         // first; measured: Warriv's `npcalert` stops with his body).
-        self.last.retain(
+        last.retain(
             |d| !matches!(d.join, Join::Host { host, .. } if frame.body_culled.contains(&host)),
         );
         let Some(slots) = &frame.slots else {
             // No draw order (no map feed): after every other unit.
-            if !self.last.is_empty() {
-                frame.items.extend(self.last.iter().map(|d| d.item));
+            if !last.is_empty() {
+                frame.items.extend(last.iter().map(|d| d.item));
                 crate::scene::order(&mut frame.items);
             }
-            return log;
+            return last;
         };
         let y_of = |k: UnitKey| {
             let u = world.units.get(&k)?;
@@ -1354,10 +1478,10 @@ impl Missiles {
             .filter(|c| c.path.is_none() && !c.shadow)
             .map(|c| c.key.slot())
             .collect();
-        self.last.retain(
+        last.retain(
             |d| !matches!(d.join, Join::Host { host, .. } if host_culled(host, slots, &culled)),
         );
-        let keyed = Self::keyed(&self.last, slots, &DrawGrid::of_camera(&camera), y_of);
+        let keyed = Self::keyed(&last, slots, &DrawGrid::of_camera(&camera), y_of);
         // Into the sorted list: the "after" draws in order, then the
         // "before" draws in reverse order, so equal keys keep build order.
         for (d, _) in keyed.iter().filter(|(_, before)| !before) {
@@ -1388,8 +1512,7 @@ impl Missiles {
                 }
             }
         }
-        self.last = keyed.into_iter().map(|(d, _)| d).collect();
-        log
+        keyed.into_iter().map(|(d, _)| d).collect()
     }
 }
 
@@ -1551,7 +1674,7 @@ fn unit_at<F: ViewFeed + ?Sized>(feed: &F, unit: &ClientUnit) -> Option<(u32, u3
 /// `Some(true)` answer; a feed
 /// that cannot run the test draws it.
 ///
-/// `D2RUST's own, unverified`: the effect layer's missiles are not model
+/// `D2Gamma's own, unverified`: the effect layer's missiles are not model
 /// units (no client missile creation), so the probe unit stands for one.
 pub(crate) fn missile_hidden<F: ViewFeed + ?Sized>(
     world: &ClientWorld,

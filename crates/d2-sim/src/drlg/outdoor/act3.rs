@@ -47,7 +47,7 @@ impl Gen<'_> {
             .clone()
             .ok_or(OutdoorError::Fatal(fatal::NO_IDS))?;
         // Creation and build read leveldefs 76 at the same difficulty,
-        // so the array always holds SXb·SYb ids; a shorter one is a D2RUST
+        // so the array always holds SXb·SYb ids; a shorter one is a D2Gamma
         // error, never a valid layout.
         let want = (sxb * syb).max(0) as usize;
         if ids.len() < want {

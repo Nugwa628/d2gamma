@@ -1,6 +1,6 @@
 //! Side tables a mod game ships (`docs/plans/mods/seams.md` MS10c).
 //!
-//! A mod game patches D2RUST's tables (`d2patch`) and may also ship tables
+//! A mod game patches D2Gamma's tables (`d2patch`) and may also ship tables
 //! of its own: plain tab-separated `.txt` files under its layer's
 //! `files/tables/`. The game never reads them; they load into a
 //! [`SideTables`] store the mod game's own code reads by table name, row

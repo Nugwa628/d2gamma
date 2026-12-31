@@ -13,7 +13,7 @@
 //! 0x10 | 0x1; the used scroll leaves with the 0x20 removal; the tome
 //! loses one charge (0x3E) and sends 0x22 (skill 218), 0x7C and the
 //! targeting reset 0x3F; an identified target gets only the reset and
-//! 0x7C, nothing is used. The two codes stay D2RUST's own (entry 1 of the
+//! 0x7C, nothing is used. The two codes stay D2Gamma's own (entry 1 of the
 //! item-use table).
 
 use super::{InvDesk, InvRest};
@@ -23,7 +23,7 @@ use crate::units::lifecycle::LifecycleHooks;
 use crate::units::UnitId;
 use crate::world::npc::{InvEntry, Place};
 
-/// Items codes of the identify scroll and tome (D2RUST's own, unverified).
+/// Items codes of the identify scroll and tome (D2Gamma's own, unverified).
 /// Sound event queued on the user when an identify succeeds.
 const SOUND_IDENTIFY: u16 = 6;
 
@@ -93,7 +93,7 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> InvDesk<'_, '_, H, R> {
     }
 
     /// Cain's identify (C→S 0x34, `AppRest::identify`'s call) of the
-    /// item unit `item` held by `player` (D2RUST's own rule, the same effect
+    /// item unit `item` held by `player` (D2Gamma's own rule, the same effect
     /// as a scroll): flags set and the owner update queued.
     pub fn identify_unit(&mut self, player: UnitId, item: UnitId) -> bool {
         let (Some(o), Some(_)) = (self.owner_of(player), self.state.items.get(&item)) else {

@@ -1,6 +1,6 @@
 //! "Host on my PC" (multiplayer v2 plan, module N8), the game client's
-//! side: the game client starts the game server program, `d2rust-node
-//! --host` (`D2RUST-Node.exe` beside the game on Windows), as **its own
+//! side: the game client starts the game server program, `d2gamma-node
+//! --host` (`D2Gamma-Node.exe` beside the game on Windows), as **its own
 //! process** and drives it over the line protocol of contracts 11.12. The
 //! game server never runs inside the game client, and this crate holds no
 //! game-server code: it starts, talks to and watches a child process.

@@ -79,7 +79,7 @@ impl Fixture {
             .game_started(
                 &GameStart {
                     game,
-                    realm: "d2rust".into(),
+                    realm: "d2gamma".into(),
                     node: if kind == GameKind::Official {
                         "fi-1".into()
                     } else {
@@ -729,7 +729,7 @@ fn database_file_reopens_with_its_state() {
         a.game_started(
             &GameStart {
                 game: 1,
-                realm: "d2rust".into(),
+                realm: "d2gamma".into(),
                 node: "fi-1".into(),
                 kind: GameKind::Official,
             },

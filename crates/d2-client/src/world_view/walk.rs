@@ -16,7 +16,7 @@
 //! (`RunMods::word`) and the predicted position as the click's local
 //! player (`Bridge::world_click_at`).
 //!
-//! D2RUST's own plumbing (the base-game client's player stands at the server
+//! D2Gamma's own plumbing (the base-game client's player stands at the server
 //! player's point at every tick, "Measured
 //! 2026-10-09", settled by that measurement). Only `play` inserts
 //! it; the strict path never has one.
@@ -110,7 +110,7 @@ impl PreviewWalk {
     }
 
     /// The base game's message pump runs a click before the client update of its
-    /// frame, so the walk it sends steps in that update. A D2RUST pass steps
+    /// frame, so the walk it sends steps in that update. A D2Gamma pass steps
     /// the prediction first (`PreUpdate`) and handles the click after, so
     /// when this pass's clicks sent a walk the step is redone with it
     /// (measured: the click of frame 42 steps at update 42).

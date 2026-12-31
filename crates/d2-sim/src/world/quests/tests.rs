@@ -356,6 +356,7 @@ pub(super) struct Fake {
     /// Town portal GUIDs by player; portal partners.
     pub(super) h_tp: BTreeMap<UnitId, u32>,
     pub(super) h_partner: BTreeMap<UnitId, UnitId>,
+    pub(super) h_room_adj: BTreeMap<RoomId, Vec<RoomId>>,
     // -- end helper seam fake fields.
 }
 
@@ -616,7 +617,14 @@ impl QuestWorld for Fake {
             .get(&room)
             .is_some_and(|r| x >= r.0 && y >= r.1 && x < r.2 - 1 && y < r.3 - 1)
     }
-    fn room_at(&self, _: RoomId, x: i32, y: i32) -> Option<RoomId> {
+    fn room_at(&self, near: RoomId, x: i32, y: i32) -> Option<RoomId> {
+        if let Some(adj) = self.h_room_adj.get(&near) {
+            return std::iter::once(&near).chain(adj.iter()).copied().find(|r| {
+                self.rooms
+                    .get(r)
+                    .is_some_and(|b| x >= b.0 && y >= b.1 && x < b.2 && y < b.3)
+            });
+        }
         self.rooms
             .iter()
             .find(|r| x >= r.1 .0 && y >= r.1 .1 && x < r.1 .2 && y < r.1 .3)

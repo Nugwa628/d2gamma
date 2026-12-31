@@ -31,7 +31,7 @@
 //! the vendors' ownership and removal calls.
 //!
 //! Every S→C message is asserted byte for byte (0x2A bytes 3–6 are not
-//! written by the game; D2RUST writes 0). The run is repeated (same seed
+//! written by the game; D2Gamma writes 0). The run is repeated (same seed
 //! → identical transcript), and one input is perturbed (a mutation
 //! check): one gold more changes exactly the gold
 //! fields of the 0x2A messages.
@@ -1288,7 +1288,7 @@ fn charsi_repairs_one_item_and_repair_all_answers() {
 
 /// The shop's repair button (the third of a repairer's row) arms the next
 /// click on one of the player's items, which leaves as C→S 0x35 for that
-/// item and repairs it (D2RUST's own, unverified).
+/// item and repairs it (D2Gamma's own, unverified).
 #[test]
 fn the_repair_button_then_an_item_click_repairs_that_item() {
     use d2_client::ui::layout::Screen;

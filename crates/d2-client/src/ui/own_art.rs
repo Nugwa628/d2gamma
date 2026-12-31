@@ -1,5 +1,5 @@
-// D2RUST's own: UI art made for D2RUST and committed with the client.
-//! D2RUST's own UI cels, beside the game's panel art: small images under
+// D2Gamma's own: UI art made for D2Gamma and committed with the client.
+//! D2Gamma's own UI cels, beside the game's panel art: small images under
 //! `crates/d2-client/art/`, made by the generators under `tools/` and
 //! named in [`super::panels::UiFiles`] with [`OWN_PREFIX`]. Each value of
 //! such an image is an act 1 palette index (0 transparent), so the cel is
@@ -12,13 +12,13 @@ use std::sync::LazyLock;
 
 use crate::frames::{FrameAnchor, FrameSet, IndexFrame};
 
-/// The [`super::panels::UiFiles`] prefix of D2RUST's own cels.
-pub const OWN_PREFIX: &str = "*d2rust\\";
+/// The [`super::panels::UiFiles`] prefix of D2Gamma's own cels.
+pub const OWN_PREFIX: &str = "*d2gamma\\";
 
 /// The "Send stackables to stash" icon (`tools/stash-icon`): an
 /// iron-banded chest under a gold down arrow, 32 × 32, drawn over the
 /// game's 32 px button frame. Frames [`send_frame`].
-pub const SEND_STASH: &str = "*d2rust\\sendstash";
+pub const SEND_STASH: &str = "*d2gamma\\sendstash";
 
 /// The frames of [`SEND_STASH`].
 pub mod send_frame {
@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn only_own_names_are_answered() {
         assert!(frame_set("panel\\buysellbtn").is_none());
-        assert!(frame_set("*d2rust\\nothing").unwrap().is_err());
+        assert!(frame_set("*d2gamma\\nothing").unwrap().is_err());
         assert_eq!(own_files(), [SEND_STASH]);
     }
 

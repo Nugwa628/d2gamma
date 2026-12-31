@@ -1,0 +1,31 @@
+scenario 2
+tick_rate 25
+# BUG-221: Meshif offers the way to act 3 once Duriel is dead, and goes there.
+name bug-221-meshif-travel
+seed 1234
+end 260
+char class 1
+char level 80
+char area 1 40
+at 0 dev god on
+at 1 dev quest 14 0 on
+at 2 poke goto unit 1:210
+at 70 msg InteractWithEntity type=1 id=@1:210
+at 74 key-if 32 client.dialog_lines != null
+at 78 key-if 32 client.dialog_lines != null
+at 82 key-if 32 client.dialog_lines != null
+at 86 key-if 32 client.dialog_lines != null
+at 90 key-if 32 client.dialog_lines != null
+at 94 key-if 32 client.dialog_lines != null
+at 98 key-if 32 client.dialog_lines != null
+at 102 key-if 32 client.dialog_lines != null
+at 106 key-if 32 client.dialog_lines != null
+at 110 key-if 32 client.dialog_lines != null
+at 114 key-if 32 client.dialog_lines != null
+at 118 key-if 32 client.dialog_lines != null
+at 134 check client.npc_menu.class == 210
+at 135 check client.npc_menu.rows.1.string == 3384
+at 135 check client.npc_menu.rows.2.string == 4142
+at 140 input click ui:npc.menu(1)
+by 240 check player.area == 75
+at 240 check ui.open(npc_menu) == false

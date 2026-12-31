@@ -18,6 +18,7 @@ pub mod attack_weapon;
 pub mod belt;
 pub mod bits;
 pub mod blood_spray;
+mod change_class;
 pub mod chat_end;
 pub mod check;
 pub mod click;
@@ -154,8 +155,8 @@ pub struct FrameReport {
 /// 60 Hz).
 pub const PING_MS: u32 = 5_000;
 
-/// C→S 0x6D as D2RUST sends it: the id, then the client's clock u32@1 and
-/// last round trip u32@5 (zero: D2RUST keeps no wall clock) and four
+/// C→S 0x6D as D2Gamma sends it: the id, then the client's clock u32@1 and
+/// last round trip u32@5 (zero: D2Gamma keeps no wall clock) and four
 /// zero bytes: 13 bytes.
 pub const PING_MESSAGE: [u8; 13] = [0x6D, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -197,7 +198,7 @@ pub struct Bridge<L> {
     ping_frame: Option<u64>,
     ping_on: bool,
     /// The wire the bridge speaks and the mod messages received on it
-    /// (MS13); D2RUST's own wire unless a mod game sets a hook.
+    /// (MS13); D2Gamma's own wire unless a mod game sets a hook.
     mods: ModInbox,
     /// A mod game's handler of its S→C mod messages
     /// ([`Bridge::set_mod_messages`]).
@@ -208,7 +209,7 @@ pub struct Bridge<L> {
 }
 
 impl<L: ServerLink> Bridge<L> {
-    /// A bridge over `link` with D2RUST's dispatch table.
+    /// A bridge over `link` with D2Gamma's dispatch table.
     pub fn new(link: L) -> Result<Self, BridgeError> {
         Self::with_dispatch(link, Dispatch::from_spec()?)
     }
@@ -272,6 +273,8 @@ impl<L: ServerLink> Bridge<L> {
             session_total: old.session_total,
             session_log: old.session_log,
             frames: old.frames,
+            state_rev: old.state_rev.wrapping_add(1),
+            local_rev: old.local_rev.wrapping_add(1),
             actors_hidden: old.actors_hidden,
             server_ticks: old.server_ticks,
             objclient: objects::ClientObjects {
@@ -302,6 +305,7 @@ impl<L: ServerLink> Bridge<L> {
     pub fn save_and_exit(&mut self) -> Result<Sent, BridgeError> {
         let sent = self.send_bytes(&[0x69])?;
         self.world.exit_requested = true;
+        self.world.bump_state_rev();
         Ok(sent)
     }
 
@@ -317,7 +321,7 @@ impl<L: ServerLink> Bridge<L> {
     /// pass, then at the first pass [`PING_MS`] of server ticks past the
     /// last ping, before the pump, so the server reads it before the next
     /// tick and its 0x8F ends that tick's batch. The bytes after the id
-    /// would be the client's clock and the last round trip; D2RUST keeps
+    /// would be the client's clock and the last round trip; D2Gamma keeps
     /// no wall clock here and sends zeros. The server's answer does not
     /// read them.
     fn ping(&mut self) -> Result<(), BridgeError> {
@@ -364,7 +368,7 @@ impl<L: ServerLink> Bridge<L> {
     }
 
     /// Sends a mod message: `payload` in a C→S envelope. Refused on
-    /// D2RUST's own wire, like any unknown id.
+    /// D2Gamma's own wire, like any unknown id.
     pub fn send_mod(&mut self, payload: &[u8]) -> Result<Sent, BridgeError> {
         let msg = intent::mod_message(payload)?;
         self.send_bytes(&msg)
@@ -504,7 +508,7 @@ impl<L: ServerLink> Bridge<L> {
         // A dialog-reply slot the UI layer did not answer after the last
         // frame's outputs carries no message (no case was handed back,
         // so no C→S 0x31).
-        if clear_dialog_reply {
+        if clear_dialog_reply && !self.world.outgoing.is_empty() {
             self.world.outgoing.retain(|m| !m.is_empty());
         }
         // A resumed game stream (contracts 3.7): the server re-entered this
@@ -590,8 +594,13 @@ impl<L: ServerLink> Bridge<L> {
             self.copy_server_paths(&copies);
         }
         report.answered = self.send_outgoing()?;
-        output::move_freed(&mut self.world, &mut self.outputs);
+        if !self.world.freed.is_empty() {
+            output::move_freed(&mut self.world, &mut self.outputs);
+        }
         report.outputs = self.outputs.len() - before;
+        if pumped.ticked || report.chunks > 0 {
+            self.world.bump_state_rev();
+        }
         Ok(report)
     }
 
@@ -630,18 +639,21 @@ impl<L: ServerLink> Bridge<L> {
             chunk,
         )?;
         self.run_mod_hook()?;
+        self.world.bump_state_rev();
         Ok(report)
     }
 
     /// The update pass alone: drains every unit's queue.
     pub fn update_pass(&mut self) -> usize {
-        update::update_pass(
+        let drained = update::update_pass(
             &mut self.world,
             &self.inputs,
             &self.dispatch,
             &mut self.log,
             &mut self.outputs,
-        )
+        );
+        self.world.bump_state_rev();
+        drained
     }
 
     /// Hands the outputs made since the last call over, in order, and
@@ -678,21 +690,28 @@ impl<L: ServerLink> Bridge<L> {
     /// first reserved dialog-reply slot (`world::DIALOG_REPLY_SLOT`):
     /// that slot and what follows wait for [`Self::npc_dialog_branch`].
     pub fn send_outgoing(&mut self) -> Result<usize, BridgeError> {
+        if self.world.outgoing.is_empty() {
+            return Ok(0);
+        }
         let n = self
             .world
             .outgoing
             .iter()
             .position(|m| m.is_empty())
             .unwrap_or(self.world.outgoing.len());
+        if n == 0 {
+            return Ok(0);
+        }
         let out: Vec<Vec<u8>> = self.world.outgoing.drain(..n).collect();
-        for m in &out {
+        let len = out.len();
+        for m in out {
             if m.first().is_some_and(|id| self.drop_own.contains(id)) {
-                self.dropped.push(m.clone());
+                self.dropped.push(m);
                 continue;
             }
-            self.send_bytes(m)?;
+            self.send_bytes(&m)?;
         }
-        Ok(out.len())
+        Ok(len)
     }
 
     /// Makes the model's own C→S messages with these ids be dropped
@@ -718,10 +737,7 @@ impl<L: ServerLink> Bridge<L> {
         at: Option<(i32, i32)>,
         mods: u32,
     ) -> Result<(Vec<crate::controls::click::ClickOut>, Vec<output::Output>), BridgeError> {
-        let r = click::world_click(&mut self.world, &self.inputs, st, view, kind, at, mods)
-            .map_err(BridgeError::Click)?;
-        self.send_outgoing()?;
-        Ok(r)
+        self.world_click_at(st, view, kind, at, mods, None)
     }
 
     /// The held repeat of a loop pass, its
@@ -732,15 +748,12 @@ impl<L: ServerLink> Bridge<L> {
         view: click::ClickView,
         mods: u32,
     ) -> Result<(Vec<crate::controls::click::ClickOut>, Vec<output::Output>), BridgeError> {
-        let r = click::held_repeat(&mut self.world, &self.inputs, st, view, mods)
-            .map_err(BridgeError::Click)?;
-        self.send_outgoing()?;
-        Ok(r)
+        self.click_repeat_at(st, view, mods, None)
     }
 
     /// [`Self::world_click`] with the local player read at `local_at`
     /// (`click::world_click_at`; the `play` preview's predicted position,
-    /// decision D2, D2RUST's own, unverified).
+    /// decision D2, D2Gamma's own, unverified).
     #[allow(clippy::too_many_arguments)]
     pub fn world_click_at(
         &mut self,
@@ -751,6 +764,7 @@ impl<L: ServerLink> Bridge<L> {
         mods: u32,
         local_at: Option<(u32, u32)>,
     ) -> Result<(Vec<crate::controls::click::ClickOut>, Vec<output::Output>), BridgeError> {
+        let before = ClickSnapshot::of(&self.world);
         let r = click::world_click_at(
             &mut self.world,
             &self.inputs,
@@ -762,6 +776,7 @@ impl<L: ServerLink> Bridge<L> {
             local_at,
         )
         .map_err(BridgeError::Click)?;
+        before.bump_rev(&mut self.world, !r.1.is_empty());
         self.send_outgoing()?;
         Ok(r)
     }
@@ -782,8 +797,10 @@ impl<L: ServerLink> Bridge<L> {
         mods: u32,
         local_at: Option<(u32, u32)>,
     ) -> Result<(Vec<crate::controls::click::ClickOut>, Vec<output::Output>), BridgeError> {
+        let before = ClickSnapshot::of(&self.world);
         let r = click::held_repeat_at(&mut self.world, &self.inputs, st, view, mods, local_at)
             .map_err(BridgeError::Click)?;
+        before.bump_rev(&mut self.world, !r.1.is_empty());
         self.send_outgoing()?;
         Ok(r)
     }
@@ -810,13 +827,14 @@ impl<L: ServerLink> Bridge<L> {
         let r = click::pending_step(&mut self.world, &self.inputs, p, run, local_at);
         self.world.late_input = late;
         let r = r.map_err(BridgeError::Click)?;
+        self.world.bump_state_rev();
         self.send_outgoing()?;
         Ok(r)
     }
 
     /// The interact sender on `key`, its
     /// messages sent at once (the `play` preview's pending interaction on
-    /// arrival, `world_view::interact`; D2RUST's own, unverified).
+    /// arrival, `world_view::interact`; D2Gamma's own, unverified).
     pub fn interact(&mut self, key: UnitKey) -> Result<Vec<output::Output>, BridgeError> {
         let out = objects::interact::send(
             &mut self.world,
@@ -825,6 +843,7 @@ impl<L: ServerLink> Bridge<L> {
             key.guid,
         )
         .map_err(BridgeError::Click)?;
+        self.world.bump_state_rev();
         self.send_outgoing()?;
         Ok(out)
     }
@@ -853,6 +872,7 @@ impl<L: ServerLink> Bridge<L> {
             }],
         )
         .map_err(BridgeError::Click)?;
+        self.world.bump_state_rev();
         self.send_outgoing()?;
         Ok(out)
     }
@@ -867,6 +887,7 @@ impl<L: ServerLink> Bridge<L> {
         case: msg::ui_npc::DialogCase,
     ) -> Result<usize, BridgeError> {
         msg::ui_npc::apply_dialog_branch(&mut self.world, dialog, case);
+        self.world.bump_state_rev();
         self.send_outgoing()
     }
 
@@ -880,7 +901,13 @@ impl<L: ServerLink> Bridge<L> {
     /// The drawn frame's unit draws take their hit flash counters
     /// ([`ClientWorld::take_hit_flashes`]).
     pub fn take_hit_flashes(&mut self, drawn: &[UnitKey]) {
+        let flashed = drawn
+            .iter()
+            .any(|k| self.world.units.get(k).is_some_and(|u| u.hit_flash > 0));
         self.world.take_hit_flashes(drawn);
+        if flashed {
+            self.world.bump_state_rev();
+        }
     }
 
     /// The tables the message rules read.
@@ -1049,6 +1076,9 @@ impl<L: ServerLink> Bridge<L> {
         for s in units {
             critter_path::server_copy(&mut self.world, &self.inputs, s);
         }
+        if !units.is_empty() {
+            self.world.bump_state_rev();
+        }
     }
 
     /// The local player's aim waits for the play preview
@@ -1069,6 +1099,7 @@ impl<L: ServerLink> Bridge<L> {
                 s.new_dir = new_dir;
             }
             critter_path::player_aim(&mut self.world, &s);
+            self.world.bump_local_rev();
         }
     }
 
@@ -1088,8 +1119,15 @@ impl<L: ServerLink> Bridge<L> {
     /// ([`ClientWorld::local_predicted`]), set by the play preview each
     /// frame.
     pub fn set_local_predicted(&mut self, at: Option<(u32, u32)>) {
+        let pred_changed = self.world.local_predicted != at;
+        let had_faces = !self.world.local_faces.is_empty();
         self.world.local_predicted = at;
         critter_path::refresh_local_faces(&mut self.world);
+        if had_faces && at.is_some() {
+            self.world.bump_state_rev();
+        } else if pred_changed {
+            self.world.bump_local_rev();
+        }
     }
 
     /// Restarts the local player's neutral animation (`player_anim::mode_init`
@@ -1112,13 +1150,18 @@ impl<L: ServerLink> Bridge<L> {
             return;
         }
         player_anim::mode_init(&mut self.world, &self.inputs, key, mode);
+        self.world.bump_local_rev();
     }
 
     /// The play preview's own-walk room recache of the local player at
     /// the predicted sub-tile ([`ClientWorld::recache_local_room`]);
     /// checked by `bugs-d-b002-walk-far-cs` and `walk-hold-ama`.
     pub fn recache_local_room(&mut self, x: u16, y: u16) -> bool {
-        self.world.recache_local_room(x, y)
+        let changed = self.world.recache_local_room(x, y);
+        if changed {
+            self.world.bump_local_rev();
+        }
+        changed
     }
 
     /// The play preview's predicted precise position of the local player
@@ -1130,15 +1173,22 @@ impl<L: ServerLink> Bridge<L> {
     /// ([`ClientWorld::is_stale_prediction`]) is dropped, so the server's
     /// placement stands.
     pub fn set_local_walk(&mut self, pos: Option<(u32, u32)>, mode: Option<u32>) {
+        let before = self.world.local_walk;
         let pos = pos.filter(|&p| !self.world.is_stale_prediction(p));
         self.world.set_local_walk(pos, mode);
+        if self.world.local_walk != before {
+            self.world.bump_local_rev();
+        }
     }
 
     /// The local player's path direction (`dir64`, the cstate dump's `d`).
     pub fn set_local_dir(&mut self, dir: u8) {
         if let Some(k) = self.world.local_player {
             if let Some(u) = self.world.units.get_mut(&k) {
-                u.path_dir = Some(dir);
+                if u.path_dir != Some(dir) {
+                    u.path_dir = Some(dir);
+                    self.world.bump_local_rev();
+                }
             }
         }
     }
@@ -1148,7 +1198,10 @@ impl<L: ServerLink> Bridge<L> {
     pub fn set_local_seed(&mut self, lo: u32, hi: u32) {
         if let Some(k) = self.world.local_player {
             if let Some(u) = self.world.units.get_mut(&k) {
-                u.seed = Some((lo, hi));
+                if u.seed != Some((lo, hi)) {
+                    u.seed = Some((lo, hi));
+                    self.world.bump_local_rev();
+                }
             }
         }
     }
@@ -1170,13 +1223,153 @@ impl<L: ServerLink> Bridge<L> {
     /// The view draws no players and no monsters
     /// ([`ClientWorld::actors_hidden`]): a game shown as a scene.
     pub fn set_actors_hidden(&mut self, hidden: bool) {
-        self.world.actors_hidden = hidden;
+        if self.world.actors_hidden != hidden {
+            self.world.actors_hidden = hidden;
+            self.world.bump_state_rev();
+        }
     }
 
     /// Takes the model's hit overlay creates (`hit_overlays`) for the
     /// effect layer, in order.
     pub fn take_hit_overlays(&mut self) -> Vec<hit_overlays::HitOverlay> {
         std::mem::take(&mut self.world.hit_overlays)
+    }
+
+    /// Runs model-side client effects for an effect output (`SkillEvent`, `SkillDo`,
+    /// `ClientMissile`, `SkillEndFx`), returning any newly queued sounds (hit overlays stay
+    /// in `self.world.hit_overlays` for `take_hit_overlays`).
+    pub fn apply_effect_output(
+        &mut self,
+        o: &Output,
+    ) -> Result<(bool, Vec<client_missiles::MissileSound>), dispatch::HandlerError> {
+        let sound_start = self.world.objclient.missile_sounds.len();
+        let handled = match *o {
+            Output::SkillEvent {
+                unit,
+                skill,
+                level,
+                target,
+                w,
+            } => {
+                client_do::skill_event(
+                    &mut self.world,
+                    &self.inputs,
+                    unit,
+                    skill,
+                    level,
+                    target,
+                    w,
+                )?;
+                true
+            }
+            Output::SkillDo {
+                unit,
+                target,
+                skill,
+                level,
+                x,
+                y,
+                v,
+            } => {
+                client_do::skill_do_event(
+                    &mut self.world,
+                    &self.inputs,
+                    unit,
+                    target,
+                    skill,
+                    level,
+                    x,
+                    y,
+                    v,
+                )?;
+                true
+            }
+            Output::ClientMissile {
+                owner,
+                class,
+                f07,
+                f0b,
+                f0f,
+                f13,
+                f17,
+                source,
+                f1e,
+                f1f,
+            } => {
+                client_do::client_missile_event(
+                    &mut self.world,
+                    &self.inputs,
+                    owner,
+                    class,
+                    f07,
+                    f0b,
+                    f0f,
+                    f13,
+                    f17,
+                    source,
+                    f1e,
+                    f1f,
+                )?;
+                true
+            }
+            Output::SkillEndFx {
+                unit,
+                skill,
+                srvdofunc,
+            } => {
+                client_do::skill_end_event(&mut self.world, unit, skill, srvdofunc);
+                true
+            }
+            Output::UmodFx { unit, .. } => {
+                if let Some((class, data, seed)) = self.world.units.get(&unit).and_then(|u| {
+                    let world::KindData::Monster(d) = &u.kind else {
+                        return None;
+                    };
+                    Some((u.class, (**d).clone(), u.seed))
+                }) {
+                    let rgb = self
+                        .inputs
+                        .tables
+                        .monsters
+                        .get(class as usize)
+                        .and_then(|c| c.as_ref())
+                        .map_or((0, 0, 0), |c| c.light_rgb);
+                    if let Some((lo, hi)) = seed {
+                        let mut s = d2_sim::rng::Seed::new(lo, hi);
+                        let req = msg::units::umod_hooks(&data, class as u16, rgb, &mut s);
+                        if let Some(u) = self.world.units.get_mut(&unit) {
+                            u.seed = Some((s.lo, s.hi));
+                        }
+                        if let Some(req) = req {
+                            msg::lighting::replace_unit_light(&mut self.world, unit, req);
+                        }
+                    }
+                    monster_overlays::start(
+                        &mut self.world,
+                        &self.inputs,
+                        unit,
+                        class as u16,
+                        &data,
+                    );
+                }
+                true
+            }
+            Output::ObjectFx(objects::ObjFx::SpawnCritters { unit, class, count }) => {
+                critters::spawn_around_unit(&mut self.world, &self.inputs, unit, class, count);
+                true
+            }
+            _ => false,
+        };
+        let sounds = self
+            .world
+            .objclient
+            .missile_sounds
+            .drain(sound_start..)
+            .collect();
+        if handled {
+            self.world.bump_state_rev();
+        }
+        Ok((handled, sounds))
     }
 
     /// A drawn frame's camera: the unit origin the client missile
@@ -1207,13 +1400,17 @@ impl<L: ServerLink> Bridge<L> {
         self.inputs.tables.skills.get(usize::from(skill)).copied()
     }
 
-    /// The play preview's monster motion on the model (D2RUST's own,
+    /// The play preview's monster motion on the model (D2Gamma's own,
     /// unverified; [`motion`]).
     pub fn preview_motion(&mut self, m: &mut motion::MonsterMotion) {
         if !self.server_copy {
             m.set_class_velocities(&self.inputs.tables.class_velocities);
-            for key in m.frame(&mut self.world, &self.inputs.tables.monsters) {
-                modes::end_walk(&mut self.world, &self.inputs, key);
+            let ended = m.frame(&mut self.world, &self.inputs.tables.monsters);
+            for key in &ended {
+                modes::end_walk(&mut self.world, &self.inputs, *key);
+            }
+            if !ended.is_empty() {
+                self.world.bump_state_rev();
             }
         }
     }
@@ -1228,6 +1425,66 @@ impl<L: ServerLink> Bridge<L> {
 
     pub fn link_mut(&mut self) -> &mut L {
         &mut self.link
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ClickSnapshot {
+    set_c_len: usize,
+    next_guid: u32,
+    missiles_len: usize,
+    overlay_lights_len: usize,
+    hit_overlays_len: usize,
+    lights_len: usize,
+    outgoing_len: usize,
+    local_last_cast: Option<u32>,
+    local_mode_requests: u32,
+    local_mode: Option<u32>,
+    local_turned_toward: Option<UnitKey>,
+}
+
+impl ClickSnapshot {
+    fn of(world: &ClientWorld) -> Self {
+        let local = world.local();
+        Self {
+            set_c_len: world.objclient.set_c.len(),
+            next_guid: world.objclient.next_guid,
+            missiles_len: world.objclient.missiles.len(),
+            overlay_lights_len: world.overlay_lights.len(),
+            hit_overlays_len: world.hit_overlays.len(),
+            lights_len: world.lights.len(),
+            outgoing_len: world.outgoing.len(),
+            local_last_cast: local.and_then(|u| u.last_cast.map(|c| c.count)),
+            local_mode_requests: local.map_or(0, |u| u.mode_requests),
+            local_mode: local.map(|u| u.mode),
+            local_turned_toward: local.and_then(|u| u.turned_toward),
+        }
+    }
+
+    fn bump_rev(self, world: &mut ClientWorld, has_outputs: bool) {
+        let after = Self::of(world);
+        let interacted = world
+            .outgoing
+            .get(self.outgoing_len..)
+            .is_some_and(|msgs| msgs.iter().any(|m| matches!(m.first(), Some(0x13 | 0x16))));
+        let world_changed = after.set_c_len != self.set_c_len
+            || after.next_guid != self.next_guid
+            || after.missiles_len != self.missiles_len
+            || after.overlay_lights_len != self.overlay_lights_len
+            || after.hit_overlays_len != self.hit_overlays_len
+            || after.lights_len != self.lights_len
+            || after.local_last_cast != self.local_last_cast
+            || interacted
+            || has_outputs;
+        if world_changed {
+            world.bump_state_rev();
+        } else if after.local_mode_requests != self.local_mode_requests
+            || after.local_mode != self.local_mode
+            || after.local_turned_toward != self.local_turned_toward
+            || after.outgoing_len != self.outgoing_len
+        {
+            world.bump_local_rev();
+        }
     }
 }
 
@@ -1286,5 +1543,181 @@ impl<L: ServerLink + ?Sized> ServerLink for Box<L> {
 
 #[cfg(test)]
 mod client_rate_tests;
+
+#[cfg(test)]
+mod state_rev_tests {
+    use std::collections::VecDeque;
+
+    use super::link::{LinkError, Pumped, SendQueue, Sent, ServerLink};
+    use super::world::ClientWorld;
+    use super::Bridge;
+
+    #[derive(Default)]
+    struct StepLink {
+        steps: VecDeque<(bool, Vec<Vec<u8>>)>,
+        resume: bool,
+    }
+
+    impl ServerLink for StepLink {
+        fn protocol_version(&self) -> u32 {
+            d2_proto::PROTOCOL_VERSION
+        }
+
+        fn tick_rate(&self) -> d2_sim::tick::TickRate {
+            d2_sim::tick::TickRate::BASE
+        }
+
+        fn send(&mut self, _: SendQueue, _: &[u8]) -> Result<Sent, LinkError> {
+            Ok(Sent::Queued)
+        }
+
+        fn pump(&mut self) -> Result<Pumped, LinkError> {
+            let ticked = self.steps.front().is_some_and(|(t, _)| *t);
+            Ok(Pumped { ticked })
+        }
+
+        fn receive(&mut self) -> Vec<Vec<u8>> {
+            self.steps.pop_front().map_or_else(Vec::new, |(_, c)| c)
+        }
+
+        fn take_resume(&mut self) -> bool {
+            std::mem::take(&mut self.resume)
+        }
+    }
+
+    #[test]
+    fn state_rev_bumps_on_tick_or_chunk_and_not_on_idle_step() {
+        let mut bridge = Bridge::new(StepLink::default()).unwrap();
+        assert_eq!(bridge.world().state_rev, 0);
+
+        bridge.link_mut().steps.push_back((false, Vec::new()));
+        let idle = bridge.frame().unwrap();
+        assert!(!idle.ticked);
+        assert_eq!(idle.chunks, 0);
+        assert_eq!(bridge.world().state_rev, 0);
+
+        bridge.link_mut().steps.push_back((true, Vec::new()));
+        let ticked = bridge.frame().unwrap();
+        assert!(ticked.ticked);
+        assert_eq!(ticked.chunks, 0);
+        assert_eq!(bridge.world().state_rev, 1);
+
+        bridge.link_mut().steps.push_back((false, Vec::new()));
+        let idle_after_tick = bridge.frame().unwrap();
+        assert!(!idle_after_tick.ticked);
+        assert_eq!(idle_after_tick.chunks, 0);
+        assert_eq!(bridge.world().state_rev, 1);
+
+        let chunk = vec![0x79, 0, 0, 0, 0, 0];
+        bridge
+            .link_mut()
+            .steps
+            .push_back((false, vec![chunk.clone()]));
+        let chunked = bridge.frame().unwrap();
+        assert!(!chunked.ticked);
+        assert_eq!(chunked.chunks, 1);
+        assert_eq!(bridge.world().state_rev, 2);
+
+        bridge.receive_chunk(&chunk).unwrap();
+        assert_eq!(bridge.world().state_rev, 3);
+
+        bridge.link_mut().resume = true;
+        bridge.link_mut().steps.push_back((false, Vec::new()));
+        bridge.frame().unwrap();
+        assert_eq!(bridge.world().state_rev, 4);
+
+        let mut same = ClientWorld::default();
+        same.bump_state_rev();
+        assert_eq!(same, ClientWorld::default());
+    }
+
+    #[test]
+    fn local_mutations_and_walk_clicks_bump_local_rev_without_state_rev() {
+        use super::click::ClickView;
+        use super::skills::{SkillEntry, SkillList};
+        use super::world::{ClientUnit, UnitKey, MONSTER, PLAYER};
+        use crate::controls::click::{self, ClickState, Kind};
+        use crate::rules::camera::FrameSize;
+
+        let mut bridge = Bridge::new(StepLink::default()).unwrap();
+        let key = UnitKey::new(PLAYER, 1);
+        let mut local = ClientUnit::new(key);
+        local.position = Some((100, 100));
+        local.server_point = (100, 100);
+        local.mode = 1;
+        local.stats.insert(10, 100 << 8);
+        local.skills = Some(SkillList {
+            entries: vec![SkillEntry {
+                skill: click::ATTACK,
+                base: 1,
+                owner: super::skills::NATIVE,
+                ..SkillEntry::default()
+            }],
+            left: Some(0),
+            ..SkillList::default()
+        });
+        {
+            let w = bridge.world_mut();
+            w.units.insert(key, local);
+            w.local_player = Some(key);
+            w.in_game = true;
+            w.bump_state_rev();
+        }
+        assert_eq!((bridge.world().state_rev, bridge.world().local_rev), (1, 0));
+
+        let pos = ((101u32 << 16) | 0x8000, (100u32 << 16) | 0x8000);
+        bridge.set_local_walk(Some(pos), Some(2));
+        assert_eq!((bridge.world().state_rev, bridge.world().local_rev), (1, 1));
+        bridge.set_local_walk(Some(pos), Some(2));
+        assert_eq!((bridge.world().state_rev, bridge.world().local_rev), (1, 1));
+
+        bridge.set_local_predicted(Some(pos));
+        assert_eq!((bridge.world().state_rev, bridge.world().local_rev), (1, 2));
+
+        bridge.set_local_dir(12);
+        assert_eq!((bridge.world().state_rev, bridge.world().local_rev), (1, 3));
+
+        bridge.set_local_seed(7, 9);
+        assert_eq!((bridge.world().state_rev, bridge.world().local_rev), (1, 4));
+
+        bridge.restart_local_neutral();
+        assert_eq!((bridge.world().state_rev, bridge.world().local_rev), (1, 5));
+
+        let mut st = ClickState::default();
+        let at = (500, 200);
+        let view = ClickView {
+            size: FrameSize::D2GAMMA,
+            ui: crate::ui::ui_space::UiSpace::identity(FrameSize::D2GAMMA),
+            open_mode: 0,
+            right_panel_bottom: FrameSize::D2GAMMA.play_height(),
+            skill_y_limit: FrameSize::D2GAMMA.skill_y_limit(),
+            mouse: at,
+            game_menu_open: false,
+            pick: false,
+            shake: (0, 0),
+            prev_hover: None,
+            local_mode: None,
+            speeds: None,
+        };
+        bridge.click_repeat_at(&mut st, view, 0, None).unwrap();
+        assert_eq!((bridge.world().state_rev, bridge.world().local_rev), (1, 5));
+
+        bridge
+            .world_click_at(&mut st, view, Kind::LeftDown, Some(at), 0, None)
+            .unwrap();
+        assert_eq!((bridge.world().state_rev, bridge.world().local_rev), (1, 6));
+
+        bridge
+            .world_mut()
+            .local_faces
+            .push((UnitKey::new(MONSTER, 5), 0));
+        bridge.set_local_predicted(Some(pos));
+        assert_eq!((bridge.world().state_rev, bridge.world().local_rev), (2, 6));
+
+        let mut same = ClientWorld::default();
+        same.bump_local_rev();
+        assert_eq!(same, ClientWorld::default());
+    }
+}
 
 pub mod mod_network;

@@ -39,7 +39,7 @@ impl FormSkill {
     }
 }
 
-/// D2RUST's form test: `restrict` 0 passes only outside a form, 1
+/// D2Gamma's form test: `restrict` 0 passes only outside a form, 1
 /// always, 2 only in a form that has one of the skill's states (the
 /// first [`NO_STATE`] ends the list); other values pass.
 pub fn form_ok(k: &FormSkill, u: &dyn UnitForm) -> bool {

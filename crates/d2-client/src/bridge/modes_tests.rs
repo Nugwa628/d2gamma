@@ -1216,6 +1216,35 @@ fn monster_code_7_rewrites_the_no_shadow_flag() {
     }
 }
 
+#[test]
+fn a_raised_monster_can_be_selected_and_attacked_again() {
+    use super::world::MonsterSetup;
+    for (is_sel, hireling, want) in [
+        (true, false, true),
+        (false, false, false),
+        (false, true, true),
+    ] {
+        let mut i = monster_inputs();
+        i.tables.monsters[0].as_mut().unwrap().setup = Some(MonsterSetup {
+            is_sel,
+            is_att: true,
+            ..MonsterSetup::default()
+        });
+        let k = UnitKey::new(MONSTER, 5);
+        let mut w = world_with(k, 1);
+        w.units.get_mut(&k).unwrap().flag_200 = hireling;
+        for code in [0x08, 0x09] {
+            req(&mut w, &i, k, code, R0).unwrap();
+            assert_eq!(w.units[&k].flag_2, Some(false), "code {code:#x}");
+        }
+        let u = w.units.get_mut(&k).unwrap();
+        (u.flag_4, u.flag_ex) = (false, 0x40000);
+        req(&mut w, &i, k, 0x07, [50, 50, 0, 0, 0, 0, 0]).unwrap();
+        let u = &w.units[&k];
+        assert_eq!((u.flag_2, u.flag_4, u.flag_ex), (Some(want), true, 0));
+    }
+}
+
 /// A player's 0x15 / 0x16 for a skill its list lacks (the client skill
 /// start, step (a)): the base game adds the skill,
 /// looks the (skill, owner) entry up again and uses it; the local

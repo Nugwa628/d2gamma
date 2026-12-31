@@ -3,7 +3,7 @@
 //! [`Dcc::parse`] takes the bytes of a `.dcc` file (character and monster
 //! animations read from the player's game data) and returns every direction with
 //! all of its frames decoded to palette indices. Animation and rendering code in
-//! D2RUST draws from the decoded frames.
+//! D2Gamma draws from the decoded frames.
 
 use crate::cursor::{invalid, FormatError};
 

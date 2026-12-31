@@ -10,10 +10,12 @@
 use std::net::UdpSocket;
 use std::time::{Duration, Instant};
 
-use d2_client::app::online::{OnlineSession, ServerList};
+use d2_client::app::online::{self as app_online, OnlineSession, ServerList};
+use d2_client::identity::D2GAMMA_REALM_GAME;
 use d2_client::ui::front_end::screens::online::net_link::{entries, NetLink};
 use d2_client::ui::front_end::screens::online::{self, *};
 use d2_client::ui::front_end::*;
+use d2_online::ServerTrust;
 
 const TAB: u16 = 9;
 const ENTER: u16 = 13;
@@ -21,10 +23,18 @@ const REACH: &str = "Could not reach the server.";
 /// `Session::connect` gives up after about two 10 s timeouts.
 const DEADLINE: Duration = Duration::from_secs(40);
 
-/// The built-in list (the D2RUST server, its pin) moved to `address`.
+/// A single-server list targeting `address`.
 fn front_end(address: String) -> FrontEnd {
-    let mut list = ServerList::builtin();
-    list.servers[0].address = address;
+    let list = ServerList {
+        servers: vec![app_online::ServerEntry {
+            id: "test".into(),
+            name: "D2Gamma".into(),
+            game: D2GAMMA_REALM_GAME.into(),
+            address,
+            trust: ServerTrust::Pinned([0; 32]),
+            version: d2_client::launch::VERSION.into(),
+        }],
+    };
     let servers = entries(&list);
     let online = Online::new(
         Box::new(NetLink::new(OnlineSession::default(), list)),

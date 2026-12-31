@@ -1,10 +1,10 @@
 """Shared runner for the playcheck checks: one isolated, hidden `play --offscreen` game.
 
-Every run gets its own user folder (`D2RUST_HOME`: saves, settings, caches),
+Every run gets its own user folder (`D2GAMMA_HOME`: saves, settings, caches),
 log folder and perf file, so runs never touch the player's Documents folder
 or each other, and several runs can go at once. Settings come from a
 `settings.toml` written into that user folder before the game starts (the
-game reads `$D2RUST_HOME/settings.toml` for a `--new` character), which is
+game reads `$D2GAMMA_HOME/settings.toml` for a `--new` character), which is
 how a check picks the frame limit, VSync, animation frames or text mode.
 
 On Linux without a display the run gets its own Xvfb server (`Xvfb :N`, no
@@ -151,7 +151,7 @@ class Run:
             self.command.append("--shot-cursor")
         if game_dir:
             self.command += ["--game-dir", str(game_dir)]
-        self.env = dict(os.environ, D2RUST_HOME=str(self.home), D2RUST_LOG_DIR=str(self.logs))
+        self.env = dict(os.environ, D2GAMMA_HOME=str(self.home), D2GAMMA_LOG_DIR=str(self.logs))
         self.env.pop("D2_PERF_OUT", None)
         if self.perf:
             self.env["D2_PERF_OUT"] = str(self.perf)

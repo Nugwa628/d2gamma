@@ -326,7 +326,7 @@ mod tests {
         assert_eq!(t[1..], ["character Hero.d2s", "area Cold Plains (3)"]);
         let dump = d2_report::StateDump::parse(&d2_report::state_text(&t)).unwrap();
         assert_eq!(dump.lines, t);
-        let d = std::env::temp_dir().join(format!("d2rust-fresh-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("d2gamma-fresh-{}", std::process::id()));
         std::fs::create_dir_all(d.join("7")).unwrap();
         assert_eq!(fresh_dir(&d, 7), d.join("7-1"));
         assert_eq!(fresh_dir(&d, 8), d.join("8"));

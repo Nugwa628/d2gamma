@@ -1,4 +1,4 @@
-// D2RUST's own: the in-game reader of the realm session.
+// D2Gamma's own: the in-game reader of the realm session.
 //! In a game the account's main-server session (the realm) stays open
 //! next to the game stream: the market, the online stash, the chat, the
 //! ladder and the lobby's game list all talk to the realm on it. One

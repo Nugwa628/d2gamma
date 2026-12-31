@@ -184,7 +184,7 @@ fn split_rows(g: &GlyphLookup<'_>, units: &[u16], w: i32, mx: i32, flags: u16) -
                 break;
             }
         }
-        // D2RUST's own: at least one unit per row, so the split always ends.
+        // D2Gamma's own: at least one unit per row, so the split always ends.
         let cut = space.unwrap_or(stop).max(1).min(rest.len());
         rows.push(rest[..cut].to_vec());
         rest = trim_start(&rest[cut..]);

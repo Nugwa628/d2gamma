@@ -1,0 +1,30 @@
+scenario 2
+tick_rate 25
+# BUG-299: Token of Absolution resets class skills and base stats, refunds points, and is consumed.
+name bug-299-token-of-absolution
+seed 1234
+end 80
+char class 4
+char level 80
+char area 0 1
+char skill 126 10
+char skill 127 5
+at 0 dev god on
+at 1 dev item toa
+at 2 msg AddStatPoint stat=0 repeat=49
+at 3 msg AddStatPoint stat=1 repeat=19
+at 4 msg AddStatPoint stat=2 repeat=29
+at 5 msg AddStatPoint stat=3 repeat=39
+at 15 check count(item, 653) == 1
+at 15 check server.units.0.str == 80
+at 15 check server.units.0.ene == 30
+at 15 check server.units.0.dex == 50
+at 15 check server.units.0.vit == 65
+at 20 msg UseGridItem item=@4:653 x=@x y=@y
+at 60 check count(item, 653) == 0
+at 60 check server.units.0.str == 30
+at 60 check server.units.0.ene == 10
+at 60 check server.units.0.dex == 20
+at 60 check server.units.0.vit == 25
+at 60 check received(0x21) >= 2
+at 60 check received(0x2C) >= 1

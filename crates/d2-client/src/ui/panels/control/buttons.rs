@@ -566,7 +566,7 @@ pub const UI_HELP_SCREEN: u8 = 0x21;
 pub const HELP_HIDING: [u8; 6] = [4, 3, 1, 0x0C, 0x17, 0x19];
 
 /// The help button's state: pressed, hidden at the last draw
-/// and the `Help Menu` cache. D2RUST's own: there is no registry, so the value
+/// and the `Help Menu` cache. D2Gamma's own: there is no registry, so the value
 /// is absent (0) at every start and the cache lives as long as the HUD.
 #[derive(Clone, Debug, Default)]
 pub struct HelpButton {
@@ -587,7 +587,7 @@ pub struct HelpDraw {
 impl HelpButton {
     /// With state 0x22 open: `None` when hidden (one of
     /// [`HELP_HIDING`] open; the flag is kept for the later rules) or when the
-    /// setting is ≠ 0 (the game then closes 0x22; in D2RUST the setting
+    /// setting is ≠ 0 (the game then closes 0x22; in D2Gamma the setting
     /// only becomes ≠ 0 through the button's own rules, which close it already).
     pub fn draw(&self, w: i32, h: i32, open: &dyn Fn(u8) -> bool, text_w: i32) -> Option<HelpDraw> {
         let hidden = HELP_HIDING.iter().any(|&u| open(u));

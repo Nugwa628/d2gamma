@@ -1,5 +1,5 @@
 //! Reachability for game servers: how players on the internet get to a
-//! game server running on a player's PC (`d2rust-node --host`).
+//! game server running on a player's PC (`d2gamma-node --host`).
 //!
 //! The order is fixed by the multiplayer v2 plan (section D, modules N9
 //! and N10): first ask the home router to open the game server's UDP port,
@@ -27,7 +27,7 @@
 //!   ([`SharedSocket`], served by `d2_quic::QuicServer::bind_socket`): a
 //!   punch must leave from the address the QUIC connection then uses.
 //! - [`quic`]: the outside check driven over `d2-quic`'s ping connections
-//!   (ALPN `d2rust-ping/1`, `d2_quic::reach`).
+//!   (ALPN `d2gamma-ping/1`, `d2_quic::reach`).
 //! - [`wire`]: the punch datagram, which never looks like QUIC.
 //! - [`gateway`]: the default gateway and the local address facing it.
 //!

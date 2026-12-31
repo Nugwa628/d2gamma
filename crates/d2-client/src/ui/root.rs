@@ -36,7 +36,7 @@ pub trait PanelRules {
     fn on_open(&mut self, opening: PanelId, open: &[PanelId]) -> Vec<PanelId>;
 }
 
-/// The neutral rule set (tests, D2RUST's own panels): opening a panel closes
+/// The neutral rule set (tests, D2Gamma's own panels): opening a panel closes
 /// nothing.
 pub struct NoPanelRules;
 

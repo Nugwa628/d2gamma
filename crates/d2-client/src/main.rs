@@ -19,7 +19,7 @@
 //!   d2-client animation-proof --out LOCAL_DIR [--game-dir DIR] [--class 0..6]
 //!   d2-client bake-anims (--game-dir DIR | --native DIR [--mod NAME|PACK.d2pack]...) [--out DIR] [--jobs N] [--plan] [--limit N] [--data-rules original|mod]
 //!   d2-client animation-build --source-pack FILE --palette FILE --ramps FILE --out DIR [--loop]
-//!   d2-client facts-compare BASE_DIR D2RUST_DIR [--ignore COL,...]
+//!   d2-client facts-compare BASE_DIR D2GAMMA_DIR [--ignore COL,...]
 //!   d2-client sweep FAMILY [--filter TEXT] [--jobs N] [--out DIR] [--game-dir DIR | --native DIR [--mod NAME]] [--save-failures DIR]
 //!   d2-client soak [--save FILE.d2s | --new CLASS] [--warp LEVEL] [--seed N] [--steps N] [--replay LOG] [--log-out LOG] [--report FILE] [--keep-going]
 //!   d2-client autoplay-host (--save FILE.d2s | --new CLASS NAME) [--seed N] [--difficulty D] [--game-dir DIR] [--res WxH]
@@ -78,7 +78,7 @@
 //! `--shot-cursor` takes the pointer out of the frame, as for the real
 //! mouse, and draws it on every shot where the window cursor would be, at
 //! the player's Cursor Size (`world_view::hw_cursor::CursorInShots`).
-//! `--mute` (any subcommand) or `D2RUST_MUTE=1` opens no audio output
+//! `--mute` (any subcommand) or `D2GAMMA_MUTE=1` opens no audio output
 //! device: the game's sound logic runs, nothing is heard (`mute`). The
 //! variable wins over the flags; `--offscreen` mutes unless `--sound` is
 //! given. The player's options and saves are not changed. `--no-sound`
@@ -86,7 +86,7 @@
 //! itself (its sound init never runs).
 //! `play --control stdio|pipe` (with `--save` or `--new`) drives the game
 //! over the `autoplay-1` line protocol on stdin / stdout or the named pipe
-//! `\\.\pipe\d2rust-<pid>`: pause, step ticks, input, reads and shots
+//! `\\.\pipe\d2gamma-<pid>`: pause, step ticks, input, reads and shots
 //! (`app::control`). Off unless given; never a network port. With
 //! `--offscreen` the channel's `quit` (or stdin closing) ends the run.
 //! `facts-compare` reports the first difference between two facts dumps:
@@ -432,7 +432,7 @@ fn parse_options(args: &[String]) -> Result<Options> {
         let widest = FrameSize::ALL
             .into_iter()
             .max_by_key(|f| f.width * f.height);
-        let f = o.res.or(widest).unwrap_or(FrameSize::D2RUST);
+        let f = o.res.or(widest).unwrap_or(FrameSize::D2GAMMA);
         o.input = Some(
             d2_client::world_view::input_script::parse_in(&text, (f.width, f.height))
                 .map_err(|e| anyhow::anyhow!("--input: {e}"))?,
@@ -663,7 +663,7 @@ fn verify(o: Options) -> Result<()> {
             }
             // A capture case: its camera is checked against the game
             // camera, then the frame goes through the world view
-            // and `rules::OriginalView`; D2RUST does not yet read the draw
+            // and `rules::OriginalView`; D2Gamma does not yet read the draw
             // log into units, map and UI, so compare cases stop at that
             // seam (`scene_source::NotRecorded`).
             verify::CaseKind::Scene(sc) => verify::capture_case::run_capture(
@@ -1028,7 +1028,7 @@ fn game_config(
         // `--mod`, the mod's data host (the local server decides; an online
         // game takes the server's rules and never this copy).
         rules: d2_client::kit_mod::ruleset(),
-        saves: single_player::Saves::d2rust(),
+        saves: single_player::Saves::d2gamma(),
         mods: d2_client::mods::ClientMods::default(),
         character: start.character,
         exit_after: o.frames,
@@ -1119,8 +1119,8 @@ fn game_config(
 }
 
 /// `audio-mix VOICES OUT --last-tick N`:
-/// a voice list (`audio-voices-1`) mixed through D2RUST's mixer, one `mix`
-/// line per tick (the `d2rust-audio-dump-1` format, header first).
+/// a voice list (`audio-voices-1`) mixed through D2Gamma's mixer, one `mix`
+/// line per tick (the audio-dump format, header first).
 fn audio_mix(args: &[String]) -> Result<()> {
     use d2_client::app::audio_dump::{header_line, mix_list, parse_voice_list, record_line};
     let [voices, out, flag, last] = args else {
@@ -1149,7 +1149,7 @@ fn audio_mix(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// `facts-compare BASE D2RUST [--ignore COL,...] [--skip-weather]`: the first
+/// `facts-compare BASE D2GAMMA [--ignore COL,...] [--skip-weather]`: the first
 /// difference between two facts dumps; exit 0 match, 1 diverged, 2 partial, 3 error.
 fn facts_compare(args: &[String]) -> i32 {
     let mut dirs = Vec::new();
@@ -1169,13 +1169,13 @@ fn facts_compare(args: &[String]) -> i32 {
             _ => dirs.push(PathBuf::from(a)),
         }
     }
-    let [original, d2rust] = &dirs[..] else {
+    let [original, d2gamma] = &dirs[..] else {
         eprintln!(
-            "usage: d2-client facts-compare ORIGINAL_DIR D2RUST_DIR [--ignore COL,...] [--skip-weather]"
+            "usage: d2-client facts-compare ORIGINAL_DIR D2GAMMA_DIR [--ignore COL,...] [--skip-weather]"
         );
         return 3;
     };
-    match d2_client::facts::compare::compare_dirs(original, d2rust, &ignore, skip_weather) {
+    match d2_client::facts::compare::compare_dirs(original, d2gamma, &ignore, skip_weather) {
         Ok(outcome) => {
             println!("{outcome}");
             outcome.exit_code()
@@ -1275,7 +1275,7 @@ fn main() -> std::process::ExitCode {
     if args.first().is_some_and(|a| a == "package-mod") {
         return std::process::ExitCode::from(d2_client::app::package_mod::main(&args[1..]));
     }
-    // `--mute` / `D2RUST_MUTE=1` / an offscreen run: no sound device.
+    // `--mute` / `D2GAMMA_MUTE=1` / an offscreen run: no sound device.
     let muted = d2_client::mute::init(&mut args);
     // The lobby's stills bake, started by a running client: it keeps out
     // of the client's game.log, crash log and message boxes; its output
@@ -1295,7 +1295,7 @@ fn main() -> std::process::ExitCode {
         }
     }
     // The player's D2Gamma folder (saves, settings, controls, logs), moving
-    // an old `Documents\D2RUST` (or `d2rs`) into it on the first start;
+    // an old `Documents\d2rs` into it on the first start;
     // then this run's game.log in it.
     let (user, moved) = d2_client::user_dir::init();
     let log = launch::open_log();
@@ -1315,7 +1315,7 @@ fn main() -> std::process::ExitCode {
     // tools/perf: D2_PERF_OUT turns the timing on (server ticks, frames).
     d2_client::app::perf::enable_from_env();
     let result = run(args);
-    // The coverage hook (a no-op in D2RUST).
+    // The coverage hook (a no-op in D2Gamma).
     d2_sim::debug::coverage::flush();
     d2_client::app::perf::write_report();
     // A mod (or plain D2Gamma) picked in the menus: the game starts again
@@ -1648,7 +1648,7 @@ mod tests {
         let o = parse_options(&args(&["--res", "640x480"])).unwrap();
         assert_eq!(o.res, Some(FrameSize::LOW));
         let o = parse_options(&args(&["--res", "800x600"])).unwrap();
-        assert_eq!(o.res, Some(FrameSize::D2RUST));
+        assert_eq!(o.res, Some(FrameSize::D2GAMMA));
         let o = parse_options(&args(&["--res", "1068x600"])).unwrap();
         assert_eq!(o.res, Some(FrameSize::WIDE));
         assert!(parse_options(&args(&["--res", "1024x768"])).is_err());

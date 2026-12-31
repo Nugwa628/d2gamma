@@ -305,7 +305,7 @@ fn cstr(b: &[u8]) -> String {
 pub struct HelloDefaults {
     /// `d2-proto` protocol version.
     pub protocol: u32,
-    /// The game the server runs (`d2rust`).
+    /// The game the server runs (`d2gamma`).
     pub game: String,
     /// Game build.
     pub build: String,
@@ -609,7 +609,7 @@ impl Bot {
                             self.view.frames += 1;
                             self.view.ticks += u64::from(ticked);
                         }
-                        // Mod extension messages: D2RUST's own game sends none,
+                        // Mod extension messages: D2Gamma's own game sends none,
                         // and bots of a mod game don't read them (yet).
                         Ok(Some(Packet::Ext { .. })) => self.view.ext += 1,
                         Ok(Some(Packet::Send { .. })) => {

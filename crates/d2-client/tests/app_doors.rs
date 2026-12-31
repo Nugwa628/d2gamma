@@ -160,7 +160,7 @@ fn closed_doors_are_hovered_and_block_a_run() {
         assert!(!d.is_empty(), "{lv}: doors near the arrival");
         let cursor = |(x, y): (u16, u16)| {
             let at = moving_to_client(u32::from(x) << 16, u32::from(y) << 16);
-            let cam = Camera::new(FrameSize::D2RUST, OpenMode::NONE, at, (0, 0));
+            let cam = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, at, (0, 0));
             let (fx, fy) = d2_client::bridge::hover::unit_feet(&cam, OBJECT, (x, y));
             (cam, (fx, fy - 20))
         };

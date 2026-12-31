@@ -1,0 +1,30 @@
+scenario 2
+tick_rate 25
+# BUG-320 (gap-06): gold over the carry limit drops at the player's feet when selling
+name bug-320-gold-overflow
+seed 1234
+end 200
+char class 1
+char area 0 1
+at 0 dev god on
+at 1 dev item hax rare
+at 1 dev gold 10000
+at 2 poke goto unit 1:154
+at 70 msg InteractWithEntity type=1 id=@1:154
+at 74 key-if 32 client.dialog_lines != null
+at 78 key-if 32 client.dialog_lines != null
+at 82 key-if 32 client.dialog_lines != null
+at 86 key-if 32 client.dialog_lines != null
+at 90 key-if 32 client.dialog_lines != null
+at 94 key-if 32 client.dialog_lines != null
+at 98 key-if 32 client.dialog_lines != null
+at 102 key-if 32 client.dialog_lines != null
+at 106 key-if 32 client.dialog_lines != null
+at 110 key-if 32 client.dialog_lines != null
+at 114 key-if 32 client.dialog_lines != null
+at 118 key-if 32 client.dialog_lines != null
+at 125 msg EntityAction action=1 npc=@1:154 item=0
+at 150 check hud.gold == 10000
+at 155 msg SellItem npc=@1:154 item=@4:0 item_mode=0 client_price=0
+at 189 check unit(item, 0).owner == null
+at 190 check ground_item(gold).gold > 0

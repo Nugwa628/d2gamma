@@ -50,7 +50,7 @@ pub fn anim_key(
 }
 
 /// Use the AnimData speed unchanged; the preview adds no rate stats or states.
-/// D2RUST's own, unverified.
+/// D2Gamma's own, unverified.
 pub fn anim_rate(speed: Option<u32>) -> i16 {
     speed.map_or(0, |s| s as i16)
 }

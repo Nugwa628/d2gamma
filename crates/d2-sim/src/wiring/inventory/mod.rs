@@ -142,7 +142,7 @@ pub struct InvState {
     /// Items placed on the ground
     /// since the host last took them ([`InvDesk::take_dropped`]):
     /// their unit flag 0x1000 ("dropped") is still set when the client
-    /// pass of the tick sends the 0x9C action 2, but the D2RUST update
+    /// pass of the tick sends the 0x9C action 2, but the D2Gamma update
     /// pass runs after the room clean-up has cleared it.
     pub dropped: BTreeSet<UnitId>,
     /// Equipment-rule calls the inventory functions asked for while the
@@ -348,6 +348,37 @@ pub trait InvRest: MovePending {
     fn monster_skill1_param6(&self, class: u16) -> Option<i32> {
         None
     }
+    fn take_player_skills(&mut self, _player: Owner) -> Option<crate::skills::list::SkillList> {
+        None
+    }
+    fn put_player_skills(&mut self, _player: Owner, _list: crate::skills::list::SkillList) {}
+    fn tr2_bonus(&self, _player: Owner) -> i32 {
+        10
+    }
+}
+
+pub const RESIST_STATS: [u16; 4] = [39, 41, 43, 45];
+
+pub fn apply_resist_scroll_bonus(
+    stats: &mut crate::stats::StatLists,
+    hooks: &mut dyn crate::stats::StatHost,
+    player: UnitId,
+    guid: u32,
+    bonus: i32,
+) -> Vec<Vec<u8>> {
+    if bonus <= 0 {
+        return Vec::new();
+    }
+    let l = stats.alloc(0, 0, UnitType::Player.index() as u32, guid);
+    stats.attach(hooks, player, l, true);
+    let mut msgs = Vec::with_capacity(RESIST_STATS.len());
+    for s in RESIST_STATS {
+        stats.set(hooks, l, s, bonus, 0, Some(player));
+        if let Some(m) = crate::wiring::action::vitals_sync::stat_message(s, bonus) {
+            msgs.push(m);
+        }
+    }
+    msgs
 }
 
 /// The inventory world of one call: the economy's parts (game, unit

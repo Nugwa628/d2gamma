@@ -77,9 +77,21 @@ const NO_IMMUNITY_CLASSES: std::ops::RangeInclusive<u32> = 0x2C0..=0x2C5;
 /// Monster mode 0 (death) and 0xC (dead).
 const MODE_DEATH: u32 = 0;
 const MODE_DEAD: u32 = 0xC;
-/// Monster data type flags: champion, unique.
+/// Monster data type flags: superunique, champion, unique, minion.
+const FLAG_SUPERUNIQUE: u8 = 0x02;
 const FLAG_CHAMPION: u8 = 0x04;
 const FLAG_UNIQUE: u8 = 0x08;
+const FLAG_MINION: u8 = 0x10;
+const STR_MINION: u16 = 0xC95;
+const STR_UNIQUE_TWO: u16 = 0x6B9;
+const STR_UNIQUE_THREE: u16 = 0x6BA;
+const STR_UMOD_12_NAME: u16 = 0xC27;
+const MOD_LINE_MAX_CHARS: usize = 255;
+const MOD_LINE_MAX_WIDTH: i32 = 0x1E0;
+const UMOD_STRINGS: [u16; 44] = [
+    0, 0, 0, 0, 0, 0xC85, 0xC86, 0xC87, 0xC88, 0xC89, 0, 0, 0, 0, 0, 0, 0, 0xC8B, 0xC8A, 0, 0, 0,
+    0, 0, 0xC91, 0xC8C, 0xC8E, 0xC8D, 0xC8F, 0xC90, 0xC92, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
 /// The classes whose label is gold (...).
 const GOLD_CLASSES: [u32; 13] = [
     0xF3, 0x14D, 0xF2, 0xD3, 0x220, 0x23A, 0xE5, 0x2C4, 0x2C3, 0x2C2, 0x2C1, 0x2C5, 0x2C0,
@@ -129,12 +141,13 @@ pub struct LabelEnv<'a> {
     pub bar_color: Option<u8>,
 }
 
-pub use d2_server::game::rows::MonsterLabelRow;
+pub use d2_server::game::rows::{MonsterLabelRow, UniqueNameTables};
 
-/// The rows by monster class id.
+/// The rows by monster class id and unique-name string tables.
 #[derive(Clone, Debug, Default)]
 pub struct MonsterLabels {
     pub rows: Vec<MonsterLabelRow>,
+    pub unique_names: UniqueNameTables,
 }
 
 /// The health value of a monster: 0 in mode 0 / 0xC,
@@ -165,11 +178,42 @@ const CHAMPION_PREFIXES: [(u8, u16); 5] = [
 /// The format "%0 %1" (`patchstring` 11072) of a champion's name.
 const STR_CHAMPION_FORMAT: u16 = 11072;
 
-/// A champion's name (through the umod handlers): the format filled
-/// with the prefix of the last umod byte
-/// in the table and the class name; every other monster the class name.
-/// The unique and superunique names stay the class name (PROVISIONAL, see
-/// above).
+fn format_wide(fmt: &[u16], args: &[&[u16]]) -> Vec<u16> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < fmt.len() {
+        if fmt[i] == u16::from(b'%') && i + 1 < fmt.len() {
+            let next = fmt[i + 1];
+            if let Some(idx) = next
+                .checked_sub(0x30)
+                .filter(|&d| (d as usize) < args.len())
+            {
+                out.extend_from_slice(args[idx as usize]);
+            } else {
+                out.extend([0x25, next]);
+            }
+            i += 2;
+        } else {
+            out.push(fmt[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn boss_unique_name_id(class: u32) -> Option<u16> {
+    Some(match class {
+        0x9C => 0xBCD,
+        0xD3 | 0x2C4 => 0xBEE,
+        0xF2 | 0x2C0 => 0xBF6,
+        0x100 | 0x2C2 => 0x3F6,
+        0xF3 | 0x14D | 0x2C1 => 0xBF4,
+        0x220 | 0x2C5 => 0xBF5,
+        0x2C3 => 0x2B92,
+        _ => return None,
+    })
+}
+
 fn champion_name(kind: &KindData, class_name: &[u16], strings: &dyn StringLookup) -> Vec<u16> {
     let KindData::Monster(m) = kind else {
         return class_name.to_vec();
@@ -188,22 +232,81 @@ fn champion_name(kind: &KindData, class_name: &[u16], strings: &dyn StringLookup
     let Some(p) = strings.get_id(*id) else {
         return class_name.to_vec();
     };
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < fmt.len() {
-        if fmt[i] == u16::from(b'%') && i + 1 < fmt.len() {
-            match fmt[i + 1] {
-                0x30 => out.extend_from_slice(p),
-                0x31 => out.extend_from_slice(class_name),
-                c => out.extend([0x25, c]),
+    format_wide(fmt, &[p, class_name])
+}
+
+fn monster_display_name(
+    unique_names: &UniqueNameTables,
+    class: u32,
+    kind: &KindData,
+    class_name: &[u16],
+    strings: &dyn StringLookup,
+) -> Vec<u16> {
+    let KindData::Monster(m) = kind else {
+        return class_name.to_vec();
+    };
+    if m.flags & FLAG_UNIQUE != 0 {
+        if m.flags & FLAG_SUPERUNIQUE != 0 {
+            if let Some(&raw) = unique_names.superuniques.get(usize::from(m.hc_idx)) {
+                let id = if raw == 0 { DESC_NONE } else { raw };
+                if let Some(name) = strings.get_id(id) {
+                    return name.to_vec();
+                }
             }
-            i += 2;
-        } else {
-            out.push(fmt[i]);
-            i += 1;
+            return class_name.to_vec();
         }
+        if m.flags & FLAG_CHAMPION != 0 {
+            return champion_name(kind, class_name, strings);
+        }
+        if m.umods.contains(&12) {
+            if let Some(name) = strings.get_id(STR_UMOD_12_NAME) {
+                return name.to_vec();
+            }
+        }
+        if let Some(id) = boss_unique_name_id(class) {
+            if let Some(name) = strings.get_id(id) {
+                return name.to_vec();
+            }
+        }
+        if !unique_names.prefixes.is_empty() && !unique_names.suffixes.is_empty() {
+            let mut seed = d2_sim::rng::Seed::init_low(u32::from(m.name_seed));
+            let pick = |table: &[u16], seed: &mut d2_sim::rng::Seed| -> &[u16] {
+                let idx = seed.roll(table.len() as i32) as usize;
+                let id = table.get(idx).copied().unwrap_or(0);
+                if id == 0 {
+                    &[]
+                } else {
+                    strings.get_id(id).unwrap_or(&[])
+                }
+            };
+            // Variadic cdecl calls evaluate arguments right-to-left on x86.
+            let suf = pick(&unique_names.suffixes, &mut seed);
+            let pre = pick(&unique_names.prefixes, &mut seed);
+            if seed.roll(100) < 50 && !unique_names.appellations.is_empty() {
+                let app = pick(&unique_names.appellations, &mut seed);
+                let suf2 = pick(&unique_names.suffixes, &mut seed);
+                let pre2 = pick(&unique_names.prefixes, &mut seed);
+                if let Some(fmt) = strings.get_id(STR_UNIQUE_THREE) {
+                    return format_wide(fmt, &[pre2, suf2, app]);
+                }
+            }
+            if let Some(fmt) = strings.get_id(STR_UNIQUE_TWO) {
+                return format_wide(fmt, &[pre, suf]);
+            }
+        }
+        return class_name.to_vec();
     }
-    out
+    champion_name(kind, class_name, strings)
+}
+
+pub fn mod_line_color(flags: u8) -> u16 {
+    if flags & FLAG_CHAMPION != 0 {
+        3
+    } else if flags & FLAG_UNIQUE != 0 {
+        4
+    } else {
+        0
+    }
 }
 
 /// A hireling's own name: the name id of its pet record (S→C 0x81
@@ -250,6 +353,16 @@ pub fn label_color(class: u32, flags: u8, dead: bool) -> u16 {
 }
 
 impl MonsterLabels {
+    /// Whether the hovered `key`'s label stands over the unit itself (a town
+    /// NPC's name) instead of at the top of the screen.
+    pub fn over_unit(&self, world: &ClientWorld, key: UnitKey) -> bool {
+        let class = world.units.get(&key).map(|u| u.class as usize);
+        key.unit_type == MONSTER
+            && class
+                .and_then(|c| self.rows.get(c))
+                .is_some_and(|row| row.interact)
+    }
+
     /// The pop-up draws of the hovered unit `hover`: the NPC name, or the
     /// hostile monster's name with its health bar; nothing for other
     /// units.
@@ -301,7 +414,7 @@ impl MonsterLabels {
                 let Some(class_name) = strings.get_id(row.name_str) else {
                     return out;
                 };
-                champion_name(&u.kind, class_name, strings)
+                monster_display_name(&self.unique_names, u.class, &u.kind, class_name, strings)
             }
         };
         let name = &name;
@@ -363,28 +476,74 @@ impl MonsterLabels {
         env: &LabelEnv<'_>,
         out: &mut Vec<UiDraw>,
     ) {
-        let Some(class) = world.units.get(&key).map(|u| u.class) else {
+        let Some(u) = world.units.get(&key) else {
             return;
         };
+        let class = u.class;
         let s = |id: u16| strings.get_id(id).unwrap_or(&[]);
-        // A champion or unique gets the modifier line instead
-        // of the type line.
-        let mods = flags & (FLAG_CHAMPION | FLAG_UNIQUE) != 0;
-        let mut kind = Vec::new();
-        if !mods {
-            let type_str = if row.demon {
-                STR_DEMON
-            } else if row.undead {
-                STR_UNDEAD
+        let type_str = if row.demon {
+            STR_DEMON
+        } else if row.undead {
+            STR_UNDEAD
+        } else {
+            0
+        };
+        let has_mod_line = flags & (FLAG_UNIQUE | FLAG_MINION) != 0;
+        let mut first_line = Vec::new();
+        let first_color;
+        if has_mod_line {
+            first_color = mod_line_color(flags);
+            if flags & FLAG_MINION != 0 {
+                if type_str != 0 {
+                    first_line.extend_from_slice(s(type_str));
+                    first_line.extend_from_slice(s(STR_SPACE));
+                }
+                first_line.extend_from_slice(s(STR_MINION));
             } else {
-                0
-            };
+                let width_of =
+                    |t: &[u16]| env.fonts.and_then(|f| f.width_a(LINE_FONT, t)).unwrap_or(0);
+                let mut words = 0u32;
+                let mut px_width = 0i32;
+                if type_str != 0 {
+                    let t = s(type_str);
+                    first_line.extend_from_slice(t);
+                    px_width = width_of(t);
+                    words = 1;
+                }
+                if !NO_IMMUNITY_CLASSES.contains(&class) {
+                    if let KindData::Monster(m) = &u.kind {
+                        let sp = [0x20u16];
+                        let sp_w = width_of(&sp);
+                        for &umod in &m.umods {
+                            let id = UMOD_STRINGS.get(usize::from(umod)).copied().unwrap_or(0);
+                            if id == 0 {
+                                continue;
+                            }
+                            if words > 0 && first_line.len() + 1 < MOD_LINE_MAX_CHARS {
+                                first_line.push(0x20);
+                                px_width += sp_w;
+                            }
+                            let word = s(id);
+                            if first_line.len() + word.len() < MOD_LINE_MAX_CHARS {
+                                first_line.extend_from_slice(word);
+                                px_width += width_of(word);
+                                words += 1;
+                            }
+                            if px_width > MOD_LINE_MAX_WIDTH {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            first_color = color;
             if type_str != 0 {
-                kind.extend_from_slice(s(type_str));
-                kind.extend_from_slice(s(STR_SPACE));
+                first_line.extend_from_slice(s(type_str));
+                first_line.extend_from_slice(s(STR_SPACE));
             }
             if row.desc_str != DESC_NONE {
-                kind.extend_from_slice(s(row.desc_str));
+                first_line.extend_from_slice(s(row.desc_str));
             }
         }
         let mut imm = Vec::new();
@@ -410,12 +569,12 @@ impl MonsterLabels {
             .and_then(|f| f.font_height(hud_tips::TIP_FONT))
             .unwrap_or(0);
         let y1 = height + LINE_Y;
-        let y2 = if !kind.is_empty() || mods {
+        let y2 = if !first_line.is_empty() {
             y1 + height
         } else {
             y1
         };
-        self.push_line(kind, y1, color, env, out);
+        self.push_line(first_line, y1, first_color, env, out);
         self.push_line(imm, y2, 4, env, out);
     }
 
@@ -524,6 +683,27 @@ mod tests {
             };
             let t: &'static [u16] = match id {
                 STR_DEMON => leak("Demon"),
+                STR_UNDEAD => leak("Undead"),
+                STR_MINION => leak("Minion"),
+                STR_UNIQUE_TWO => leak("%0 %1"),
+                STR_UNIQUE_THREE => leak("%0 %1 %2"),
+                STR_UMOD_12_NAME => leak("The Cow King"),
+                0xBCD => leak("Andariel"),
+                0xC85 => leak("Extra Strong"),
+                0xC86 => leak("Extra Fast"),
+                0xC87 => leak("Cursed"),
+                0xC88 => leak("Magic Resistant"),
+                0xC89 => leak("Fire Enchanted"),
+                0xC8B => leak("Lightning Enchanted"),
+                0xC8F => leak("Stone Skin"),
+                0xC90 => leak("Multiple Shots"),
+                0xC92 => leak("Aura Enchanted"),
+                4001 => leak("Bishibosh"),
+                4010 => leak("Bile"),
+                4011 => leak("Blood"),
+                4020 => leak("Fist"),
+                4021 => leak("Maw"),
+                4030 => leak("the Grim"),
                 STR_COLOR => leak("\u{ff}c"),
                 STR_SEPARATOR => leak(","),
                 0x2761 => leak("Immune to Fire"),
@@ -606,6 +786,12 @@ mod tests {
         };
         MonsterLabels {
             rows: vec![row(false), row(false), row(false), row(true)],
+            unique_names: UniqueNameTables {
+                superuniques: vec![4001],
+                prefixes: vec![4010, 4011],
+                suffixes: vec![4020, 4021],
+                appellations: vec![4030],
+            },
         }
     }
 
@@ -799,16 +985,17 @@ mod tests {
             "\u{ff}c1Immune to Fire, \u{ff}c3Immune to Cold"
         );
         assert_eq!((t[2].style.font, t[2].style.color, t[2].at.y), (6, 4, 59));
-        // A champion: no type line, the immunities still one line down
-        // (the modifier line's place).
+        // A champion gets its modifier line at y1 in blue, immunities one line down.
         let u = w.units.get_mut(&MON).unwrap();
         u.kind = KindData::Monster(Box::new(MonsterData {
-            flags: FLAG_CHAMPION,
+            flags: FLAG_CHAMPION | FLAG_UNIQUE,
             ..Default::default()
         }));
         let t = texts(&draw(&w, FreeScreen::default(), &f));
-        assert_eq!(t.len(), 2);
-        assert_eq!(t[1].at.y, 59);
+        assert_eq!(t.len(), 3);
+        assert_eq!(String::from_utf16_lossy(&t[1].text), "Demon");
+        assert_eq!((t[1].style.color, t[1].at.y), (3, 49));
+        assert_eq!(t[2].at.y, 59);
     }
 
     #[test]
@@ -875,5 +1062,119 @@ mod tests {
             text(&kind(FLAG_CHAMPION, [5, 0, 0, 0, 0, 0, 0, 0, 0])),
             "Fallen"
         );
+    }
+
+    #[test]
+    fn superunique_name_and_modifier_line_draw_above_immunities() {
+        let f = fonts();
+        let mut w = world(1, 128, FLAG_SUPERUNIQUE | FLAG_UNIQUE);
+        let u = w.units.get_mut(&MON).unwrap();
+        u.stats.insert(39, 100);
+        u.kind = KindData::Monster(Box::new(MonsterData {
+            flags: FLAG_SUPERUNIQUE | FLAG_UNIQUE,
+            hc_idx: 0,
+            umods: [6, 9, 30, 0, 0, 0, 0, 0, 0],
+            ..Default::default()
+        }));
+        let t = texts(&draw(&w, FreeScreen::default(), &f));
+        assert_eq!(t.len(), 3);
+        assert_eq!(String::from_utf16_lossy(&t[0].text), "  Bishibosh  ");
+        assert_eq!(t[0].style.color, 4);
+        assert_eq!(
+            String::from_utf16_lossy(&t[1].text),
+            "Demon Extra Fast Fire Enchanted Aura Enchanted"
+        );
+        assert_eq!((t[1].style.font, t[1].style.color, t[1].at.y), (6, 4, 49));
+        assert_eq!(
+            String::from_utf16_lossy(&t[2].text),
+            "\u{ff}c1Immune to Fire"
+        );
+        assert_eq!((t[2].style.font, t[2].style.color, t[2].at.y), (6, 4, 59));
+    }
+
+    #[test]
+    fn random_unique_name_and_boss_overrides_resolve_from_tables() {
+        let l = labels();
+        let class_name: Vec<u16> = "Fallen".encode_utf16().collect();
+        let mut seen_two = false;
+        let mut seen_three = false;
+        for seed in 0u16..32 {
+            let kind = KindData::Monster(Box::new(MonsterData {
+                flags: FLAG_UNIQUE,
+                name_seed: seed,
+                ..Default::default()
+            }));
+            let got = String::from_utf16_lossy(&monster_display_name(
+                &l.unique_names,
+                3,
+                &kind,
+                &class_name,
+                &Strs,
+            ));
+            let parts: Vec<&str> = got.split(' ').collect();
+            assert!(matches!(parts[0], "Bile" | "Blood"), "seed {seed}: {got}");
+            assert!(matches!(parts[1], "Fist" | "Maw"), "seed {seed}: {got}");
+            if parts.len() == 2 {
+                seen_two = true;
+            } else {
+                assert_eq!(&parts[2..], &["the", "Grim"]);
+                seen_three = true;
+            }
+        }
+        assert!(seen_two && seen_three);
+
+        // Fixed boss override (0x9C Andariel) and umod 12 override.
+        let boss = KindData::Monster(Box::new(MonsterData {
+            flags: FLAG_UNIQUE,
+            ..Default::default()
+        }));
+        assert_eq!(
+            String::from_utf16_lossy(&monster_display_name(
+                &l.unique_names,
+                0x9C,
+                &boss,
+                &class_name,
+                &Strs,
+            )),
+            "Andariel"
+        );
+        let u12 = KindData::Monster(Box::new(MonsterData {
+            flags: FLAG_UNIQUE,
+            umods: [12, 0, 0, 0, 0, 0, 0, 0, 0],
+            ..Default::default()
+        }));
+        assert_eq!(
+            String::from_utf16_lossy(&monster_display_name(
+                &l.unique_names,
+                3,
+                &u12,
+                &class_name,
+                &Strs,
+            )),
+            "The Cow King"
+        );
+    }
+
+    #[test]
+    fn minion_line_and_modifier_width_cap() {
+        let f = fonts();
+        // Demon minion gets "Demon Minion" in white at y = 49.
+        let w = world(1, 128, FLAG_MINION);
+        let t = texts(&draw(&w, FreeScreen::default(), &f));
+        assert_eq!(t.len(), 2);
+        assert_eq!(String::from_utf16_lossy(&t[1].text), "Demon Minion");
+        assert_eq!((t[1].style.font, t[1].style.color, t[1].at.y), (6, 0, 49));
+
+        // 8 long modifiers exceed 0x1E0 (480px) at 6px/glyph -> loop stops early.
+        let mut w = world(1, 128, FLAG_UNIQUE);
+        w.units.get_mut(&MON).unwrap().kind = KindData::Monster(Box::new(MonsterData {
+            flags: FLAG_UNIQUE,
+            umods: [17, 8, 9, 29, 30, 5, 6, 28, 7],
+            ..Default::default()
+        }));
+        let t = texts(&draw(&w, FreeScreen::default(), &f));
+        let line = String::from_utf16_lossy(&t[1].text);
+        assert!(line.starts_with("Demon Lightning Enchanted Magic Resistant Fire Enchanted"));
+        assert!(!line.contains("Cursed"), "should stop past 480px: {line}");
     }
 }

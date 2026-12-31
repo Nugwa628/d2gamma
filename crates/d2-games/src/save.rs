@@ -33,7 +33,7 @@ pub struct SaveRecord {
     /// number rises (contracts 11.6), so an older save that arrives late
     /// can't overwrite a newer one.
     pub seq: u32,
-    /// The record, in D2RUST's character format (without any envelope).
+    /// The record, in D2Gamma's character format (without any envelope).
     pub record: Vec<u8>,
     /// What character select and the lobby read of it.
     pub summary: CharSummary,

@@ -857,3 +857,45 @@ fn portal_wide_destination() {
     assert!(f.calls.contains(&Call::Other("spawn 300".into())));
     assert!(!f.calls.contains(&Call::Other("spawn 37".into())));
 }
+
+// The tomb's portal leads to Duriel's lair and the rift to its stored level;
+// both take any player, keep their mode and refuse a closed level.
+#[test]
+fn one_way_portals_place_the_player() {
+    for (class, level) in [(LAIR_PORTAL_CLASS, 73), (377, 37)] {
+        let (mut ctl, mut f) = setup(PORTAL, 2);
+        ctl.get_mut(O).unwrap().interact = 37;
+        f.stats.insert((UnitId(0), SPAWN), 1);
+        let op = Operate {
+            object: O,
+            operator: Some(P),
+            class,
+            operate_fn: 43,
+        };
+        assert_eq!(one_way_portal(&mut ctl, &mut f, &op), Ok(0));
+        assert_eq!(
+            f.calls,
+            vec![
+                Call::Other(format!("spawn {level}")),
+                Call::Other("place 20 9 50 60".into()),
+            ]
+        );
+        assert_eq!(ctl.get(O).unwrap().portal_flags & 5, 5);
+        assert_eq!(f.modes[&O], 2);
+        f.calls.clear();
+        f.stats.insert((UnitId(0), CLOSED), level);
+        assert_eq!(one_way_portal(&mut ctl, &mut f, &op), Ok(0));
+        assert_eq!(
+            f.calls,
+            vec![Call::Sound(P, sound::PORTAL_REFUSED, Some(P), false)]
+        );
+        let monster = Operate {
+            operator: Some(M),
+            ..op
+        };
+        assert_eq!(
+            one_way_portal(&mut ctl, &mut f, &monster),
+            Err(ObjectError::PortalOperator)
+        );
+    }
+}

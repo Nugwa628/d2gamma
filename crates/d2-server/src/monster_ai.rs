@@ -93,6 +93,13 @@ impl MonsterAi {
         self.current.remove(&unit);
     }
 
+    /// The unit is gone: nothing of it reaches the next unit with its id.
+    pub fn forget(&mut self, unit: UnitId) {
+        self.current.remove(&unit);
+        self.levels.remove(&unit);
+        self.targets.retain(|&u, t| u != unit && *t != unit);
+    }
+
     /// The skill selected by the request, with its stored base level.
     pub fn used_skill(&self, unit: UnitId) -> Option<SkillEntry> {
         let &skill = self.current.get(&unit)?;
@@ -131,5 +138,19 @@ mod tests {
         // A skill id below 0 sets nothing.
         assert!(!ai.set_current(UnitId(6), -1));
         assert_eq!(ai.used_skill(UnitId(6)), None);
+    }
+
+    #[test]
+    fn a_new_unit_does_not_inherit_the_skill_or_target_of_the_last_one() {
+        let (old, other, p) = (UnitId(5), UnitId(6), UnitId(1));
+        let mut ai = MonsterAi::default();
+        ai.set_current(old, 176);
+        ai.set_target(old, ModeTarget::Unit(p));
+        ai.set_current(other, 47);
+        ai.set_target(other, ModeTarget::Unit(old));
+        ai.forget(old);
+        assert_eq!((ai.used_skill(old), ai.target(old)), (None, None));
+        assert_eq!(ai.used_skill(other).unwrap().skill, 47);
+        assert_eq!(ai.target(other), None);
     }
 }

@@ -105,7 +105,7 @@ fn field_linker(txt: &str, field: &str) -> Option<String> {
 /// the game ships in its `.bin` (they differ from the text compile only in
 /// monstats #707 `NameStr`), so an empty
 /// stack gives the shipped tables exactly; any other record is the patched
-/// compile. Patch layers are D2RUST's own design: records are compared by
+/// compile. Patch layers are D2Gamma's own design: records are compared by
 /// position over the rows all three sets share, so appended rows and
 /// tables whose record size changed take the patched compile whole.
 fn overlay_records(

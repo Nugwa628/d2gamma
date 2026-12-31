@@ -69,7 +69,7 @@ impl TimerClass {
 ///
 /// The slot is the record the base game takes from and pushes back on the
 /// slab free list: a freed slot is the next one
-/// reused. The generation is D2RUST's own: it changes each time the record
+/// reused. The generation is D2Gamma's own: it changes each time the record
 /// is freed, so a handle kept past its timer's free names no timer (a
 /// free timer, does nothing for it) instead of the record's
 /// next timer.
@@ -109,7 +109,7 @@ pub struct TimerOwner {
     pub guid: u32,
 }
 
-/// Scheduling errors (D2RUST API misuse; the base game has no checks).
+/// Scheduling errors (D2Gamma API misuse; the base game has no checks).
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum TimerError {
     /// The unit type has no timer class (tiles). Unit-less timers (type
@@ -156,7 +156,7 @@ struct Timer {
     /// removed while this timer executes).
     in_unit_list: bool,
     callback: Option<CallbackId>,
-    /// D2RUST handle generation of this record (see [`TimerId`]).
+    /// D2Gamma handle generation of this record (see [`TimerId`]).
     generation: u32,
 }
 

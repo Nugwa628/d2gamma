@@ -237,8 +237,8 @@ fn a_ground_item_moves_with_the_frames_shaken_camera() {
     let feed = ModelFeed::<NoFeed>::default();
     // The player at client (0, 1608) (as above), a running shake (3, −2).
     let player = ClientPos { x: 0, y: 1608 };
-    let plain = Camera::new(FrameSize::D2RUST, OpenMode::NONE, player, (0, 0));
-    let shaken = Camera::new(FrameSize::D2RUST, OpenMode::NONE, player, (3, -2));
+    let plain = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, player, (0, 0));
+    let shaken = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, player, (3, -2));
     let mut frame = WorldFrame {
         camera: Some(shaken),
         ..WorldFrame::default()
@@ -595,4 +595,162 @@ fn ground_items_take_their_slot_from_the_draw_order() {
     frame.items.clear();
     g.add_to_frame(&w, &feed, &mut a, &mut frame);
     assert!(frame.items.is_empty());
+}
+
+fn bin_table(rec_size: usize, rows: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = (rows.len() as u32).to_le_bytes().to_vec();
+    for r in rows {
+        assert_eq!(r.len(), rec_size);
+        out.extend_from_slice(r);
+    }
+    out
+}
+
+fn push_item_palette_files(src: &mut MemorySource) {
+    use crate::rules::shading::{ITEM_PALETTE_FILES, ITEM_PALETTE_MAPS, MAP_BYTES};
+    for (ti, name) in ITEM_PALETTE_FILES.iter().enumerate() {
+        let mut bytes = Vec::with_capacity(usize::from(ITEM_PALETTE_MAPS) * MAP_BYTES);
+        for c in 0..ITEM_PALETTE_MAPS {
+            let fill = ((ti as u8 + 1) << 4) | (c & 0x0F);
+            bytes.extend_from_slice(&[fill; MAP_BYTES]);
+        }
+        src.insert(
+            &crate::world_view::panel_art::item_palette_name(name),
+            bytes,
+        );
+    }
+}
+
+/// Full ground item stream (non-compact, identified) with given quality and fields.
+fn full_ground_stream(
+    loc: (u16, u16),
+    code: &[u8; 4],
+    quality: u8,
+    extra: &[(u32, u32)],
+) -> Vec<u8> {
+    let mut bits: Vec<(u32, u32)> = vec![
+        (0x10, 32), // IDENTIFIED
+        (0x65, 10),
+        (3, 3), // GROUND
+        (u32::from(loc.0), 16),
+        (u32::from(loc.1), 16),
+        (u32::from_le_bytes(*code), 32),
+        (0, 3), // filled sockets
+        (1, 7), // ilvl
+        (u32::from(quality), 4),
+        (0, 1), // no gfx
+        (0, 1), // no auto_affix
+    ];
+    bits.extend_from_slice(extra);
+    let (mut out, mut acc, mut n) = (Vec::new(), 0u64, 0);
+    for (v, w) in bits {
+        acc |= u64::from(v) << n;
+        n += w;
+        while n >= 8 {
+            out.push(acc as u8);
+            acc >>= 8;
+            n -= 8;
+        }
+    }
+    if n > 0 {
+        out.push(acc as u8);
+    }
+    out
+}
+
+#[test]
+fn a_ground_item_with_a_color_tint_applies_its_item_palette_map() {
+    use crate::rules::shading::ITEM_PALETTE_MAPS;
+    use crate::scene::CelPal;
+    use d2_data::tables::{Armor, Itemtypes, Record, Uniqueitems};
+
+    let mut src = MemorySource::default();
+    src.insert("data\\global\\items\\flpcap.dc6", dc6(3, 4, 3));
+    push_item_palette_files(&mut src);
+
+    // Minimal tables: armor "cap " with transform = 2 (grey2), unique row 0 chrtransform = 7.
+    let mut cap_row = vec![0u8; Armor::SIZE];
+    cap_row[128..132].copy_from_slice(b"cap ");
+    cap_row[321] = 2; // transform
+    src.insert(
+        &d2_data::bin::excel_path("armor.bin"),
+        bin_table(Armor::SIZE, &[cap_row]),
+    );
+    src.insert(
+        &d2_data::bin::excel_path("itemtypes.bin"),
+        bin_table(Itemtypes::SIZE, &[vec![0u8; Itemtypes::SIZE]]),
+    );
+    let mut uniq_row = vec![0u8; Uniqueitems::SIZE];
+    uniq_row[40..44].copy_from_slice(b"cap ");
+    uniq_row[56] = 7; // chrtransform
+    src.insert(
+        &d2_data::bin::excel_path("uniqueitems.bin"),
+        bin_table(Uniqueitems::SIZE, &[uniq_row]),
+    );
+
+    let mut w = ClientWorld::default();
+    populate(&mut w, &[(5, 3, (102, 100), b"cap ")]);
+    // Replace item 5's stream with an identified Unique (quality 7, file_index 0).
+    let k = UnitKey::new(ITEM, 5);
+    if let KindData::Item(d) = &mut w.units.get_mut(&k).unwrap().kind {
+        d.last.as_mut().unwrap().stream = full_ground_stream((102, 100), b"cap ", 7, &[(0, 12)]);
+    }
+
+    let mut g = GroundItems::new(Arc::new(src), rows());
+    let mut a = assets();
+    let mut frame = framed(&w);
+    let feed = ModelFeed::<NoFeed>::default();
+    let log = g.add_to_frame(&w, &feed, &mut a, &mut frame);
+    assert!(log.is_empty(), "{log:?}");
+    let base = a.item_palettes.expect("item palettes loaded");
+    let expected = crate::scene::MapId(base.0 + u32::from(ITEM_PALETTE_MAPS) + 7);
+    assert_eq!(frame.items.len(), 1);
+    assert_eq!(
+        frame.items[0].shade,
+        ShadeChain::new(&[expected]).unwrap(),
+        "ground unique cap applies item palette map (t=2, c=7)"
+    );
+    assert_eq!(frame.items[0].call.unwrap().pal, CelPal::Other);
+
+    // Magic item (quality 4, prefix=1 color=3, suffix=1 color=9): suffix takes precedence.
+    let mut src2 = MemorySource::default();
+    src2.insert("data\\global\\items\\flpcap.dc6", dc6(3, 4, 3));
+    push_item_palette_files(&mut src2);
+    let mut cap2 = vec![0u8; Armor::SIZE];
+    cap2[128..132].copy_from_slice(b"cap ");
+    cap2[321] = 5; // greybrown
+    src2.insert(
+        &d2_data::bin::excel_path("armor.bin"),
+        bin_table(Armor::SIZE, &[cap2]),
+    );
+    src2.insert(
+        &d2_data::bin::excel_path("itemtypes.bin"),
+        bin_table(Itemtypes::SIZE, &[vec![0u8; Itemtypes::SIZE]]),
+    );
+    let mut pref = vec![0u8; d2_data::tables::Magicprefix::SIZE];
+    pref[86] = 3;
+    src2.insert(
+        &d2_data::bin::excel_path("magicprefix.bin"),
+        bin_table(d2_data::tables::Magicprefix::SIZE, &[pref]),
+    );
+    let mut suff = vec![0u8; d2_data::tables::Magicsuffix::SIZE];
+    suff[86] = 9;
+    src2.insert(
+        &d2_data::bin::excel_path("magicsuffix.bin"),
+        bin_table(d2_data::tables::Magicsuffix::SIZE, &[suff]),
+    );
+    if let KindData::Item(d) = &mut w.units.get_mut(&k).unwrap().kind {
+        d.last.as_mut().unwrap().stream =
+            full_ground_stream((102, 100), b"cap ", 4, &[(1, 11), (1, 11)]);
+    }
+    let mut g2 = GroundItems::new(Arc::new(src2), rows());
+    let mut a2 = assets();
+    let mut frame2 = framed(&w);
+    g2.add_to_frame(&w, &feed, &mut a2, &mut frame2);
+    let base2 = a2.item_palettes.expect("magic item palettes loaded");
+    let expected2 = crate::scene::MapId(base2.0 + u32::from(ITEM_PALETTE_MAPS) * (5 - 1) + 9);
+    assert_eq!(
+        frame2.items[0].shade,
+        ShadeChain::new(&[expected2]).unwrap()
+    );
 }

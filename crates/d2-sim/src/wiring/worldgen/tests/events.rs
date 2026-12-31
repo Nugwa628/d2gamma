@@ -89,6 +89,8 @@ fn event_7_killself_sets_death_through_the_nested_mode_set() {
         .action
         .with(&mut fx.game, |_, v| (v.stat(u, 12), v.stat(u, 19)));
     assert!(n != 77 && th == (n + 50).min(90), "{n} {th}");
+    // The skill in use ends, else the clients hear of the skill, not the death.
+    assert_eq!(fx.sim.action.hooks().x.skill_ended, [u]);
 }
 
 #[test]

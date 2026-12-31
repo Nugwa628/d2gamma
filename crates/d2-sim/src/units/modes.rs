@@ -48,11 +48,12 @@ pub mod monster_mode {
     pub const S3: u32 = 10;
     pub const S4: u32 = 11;
     pub const DD: u32 = 12;
+    pub const KB: u32 = 13;
     pub const SEQUENCE: u32 = 14;
     pub const COUNT: u32 = 16;
 }
 
-/// Errors of the unit operations (D2RUST API misuse or a fatal assertion
+/// Errors of the unit operations (D2Gamma API misuse or a fatal assertion
 /// of the base game).
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum UnitError {
@@ -66,7 +67,7 @@ pub enum UnitError {
     /// A null object or item handler (fatal in the base game).
     #[error("null {ty:?} handler for event {event}")]
     NullHandler { ty: UnitType, event: u8 },
-    /// A timer callback D2RUST does not know.
+    /// A timer callback D2Gamma does not know.
     #[error("unknown timer callback {0:#x}")]
     UnknownCallback(u32),
     #[error(transparent)]
@@ -214,13 +215,7 @@ pub fn animate<H: UnitHooks>(
         .units
         .get_mut(unit)
         .ok_or(UnitError::UnknownUnit(unit))?;
-    anim::run_with_feel(
-        sim.game,
-        unit,
-        &mut rec.anim,
-        Form::Main { bonus },
-        hooks.classic_animation(),
-    )?;
+    anim::run(sim.game, unit, &mut rec.anim, Form::Main { bonus })?;
     Ok(())
 }
 
@@ -613,6 +608,16 @@ pub fn monster_set_mode_started<H: UnitHooks>(
     }
     // The AI-state half runs for every mode, GH too).
     hooks.monster_leave_mode(sim, unit);
+    if matches!(
+        mode,
+        monster_mode::DT
+            | monster_mode::NU
+            | monster_mode::GH
+            | monster_mode::DD
+            | monster_mode::KB
+    ) {
+        hooks.monster_clear_skill(unit);
+    }
     if mode != monster_mode::GH {
         hooks.monster_mode_bookkeeping(sim, unit, mode);
         // The mode damage rewrite, then
@@ -656,13 +661,7 @@ pub fn monster_set_mode_started<H: UnitHooks>(
                 .units
                 .get_mut(unit)
                 .ok_or(UnitError::UnknownUnit(unit))?;
-            anim::run_with_feel(
-                sim.game,
-                unit,
-                &mut rec.anim,
-                Form::Main { bonus },
-                hooks.classic_animation(),
-            )?;
+            anim::run(sim.game, unit, &mut rec.anim, Form::Main { bonus })?;
         }
     }
     Ok(started)

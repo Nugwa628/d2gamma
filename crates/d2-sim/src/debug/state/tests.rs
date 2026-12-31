@@ -157,7 +157,7 @@ fn units_sort_by_type_then_guid() {
 #[test]
 fn header_and_footer_lines() {
     let h = Header {
-        side: "d2rust".into(),
+        side: "d2gamma".into(),
         tool: "d2-client state-dump 0.1.0".into(),
         date: "2026-10-09".into(),
         command: "d2-client state-dump --save \"a b\\c.d2s\"".into(),
@@ -169,11 +169,14 @@ fn header_and_footer_lines() {
     };
     assert_eq!(
         h.to_json_line(),
-        concat!(
-            r#"{"k":"header","format":"state-1","side":"d2rust","tool":"d2-client state-dump 0.1.0","#,
+        [
+            r#"{"k":"header","format":"state-1","side":"d2gamma","tool":"d2-client state-dump 0.1.0","#,
             r#""date":"2026-10-09","command":"d2-client state-dump --save \"a b\\c.d2s\"","#,
-            r#""fields":["ut","g"],"gaps":["own: why\n"],"save":"ScnAma.d2s","seed":1234,"tick_rate":60}"#
-        )
+            r#""fields":["ut","g"],"gaps":["own: why\n"],"save":"ScnAma.d2s","seed":1234,"tick_rate":"#,
+            &h.tick_rate.hz().to_string(),
+            "}",
+        ]
+        .concat()
     );
     let bare = Header::default().to_json_line();
     assert!(
@@ -227,7 +230,7 @@ fn a_snapshot_reads_the_game_and_changes_nothing() {
 
 // Each snapshot key reads from its home in the wired game.
 #[test]
-fn a_snapshot_maps_the_d2rust_homes() {
+fn a_snapshot_maps_the_d2gamma_homes() {
     let (mut fx, p, m) = small_game();
     fx.sim.hooks().game_seed = Seed::new(0xDEAD_BEEF, 777);
     fx.seed(p, Seed::new(11, 22));

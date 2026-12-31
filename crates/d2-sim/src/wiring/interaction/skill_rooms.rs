@@ -23,7 +23,7 @@ impl<X: Pending + UseRest> UseView<'_, X> {
     /// The line from the unit's position to `to` is clear under `mask`
     /// (a cell walk from the unit's room); `None`
     /// without the provider. A unit without a room is blocked (rule 1).
-    // D2RUST's own: the use pipeline's line test is the
+    // D2Gamma's own: the use pipeline's line test is the
     // plain cell walk from the caster's path position, as the server's
     // area-find line is (`umod_line_clear`).
     pub(super) fn rooms_line_clear(&self, u: UnitId, to: (i32, i32), mask: u32) -> Option<bool> {
@@ -104,7 +104,7 @@ impl<X: Pending + UseRest> UseView<'_, X> {
     /// Collision test `(room, x, y, pattern, mask)` ≠ 0 on the rooms' grids,
     /// with the unit's own collision pattern (the
     /// rule 5; the unit's path record, pattern 0 without one).
-    // D2RUST's own: the leap's check reads the unit's path
+    // D2Gamma's own: the leap's check reads the unit's path
     // pattern (taken from the call's arguments).
     pub(super) fn rooms_pattern_collides(
         &self,

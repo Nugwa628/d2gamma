@@ -235,9 +235,11 @@ fn a_stepped_run_matches_the_same_input_scripted() {
 #[test]
 #[ignore = "real data: needs D2_GAME_DIR and a GPU"]
 fn a_held_game_draws_what_its_input_changed() {
-    let mut g = Game::start("held-ui", &[]);
+    let mut g = Game::start("held-ui", &["--display-clock", "fixed:60"]);
     g.reply();
     g.send("step-ticks 20");
+    // The picture still glides to the last tick after the hold.
+    g.send("step 5");
     let a = shoot(&mut g, "held-ui", "a");
     g.send("step 5");
     assert!(

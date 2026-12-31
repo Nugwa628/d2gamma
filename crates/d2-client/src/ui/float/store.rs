@@ -337,7 +337,7 @@ mod tests {
         assert_eq!(s.get(&LayoutKey::new("other", "nugwa", Scene::Lobby)), None);
 
         // Through the file.
-        let dir = std::env::temp_dir().join(format!("d2rust-layouts-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("d2gamma-layouts-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(LayoutStore::load(&dir), Ok(LayoutStore::default()));
         s.save(&dir).unwrap();

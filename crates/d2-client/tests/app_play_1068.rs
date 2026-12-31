@@ -229,7 +229,7 @@ fn side_bars(app: &App) -> Vec<(i32, i32)> {
         .last_ui
         .iter()
         .filter_map(|d| match d {
-            UiDraw::Image(i) if files.name(i.image.file) == Some("d2rust\\sidebar") => {
+            UiDraw::Image(i) if files.name(i.image.file) == Some("d2gamma\\sidebar") => {
                 Some((i.clip.x, i.clip.x + i32::from(i.clip.w)))
             }
             _ => None,

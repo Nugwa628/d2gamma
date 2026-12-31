@@ -56,7 +56,7 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> InvDesk<'_, '_, H, R> {
         self.state.equip_queue.push(c);
     }
 
-    /// Runs the queued calls, in order. D2RUST order: the calls are queued
+    /// Runs the queued calls, in order. D2Gamma order: the calls are queued
     /// rather than run inline at their call sites (the grid placement and
     /// the equip); the later steps of those functions read no skill
     /// quantity, mouse skill, stat link or 0x4000 flag they change.
@@ -272,6 +272,8 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> EquipWorld for InvDesk<'_, '_, H, R
         if InvWorld::quality(self, i) == QUALITY_SET {
             set_state::set_item_update(self, Some(u), Some(i), 1, 0);
         }
+        let e = &mut *self.econ;
+        e.stats.clamp_to_max(&mut *e.hooks, u);
         let o = self.owner_or_none(u);
         self.rest.stat_refresh_unlink(o, 1);
     }

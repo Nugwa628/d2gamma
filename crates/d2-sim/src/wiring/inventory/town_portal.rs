@@ -17,15 +17,15 @@
 //!
 //! Entry 3 (healing and mana potions) is the potion body
 //! ([`InvDesk::use_entry3`]). The other entries keep their earlier
-//! answers: stamina and rejuvenation (D2RUST's own) potions and
+//! answers: stamina and rejuvenation (D2Gamma's own) potions and
 //! identify on `use_item`, everything else on the rest
 //! (their bodies are not settled).
 //!
 //! A mod game's item use functions (`docs/plans/mods/seams.md` MS7c) run
-//! before D2RUST's body: for an entry its item provider
+//! before D2Gamma's body: for an entry its item provider
 //! [`has`](crate::items::provider::ItemProvider::has_use_fn), also one past
-//! D2RUST's 30, [`ItemProvider::use_fn`](crate::items::provider::ItemProvider::use_fn)
-//! answers, with the desk as its [`UseHost`]; `None` runs D2RUST's body.
+//! D2Gamma's 30, [`ItemProvider::use_fn`](crate::items::provider::ItemProvider::use_fn)
+//! answers, with the desk as its [`UseHost`]; `None` runs D2Gamma's body.
 //!
 //! The game host runs the whole cast inside the call, and the call returns
 //! the cast's own result, so a failed creation costs nothing. Only test
@@ -47,13 +47,17 @@ pub const TOME: [u8; 4] = *b"tbk ";
 
 /// Entries of the use table (31 entries; the ones that have a body here).
 pub mod entry {
-    /// Identify (`isc`, `ibk`): the only entry with a first word.
     pub const IDENTIFY: u32 = 1;
-    /// Town Portal (`tsc`, `tbk`).
     pub const TOWN_PORTAL: u32 = 2;
-    /// Healing and mana potions (`hp1`–`hp5`, `mp1`–`mp5`).
     pub const POTION: u32 = 3;
-    /// The table's size.
+    pub const POTION_SIMPLE: u32 = 4;
+    pub const PERCENT_RESTORE: u32 = 5;
+    pub const REFRESH_BUFF: u32 = 6;
+    pub const OPEN_CUBE: u32 = 7;
+    pub const ADD_VALUE_STAT: u32 = 8;
+    pub const TIMED_BUFF: u32 = 9;
+    pub const CAST_FIREBALL_TARGET: u32 = 10;
+    pub const CAST_FIREBALL_POS: u32 = 11;
     pub const COUNT: u32 = 31;
 }
 
@@ -160,15 +164,15 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> InvDesk<'_, '_, H, R> {
 
     /// A mod game's use function for the call's entry
     /// ([`ItemProvider::use_fn`](crate::items::provider::ItemProvider::use_fn));
-    /// `None` without one, or when it leaves the entry to D2RUST.
+    /// `None` without one, or when it leaves the entry to D2Gamma.
     fn mod_use(&mut self, call: &UseCall) -> Option<bool> {
         let rules = self.econ.hooks.rules().clone();
         let p = rules.items().filter(|p| p.has_use_fn(call.entry))?;
         p.use_fn(self, call)
     }
 
-    /// D2RUST's body of the call's entry: true = used. An entry past
-    /// D2RUST's (a mod game's use function that left it) is refused.
+    /// D2Gamma's body of the call's entry: true = used. An entry past
+    /// D2Gamma's (a mod game's use function that left it) is refused.
     fn builtin_use(&mut self, call: &UseCall) -> bool {
         let UseCall {
             entry: n,
@@ -179,49 +183,61 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> InvDesk<'_, '_, H, R> {
             y,
             ..
         } = *call;
+        let drinker = || {
+            let who = if target.ty == Owner::MONSTER {
+                target
+            } else {
+                player
+            };
+            self.unit_of(who)
+        };
         match n {
+            entry::IDENTIFY => self.use_identify(player, target, item),
             entry::TOWN_PORTAL => {
                 let (r, item_message) = self.cast_town_portal(player);
-                // The cast's own S→C 0x7C for the item.
                 if item_message {
                     self.send(player, layouts::item_used(Owner::ITEM, item));
                 }
                 r
             }
-            // U drinks it; a monster target (the hireling a Shift belt use
-            // feeds, 0x26) drinks it instead.
-            entry::POTION => {
-                let drinker = if target.ty == Owner::MONSTER {
-                    target
-                } else {
-                    player
+            entry::POTION => drinker().is_some_and(|u| self.use_entry3(u, item)),
+            entry::POTION_SIMPLE => drinker().is_some_and(|u| self.use_entry4(u, item)),
+            entry::PERCENT_RESTORE => drinker().is_some_and(|u| self.use_entry5(u, item)),
+            entry::REFRESH_BUFF => drinker().is_some_and(|u| self.use_entry6(u, item)),
+            entry::OPEN_CUBE => self.open_cube_body(player, item),
+            entry::ADD_VALUE_STAT => drinker().is_some_and(|u| self.use_entry8(u, item)),
+            entry::TIMED_BUFF => drinker().is_some_and(|u| self.use_entry9(u, item)),
+            entry::CAST_FIREBALL_TARGET | entry::CAST_FIREBALL_POS => {
+                let Some(caster) = self.unit_of(player) else {
+                    return false;
                 };
-                self.unit_of(drinker)
-                    .is_some_and(|u| self.use_entry3(u, item))
+                if self
+                    .record_of(item)
+                    .and_then(|r| self.tables.item(r))
+                    .is_none()
+                {
+                    return false;
+                }
+                let tgt = (n == entry::CAST_FIREBALL_TARGET && target != Owner::item(item))
+                    .then(|| self.unit_of(target))
+                    .flatten();
+                let (tx, ty) = if n == entry::CAST_FIREBALL_POS {
+                    (x & 0xFFFF, y & 0xFFFF)
+                } else {
+                    (x, y)
+                };
+                let e = &mut *self.econ;
+                let mut sim = Sim {
+                    game: &mut *e.game,
+                    units: &mut *e.units,
+                    stats: &mut *e.stats,
+                    data: e.data,
+                };
+                e.hooks
+                    .cast_item_spell(&mut sim, caster, 47, 1, tgt, (tx, ty))
             }
-            n if n >= entry::COUNT => false,
-            _ => self.use_unwritten(player, item, target, x, y),
+            _ => false,
         }
-    }
-
-    /// The entries whose bodies are not settled: the earlier answers (stamina
-    /// and D2RUST's own rejuvenation potions, identify on a target, the rest).
-    fn use_unwritten(&mut self, player: Owner, item: Guid, target: Owner, x: i32, y: i32) -> bool {
-        if target == Owner::item(item) {
-            // A potion used from the grid (0x20) is drunk by U, the
-            // player, as entry 3 is (entry 3 reads only U and I).
-            if self.use_potion(player, item) {
-                return true;
-            }
-            return self.rest.use_item_at(player, item, x, y);
-        }
-        if target == player && self.use_potion(player, item) {
-            return true;
-        }
-        if self.use_identify(player, target, item) {
-            return true;
-        }
-        self.rest.use_item(player, target, item)
     }
 
     /// The Town Portal cast: true = 1, and whether the cast's own S→C 0x7C

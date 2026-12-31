@@ -73,7 +73,7 @@ impl<X: WorldPending> MonsterInit for WorldHost<'_, X> {
         // The AI vision record: a given
         // record `rect` is the caller's, else the one at (x, y). The
         // record is kept by identity (act, clipped box, index), which
-        // names one record in every case D2RUST uses.
+        // names one record in every case D2Gamma uses.
         let act = self.game.lists.room(room).map(|r| r.act);
         let rec =
             rect.or_else(|| crate::monsters::population::PopWorld::coord_at(self, room, x, y));

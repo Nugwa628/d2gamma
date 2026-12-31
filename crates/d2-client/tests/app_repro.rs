@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf};
 
 use d2_client::app::repro::{self, exit, RunOpts};
 use d2_client::scenario_script::Scenario;
+use d2_sim::tick::TickRate;
 
 const SCRIPT: &str = "scenario 2
-tick_rate 60
 name town-walk
 seed 7
 end 12
@@ -25,6 +25,12 @@ char class 0
 char level 1
 at 2 input move 400 300
 ";
+
+/// [`SCRIPT`] with its times in game ticks.
+fn script() -> String {
+    let rate = format!("scenario 2\ntick_rate {}\n", TickRate::GAME.hz());
+    SCRIPT.replacen("scenario 2\n", &rate, 1)
+}
 
 fn scratch(tag: &str) -> PathBuf {
     let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
@@ -46,7 +52,7 @@ fn without_wall(mut report: String) -> String {
 /// with every artifact written, and their reports match apart from the
 /// wall time.
 fn passes_the_same_way_twice(game_dir: &Path, tag: &str) {
-    let s = Scenario::parse(SCRIPT).expect("the script parses");
+    let s = Scenario::parse(&script()).expect("the script parses");
     let queries =
         repro::query::parse_names("hud.gold, ui.open(inventory), player.pos, player.mode").unwrap();
     let run = |n: &str| {
@@ -67,12 +73,12 @@ fn passes_the_same_way_twice(game_dir: &Path, tag: &str) {
         assert!(opts.out.join("client-state.json").is_file());
         let tail = std::fs::read_to_string(opts.out.join("state-tail.jsonl")).unwrap();
         let header: serde_json::Value = serde_json::from_str(tail.lines().next().unwrap()).unwrap();
-        assert_eq!(header["tick_rate"], 60);
+        assert_eq!(header["tick_rate"], TickRate::GAME.hz());
         let client: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(opts.out.join("client-state.json")).unwrap(),
         )
         .unwrap();
-        assert_eq!(client["tick_rate"], 60);
+        assert_eq!(client["tick_rate"], TickRate::GAME.hz());
         r
     };
     let a = run("a");
@@ -97,7 +103,7 @@ fn passes_the_same_way_twice(game_dir: &Path, tag: &str) {
         ..RunOpts::default()
     };
     assert_eq!(expected, strip(session.run(&s, &opts).unwrap().json));
-    let dirty_text = SCRIPT.replace(
+    let dirty_text = script().replace(
         "at 2 input move 400 300",
         "at 2 input action toggle_inventory\nat 3 dev gold 123\nat 4 input down L 600 300",
     );
@@ -113,7 +119,7 @@ fn passes_the_same_way_twice(game_dir: &Path, tag: &str) {
     // Exercise the same reset through the actual batch scheduler and compare
     // first/last reports with a standalone run using the same file metadata.
     let file = scratch(&format!("{tag}-batch-input")).with_extension("scn");
-    std::fs::write(&file, SCRIPT).unwrap();
+    std::fs::write(&file, script()).unwrap();
     let dirty_file = file.with_extension("dirty.scn");
     std::fs::write(&dirty_file, dirty_text).unwrap();
     let batch_opts = RunOpts {
@@ -155,8 +161,8 @@ fn passes_the_same_way_twice(game_dir: &Path, tag: &str) {
 
     // Legacy scenario time must have the same meaning through standalone and
     // warm-batch execution, including explicit query deadlines.
-    let legacy_text = SCRIPT.replace("tick_rate 60\n", "");
-    let legacy = Scenario::parse(&legacy_text).unwrap();
+    let legacy_text = SCRIPT;
+    let legacy = Scenario::parse(legacy_text).unwrap();
     let legacy_file = scratch(&format!("{tag}-legacy-input")).with_extension("scn");
     std::fs::write(&legacy_file, legacy_text).unwrap();
     let legacy_opts = RunOpts {
@@ -167,9 +173,11 @@ fn passes_the_same_way_twice(game_dir: &Path, tag: &str) {
     let standalone = repro::run(&legacy, &legacy_opts).unwrap();
     assert_eq!(standalone.exit, exit::PASS);
     assert_eq!(standalone.json["scenario_tick_rate"], 25);
-    assert_eq!(standalone.json["tick_rate"], 60);
-    assert_eq!(standalone.json["ticks"], 29);
-    assert_eq!(standalone.json["queries"][1]["at"], 29);
+    let hz = TickRate::GAME.hz();
+    let end = (12 * hz).div_ceil(25);
+    assert_eq!(standalone.json["tick_rate"], hz);
+    assert_eq!(standalone.json["ticks"], end);
+    assert_eq!(standalone.json["queries"][1]["at"], end);
     let legacy_batch_opts = RunOpts {
         out: scratch(&format!("{tag}-legacy-batch")),
         ..legacy_opts
@@ -183,31 +191,47 @@ fn passes_the_same_way_twice(game_dir: &Path, tag: &str) {
     );
 }
 
-#[test]
-fn a_scenario_passes_the_same_way_twice_on_synthetic_data() {
-    let dir = scratch("install");
+/// A generated install in a fresh folder named after `tag`.
+fn synthetic_install(tag: &str) -> PathBuf {
+    let dir = scratch(tag);
     let mut data = test_fixtures::play::playable();
-    // The dirty middle run opens inventory; its art is generated stand-ins.
-    for name in [
-        "invchar6",
-        "800borderframe",
-        "goldcoinbtn",
-        "buysellbtn",
-        "inv_armor",
-        "inv_belt",
-        "inv_boots",
-        "inv_helm_glove",
-        "inv_ring_amulet",
-        "inv_weapons",
-    ] {
-        data.stored.push((
-            format!(r"data\global\ui\panel\{name}.dc6"),
-            test_fixtures::play::stand_in_dc6(),
-        ));
-    }
+    crate::app_support::add_play_art(&mut data.stored);
     test_fixtures::cache::copy_install(Path::new(env!("CARGO_TARGET_TMPDIR")), &dir, &data)
         .expect("the synthetic install builds");
-    passes_the_same_way_twice(&dir, "synthetic");
+    dir
+}
+
+#[test]
+fn a_scenario_passes_the_same_way_twice_on_synthetic_data() {
+    passes_the_same_way_twice(&synthetic_install("install"), "synthetic");
+}
+
+#[test]
+fn leaving_out_the_picture_changes_no_artifact() {
+    let dir = synthetic_install("no-picture-install");
+    let file = dir.join("town-walk.scn");
+    std::fs::write(&file, script()).unwrap();
+    let run = |full: &str| {
+        let out = scratch(&format!("full-frames-{full}"));
+        let done = std::process::Command::new(env!("CARGO_BIN_EXE_D2Gamma-Game"))
+            .arg("repro")
+            .arg(&file)
+            .arg("--out")
+            .arg(&out)
+            .arg("--game-dir")
+            .arg(&dir)
+            .env("D2GAMMA_FULL_FRAMES", full)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+        let read = |name: &str| std::fs::read_to_string(out.join(name)).unwrap();
+        (
+            without_wall(read("repro.json")),
+            read("state-tail.jsonl"),
+            read("client-state.json"),
+        )
+    };
+    assert_eq!(run("0"), run("1"));
 }
 
 #[test]
@@ -250,11 +274,12 @@ fn checks_read_the_gold_label_and_queries_answer() {
         .filter(|s| s["kind"] == "check")
         .collect();
     assert_eq!(checks.len(), 2, "{:#}", r.json);
+    let at = |t: u32| (t * TickRate::GAME.hz()).div_ceil(25);
     assert_eq!(
         r.json["queries"],
         serde_json::json!([
-            {"at": 5, "values": {"ground_item(gold).label": null, "ground_item(gold).gold": null}},
-            {"at": 34, "values": {"ground_item(gold).label": "1234 Gold", "ground_item(gold).gold": 1234}},
+            {"at": at(2), "values": {"ground_item(gold).label": null, "ground_item(gold).gold": null}},
+            {"at": at(14), "values": {"ground_item(gold).label": "1234 Gold", "ground_item(gold).gold": 1234}},
         ])
     );
 }
@@ -279,9 +304,11 @@ fn a_failing_check_reports_the_value_it_read() {
     assert_eq!(r.exit, exit::FAIL, "{:#}", r.json);
     let f = &r.json["first_failure"];
     assert_eq!(f["kind"], "check");
-    assert_eq!(f["at"], 29);
+    let end = (12 * TickRate::GAME.hz()).div_ceil(25);
+    assert_eq!(f["at"], end);
     assert_eq!(
-        f["result"], "never held by tick 29; last: \"1234 Gold\"",
+        f["result"],
+        format!("never held by tick {end}; last: \"1234 Gold\""),
         "{:#}",
         r.json
     );

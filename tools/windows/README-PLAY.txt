@@ -23,7 +23,7 @@ Shortcuts straight into a game (from a command prompt):
    D2Gamma-Game.exe --res 640x480               the 640 x 480 frame
 
 Characters are saved in Documents\D2Gamma\saves (never inside the game
-folder). An older Documents\D2Gamma (or d2rs) folder is moved to
+folder). An older Documents\d2rs folder is moved to
 Documents\D2Gamma on the first start, with its characters, shared stash,
 settings and baked animations; if it cannot be moved it is copied and
 the old folder is left as it was.
@@ -37,7 +37,7 @@ closes it): click its buttons (god, heal, speed, level, gold, points,
 waypoints, acts, towns, warp list per act, monster/item picker). While
 it is open the game gets no keys or clicks. Or type a command in the
 console at the bottom left: Enter runs it; Up/Down history, Tab completes. Turn the tools off with
---no-dev or the environment variable D2RUST_DEV=0.
+--no-dev or the environment variable D2GAMMA_DEV=0.
 
    help [command]            list commands / usage
    god [on|off]              no death, life/mana refilled every tick

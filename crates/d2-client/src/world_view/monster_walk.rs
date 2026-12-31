@@ -1,7 +1,7 @@
 //! The play preview's monster motion in the app: [`MonsterWalk`] holds
 //! the [`MonsterMotion`] tracks and [`monster_walk_frame`] steps them on
 //! the model after each bridge frame, before the unit mirror and the
-//! draw (D2RUST's own, unverified; see [`crate::bridge::motion`]). Only
+//! draw (D2Gamma's own, unverified; see [`crate::bridge::motion`]). Only
 //! `play` adds it.
 
 use bevy::prelude::*;

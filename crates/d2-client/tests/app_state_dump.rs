@@ -88,7 +88,7 @@ fn a_dump_is_one_snapshot_per_tick_and_repeats_byte_for_byte() {
     let text = String::from_utf8(a).unwrap();
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 6 + 2);
-    assert!(lines[0].starts_with(r#"{"k":"header","format":"state-1","side":"d2rust""#));
+    assert!(lines[0].starts_with(r#"{"k":"header","format":"state-1","side":"d2gamma""#));
     assert!(
         lines[0].contains(r#""seed":1234,"tick_rate":25}"#),
         "{}",
@@ -191,7 +191,7 @@ fn changes(dump: &[u8], pick: impl Fn(&serde_json::Value) -> bool, field: &str) 
 /// made as `scenario-diff` makes it (`d2s-tool new`, `--time 1`: the
 /// starting kit in the save), not a stub the server equips at join.
 fn check_ama(test: &str) -> Character {
-    let dir = std::env::temp_dir().join(format!("d2rust-state-dump-{test}"));
+    let dir = std::env::temp_dir().join(format!("d2gamma-state-dump-{test}"));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("ScnAma.d2s");
     let args: Vec<String> = [

@@ -29,7 +29,7 @@ fn the_window_layout_is_saved_per_player_and_comes_back() {
     use crate::ui::float::SavedLayout;
     use crate::ui::layout::Screen;
     use crate::ui::panel::{PointerButton, UiEvent};
-    let dir = std::env::temp_dir().join(format!("d2rust-chat-layout-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("d2gamma-chat-layout-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let lobby = LayoutKey::new("eu1", "Nugwa", Scene::Lobby);
     let mut store = LayoutStore::default();

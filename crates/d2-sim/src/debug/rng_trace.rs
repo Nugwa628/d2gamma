@@ -25,7 +25,7 @@ use crate::units::UnitType;
 use crate::wiring::action::ActionHooks;
 use crate::wiring::worldgen::WorldSim;
 
-/// The format of the D2RUST file (the same as `record_rng.py`'s raw files).
+/// The format of the D2Gamma file (the same as `record_rng.py`'s raw files).
 pub const FORMAT: &str = "rng-raw-1";
 
 /// A draw's op and arguments: one variant per `Seed` draw helper.
@@ -370,7 +370,7 @@ impl Owners {
                         self.others.len() - 1
                     }
                 };
-                format!("D2RUST#{i}")
+                format!("D2Gamma#{i}")
             }
         };
         let owner = r.owner.map_or_else(|| "other".to_owned(), Owner::label);
@@ -409,7 +409,7 @@ impl Owners {
 /// The header line of a draw log (no newline).
 pub fn header_line(tool: &str, date: &str, command: &str, seed: u32) -> String {
     format!(
-        "{{\"type\":\"header\",\"format\":\"{FORMAT}\",\"side\":\"d2rust\",\"tool\":{},\
+        "{{\"type\":\"header\",\"format\":\"{FORMAT}\",\"side\":\"d2gamma\",\"tool\":{},\
          \"date\":{},\"command\":{},\"seed\":{seed},\"frames\":true,\"owners\":true}}",
         json_str(tool),
         json_str(date),

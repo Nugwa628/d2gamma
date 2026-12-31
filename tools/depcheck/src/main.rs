@@ -25,8 +25,8 @@ const NO_BEVY: &[&str] = &[
     "d2-games",
     "d2-journal",
     "d2-link",
-    "d2rust-realm",
-    "d2rust-node",
+    "d2gamma-realm",
+    "d2gamma-node",
     "d2-verify",
     "d2-native",
     "d2-report",
@@ -43,7 +43,7 @@ const NO_BEVY: &[&str] = &[
     "d2-modkit",
     "mod-studio",
     "d2-item-text",
-    "d2rust-audit",
+    "d2gamma-audit",
 ];
 
 /// (crate, forbidden dependency) pairs: layering rules beyond Bevy.
@@ -74,21 +74,21 @@ const FORBIDDEN: &[(&str, &str)] = &[
     ("d2-service", "rusqlite"),
     // The game-server link and the two programs (N0b): a game server holds
     // no accounts, no database and no character folder (`cargo tree -p
-    // d2rust-node`), the main server runs no games, and neither has a window.
+    // d2gamma-node`), the main server runs no games, and neither has a window.
     ("d2-link", "d2-client"),
     ("d2-link", "d2-accounts"),
     ("d2-link", "rusqlite"),
-    ("d2rust-node", "d2-client"),
-    ("d2rust-node", "d2-accounts"),
-    ("d2rust-node", "rusqlite"),
-    ("d2rust-node", "argon2"),
+    ("d2gamma-node", "d2-client"),
+    ("d2gamma-node", "d2-accounts"),
+    ("d2gamma-node", "rusqlite"),
+    ("d2gamma-node", "argon2"),
     // The shared base game data is made by both server programs: it holds
     // no game, no database and no window (the programs bring their checks).
     ("d2-base-data", "d2-client"),
     ("d2-base-data", "d2-games"),
     ("d2-base-data", "rusqlite"),
-    ("d2rust-realm", "d2-client"),
-    ("d2rust-realm", "d2-games"),
+    ("d2gamma-realm", "d2-client"),
+    ("d2gamma-realm", "d2-games"),
     // The multiplayer test tool's bots are headless: they speak the wire
     // protocol, never the game client.
     ("mp-test", "d2-client"),

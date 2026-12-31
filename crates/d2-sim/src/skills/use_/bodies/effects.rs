@@ -10,10 +10,10 @@
 pub enum BodyEffect<U, I, R> {
     /// Remove the exhausted equipped stack after its final missile is created.
     ExhaustStack { owner: U, item: I },
-    // ---- D2RUST faults (no call in the game's rules)
+    // ---- D2Gamma faults (no call in the game's rules)
     /// The lightning fan / ring loop with a
     /// progressive step ≤ 0, which never ends in the game's rules (Edge case 1):
-    /// D2RUST stopped it and reports the fault.
+    /// D2Gamma stopped it and reports the fault.
     EndlessProgressive { unit: U, skill: i32, step: i32 },
     // ---- monsters
     /// Owner data (owner GUID, owner type, a, b) (no

@@ -1,6 +1,6 @@
 //! `facts-compare`: the first difference between two fact sets, cause before effect.
 //!
-//! The two sides are the "original" set (the reference) and the "d2rust" set (D2RUST's export).
+//! The two sides are the "original" set (the reference) and the "d2gamma" set (D2Gamma's export).
 //! Stages are checked in this order: frame inputs, sprites, draws, frame outputs. A cell that
 //! either side marks as unmeasured (`?`) never counts as a difference; it is only tallied, and a
 //! run with no difference but some unmeasured cells is `Partial` rather than `Match`. Facts
@@ -93,8 +93,8 @@ pub struct Difference {
     pub column: String,
     /// The reference side's row.
     pub original: Option<Vec<String>>,
-    /// D2RUST's row.
-    pub d2rust: Option<Vec<String>>,
+    /// D2Gamma's row.
+    pub d2gamma: Option<Vec<String>>,
 }
 
 impl fmt::Display for Difference {
@@ -106,7 +106,7 @@ impl fmt::Display for Difference {
             self.stage, self.row, self.column
         )?;
         writeln!(f, "  original: {}", row(&self.original))?;
-        write!(f, "  D2RUST:   {}", row(&self.d2rust))
+        write!(f, "  D2Gamma:  {}", row(&self.d2gamma))
     }
 }
 
@@ -182,7 +182,7 @@ impl Walk<'_> {
                     row: i,
                     column: (*key).to_owned(),
                     original: Some(o.rows[i].clone()),
-                    d2rust: Some(d.rows[i].clone()),
+                    d2gamma: Some(d.rows[i].clone()),
                 });
             }
         }
@@ -225,7 +225,7 @@ impl Walk<'_> {
                             row: n,
                             column: SPRITE_COLUMNS[3 + c].to_owned(),
                             original: Some(orig),
-                            d2rust: Some(row.clone()),
+                            d2gamma: Some(row.clone()),
                         });
                     }
                 }
@@ -238,7 +238,7 @@ impl Walk<'_> {
                         row: n,
                         column: (*name).to_owned(),
                         original: Some((*orig).clone()),
-                        d2rust: Some(row.clone()),
+                        d2gamma: Some(row.clone()),
                     });
                 }
             }
@@ -256,7 +256,7 @@ impl Walk<'_> {
                     row: i,
                     column: "<row>".into(),
                     original: a.cloned(),
-                    d2rust: b.cloned(),
+                    d2gamma: b.cloned(),
                 });
             };
             let maximap = is_maximap_row(a);
@@ -270,7 +270,7 @@ impl Walk<'_> {
                         row: i,
                         column: (*name).to_owned(),
                         original: Some(a.clone()),
-                        d2rust: Some(b.clone()),
+                        d2gamma: Some(b.clone()),
                     });
                 }
             }
@@ -314,22 +314,22 @@ fn is_maximap_file(file: &str) -> bool {
 
 /// Compares two parsed fact sets stage by stage. `ignore` names columns or `frame.tsv` keys left
 /// out.
-pub fn compare(original: &FactSet, d2rust: &FactSet, ignore: &[String]) -> Outcome {
+pub fn compare(original: &FactSet, d2gamma: &FactSet, ignore: &[String]) -> Outcome {
     let mut w = Walk {
         ignore,
         unmeasured: BTreeMap::new(),
     };
     let first = w
-        .frame_stage(&original.frame, &d2rust.frame, Role::Input)
+        .frame_stage(&original.frame, &d2gamma.frame, Role::Input)
         .or_else(|| {
             w.sprites(
                 original.sprites.as_ref(),
-                d2rust.sprites.as_ref(),
+                d2gamma.sprites.as_ref(),
                 &original.draws,
             )
         })
-        .or_else(|| w.draws(&original.draws, &d2rust.draws))
-        .or_else(|| w.frame_stage(&original.frame, &d2rust.frame, Role::Output));
+        .or_else(|| w.draws(&original.draws, &d2gamma.draws))
+        .or_else(|| w.frame_stage(&original.frame, &d2gamma.frame, Role::Output));
     match first {
         Some(d) => Outcome::Diverged(d),
         None if w.unmeasured.is_empty() => Outcome::Match,
@@ -342,14 +342,14 @@ pub fn compare(original: &FactSet, d2rust: &FactSet, ignore: &[String]) -> Outco
 /// row.
 const PASS9_AT: std::ops::Range<u32> = 0x0047_3470..0x0047_3F50;
 
-/// The `at` tag D2RUST's exporter writes on a pass 9 (weather) row.
+/// The `at` tag D2Gamma's exporter writes on a pass 9 (weather) row.
 pub const PASS9_TAG: &str = "pass9";
 
 /// The call-site address range of the reference's pass 4 pool draw (the environment pools). A
 /// reference row whose `at` falls in it is a pool cel.
 const POOLS_AT: std::ops::Range<u32> = 0x0047_3A70..0x0047_3C00;
 
-/// The `at` tag D2RUST's exporter writes on a pass 4 pool cel.
+/// The `at` tag D2Gamma's exporter writes on a pass 4 pool cel.
 pub const POOLS_TAG: &str = "pools";
 
 /// Index of the `draws.tsv` column `name` (one of [`DRAW_COLUMNS`]).
@@ -385,13 +385,13 @@ impl FactSet {
 /// `<original>/../../sprites.tsv`. `skip_weather` drops the weather rows from both sides first.
 pub fn compare_dirs(
     original: &Path,
-    d2rust: &Path,
+    d2gamma: &Path,
     ignore: &[String],
     skip_weather: bool,
 ) -> Result<Outcome, FactsError> {
     let fallback = original.join("..").join("..");
     let mut o = FactSet::read(original, Some(&fallback))?;
-    let mut d = FactSet::read(d2rust, None)?;
+    let mut d = FactSet::read(d2gamma, None)?;
     if skip_weather {
         o = o.without_weather();
         d = d.without_weather();

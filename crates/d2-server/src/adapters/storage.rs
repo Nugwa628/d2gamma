@@ -1,10 +1,11 @@
 //! Character storage: the server's character save, the `.d2s` file of a
 //! player.
 //!
-//! The server runs the save at two points: the leave handler of C→S 0x69,
-//! before S→C 0x05 ([`super::session_flow::SessionFlow::leave`]), and the
+//! The server runs the save at three points: the leave handler of C→S 0x69,
+//! before S→C 0x05 ([`super::session_flow::SessionFlow::leave`]), the
 //! tick's client pass every 8192 frames (the head of step 5, run by
-//! [`SimGame`]'s `Tick` between the host's step halves). Both save every
+//! [`SimGame`]'s `Tick` between the host's step halves), and after a tick in
+//! which the quests asked for a save (Diablo, Baal, the last portal). All save every
 //! client with a player, in client-list order ([`SimGame::save_characters`]).
 //!
 //! What a save holds and where the file goes is the host's

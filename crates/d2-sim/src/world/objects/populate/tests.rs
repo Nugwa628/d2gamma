@@ -1268,7 +1268,7 @@ fn population_allocates_in_mode_0() {
 }
 
 /// A mod game's town level ([`crate::rules::ModRules::town_levels`]) gets
-/// no objects, as an act town does; under D2RUST's rules it is populated.
+/// no objects, as an act town does; under D2Gamma's rules it is populated.
 #[test]
 fn a_mod_town_level_is_skipped() {
     let mut x = fx(90);

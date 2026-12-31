@@ -642,6 +642,42 @@ pub fn exhaust_stack<W: MoveWorld>(w: &mut W, owner: Owner, item: Guid) -> Resul
     Ok(())
 }
 
+/// Equip a stored inventory item directly into an empty body slot (auto-reload).
+pub fn equip_stored_to_body<W: MoveWorld>(
+    w: &mut W,
+    owner: Owner,
+    item: Guid,
+    loc: u8,
+) -> Result<bool, MoveFatal> {
+    if !exists(w, item)
+        || w.mode(item) != mode::STORED
+        || w.page(item) != page::INVENTORY
+        || w.body_item(owner, loc).is_some()
+    {
+        return Ok(false);
+    }
+    let saved = w.equipment_checkpoint(owner);
+    let prev_cursor = w.cursor(owner);
+    if !w.unlink(owner, item) {
+        w.restore_equipment(owner, saved);
+        return Err(MoveFatal::Unlink);
+    }
+    w.charm_unlink(owner, item);
+    w.set_cursor(owner, Some(item));
+    w.set_mode(item, mode::CURSOR);
+    let (ok, _) = w.equip_from_cursor(owner, item, loc, false);
+    if !ok || w.mode(item) != mode::EQUIPPED {
+        w.restore_equipment(owner, saved);
+        return Ok(false);
+    }
+    if prev_cursor.is_some() {
+        w.set_cursor(owner, prev_cursor);
+    }
+    w.weapon_bookkeeping(owner);
+    w.inventory_pass(owner);
+    Ok(true)
+}
+
 /// 0x1D SwapCursorWithBody.
 pub fn swap_cursor_with_body<W: MoveWorld>(
     w: &mut W,
@@ -1011,15 +1047,6 @@ pub fn use_grid_body<W: MoveWorld>(w: &mut W, p: Owner, i: Guid, x: i32, y: i32)
         return Outcome::NOTHING;
     }
     if w.trading(p) {
-        return Outcome::NOTHING;
-    }
-    // The cube is opened, not used up (use entry 7, returns 0; in the
-    // base game `misc.txt`
-    // `pSpell` 7 is `box ` only, so the code test picks the same item).
-    // Step 4 has no `box ` branch: the handler ends with 0.
-    if &w.code(i) == b"box " {
-        // The use function returns 0, which ends step 4 with 0.
-        w.open_cube(p, i);
         return Outcome::NOTHING;
     }
     // Step 3.

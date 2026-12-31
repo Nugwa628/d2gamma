@@ -3,7 +3,7 @@
 //! resident. Every other hook (tiles, UI) is the wrapped rules'.
 //!
 //! The play preview ("First playable preview") fills
-//! what the model lacks, each fill marked `D2RUST's own, unverified`:
+//! what the model lacks, each fill marked `D2Gamma's own, unverified`:
 //! - direction: the model holds no client path record; `dir64` is the
 //!   unit art's preview facing (`UnitArt::dir64`: the predicted facing of
 //!   the local player, else the facing toward the walk target or the last
@@ -57,7 +57,9 @@ use crate::rules::unit_composite::{
 use crate::scene::{order::pass, BlendOp, DrawItem, ItemTag, Rect, ShadeChain};
 use crate::ui::{ImageRequest, TextRequest};
 
-use super::unit_assets::{component_codes, unit_cof_with, SharedUnitArt, UnitLooks};
+use super::unit_assets::{
+    component_codes, format_codes_name, unit_cof_with, SharedUnitArt, UnitLooks,
+};
 use super::{SlotCall, TileDraw, UiRules, UiSprite, UnitPose, ViewAssets, ViewError, ViewRules};
 
 /// `rules` with the unit composite hooks of the play preview.
@@ -67,44 +69,6 @@ pub struct UnitRules<R, F = SourceFrames> {
     pub rules: R,
     pub looks: Arc<UnitLooks>,
     pub art: SharedUnitArt,
-}
-
-impl<R, F> UnitRules<R, F> {
-    /// The COF frame of `unit` this tick (module doc: D2RUST's own,
-    /// unverified).
-    fn frame(world: &ClientWorld, unit: &ClientUnit, frames: u8, rate: u32) -> usize {
-        // +0x44 >> 8 as is (no bound) where the model
-        // animates the unit: objects (the client object update,
-        // generic step).
-        if unit.key.unit_type == OBJECT {
-            return frame_index(unit.frame as u32);
-        }
-        // Monsters: the model's own frame, advanced from
-        // the mode set's by `bridge::monster_anim`; with a sequence, the
-        // frame its setup drew.
-        // Never the player's tick clock, also
-        // with frame count 0 (every base-game monster mode has an AnimData
-        // record: 11744 of 11744 class × mode, `client_monster_anims`).
-        if unit.key.unit_type == MONSTER {
-            return frame_index(unit.frame as u32);
-        }
-        // A player in a neutral mode whose mode set the model ran
-        // (`player_anim::mode_set`, e.g. the 0x15 placement out of town):
-        // the model's own looping frame.
-        if unit.key.unit_type == PLAYER
-            && (matches!(unit.mode, 1 | 5)
-                || crate::bridge::player_anim::ENDING_MODES.contains(&unit.mode))
-            && unit.speed.is_some()
-            && unit.frame_count > 0
-        {
-            return frame_index(unit.frame as u32);
-        }
-        // (measured for players; for missiles settled by a recorded Frost
-        // Nova, whose list holds the nova missiles and matches): the draw
-        // of tick T has had T − 1 advances of the
-        // 8.8 rate, stated per base-rate tick.
-        tick_frame(world.server_ticks, frames, rate, world.tick_rate)
-    }
 }
 
 /// revision (settled: unit flag 0x20): object
@@ -205,13 +169,14 @@ impl<R: ViewRules, F: FrameSource> ViewRules for UnitRules<R, F> {
         let walking = art
             .pose_since
             .filter(|(key, ..)| *key == unit.key && matches!(unit.mode, 2 | 3 | 6));
-        let sub_frame = if sequence.is_some() {
-            // Sequence setup supplies only a drawn source frame.
-            0
+        let (sub_frame, frame) = if let Some((_, f)) = sequence {
+            (0, f % usize::from(cof.frames.max(1)))
         } else if let Some((_, since, speed)) = walking {
-            world
+            let progress = world
                 .tick_rate
-                .progress(speed, world.server_ticks.saturating_sub(since)) as u8
+                .progress(speed, world.server_ticks.saturating_sub(since));
+            let frames = u64::from(cof.frames.max(1));
+            (progress as u8, ((progress >> 8) % frames) as usize)
         } else if unit.key.unit_type == OBJECT
             || unit.key.unit_type == MONSTER
             || (unit.key.unit_type == PLAYER
@@ -220,36 +185,21 @@ impl<R: ViewRules, F: FrameSource> ViewRules for UnitRules<R, F> {
                 && unit.speed.is_some()
                 && unit.frame_count > 0)
         {
-            unit.frame as u8
+            (unit.frame as u8, frame_index(unit.frame as u32))
         } else {
-            world.tick_rate.progress(
+            let progress = world.tick_rate.progress(
                 u64::from(cof.animation_rate),
                 world.server_ticks.saturating_sub(1),
-            ) as u8
+            );
+            let frames = u64::from(cof.frames.max(1));
+            (progress as u8, ((progress >> 8) % frames) as usize)
         };
         Ok(Some(UnitPose {
             sub_frame,
             cof: path,
             dir: usize::from(dir.cof_dir),
             dir64: dir.dir64,
-            frame: if let Some((_, f)) = art.sequence.filter(|(k, _)| *k == unit.key) {
-                // The sequence frame's drawn frame.
-                f % usize::from(cof.frames.max(1))
-            } else if let Some((since, speed)) = art
-                .pose_since
-                .filter(|(k, ..)| *k == unit.key && matches!(unit.mode, 2 | 3 | 6))
-                .map(|(_, s, v)| (s, v))
-            {
-                walk_frame(
-                    world.server_ticks,
-                    since,
-                    cof.frames,
-                    speed,
-                    world.tick_rate,
-                )
-            } else {
-                Self::frame(world, unit, cof.frames, cof.animation_rate)
-            },
+            frame,
         }))
     }
 
@@ -259,7 +209,7 @@ impl<R: ViewRules, F: FrameSource> ViewRules for UnitRules<R, F> {
         unit: &ClientUnit,
         _: &UnitPose,
     ) -> Result<UnitParams, ViewError> {
-        // D2RUST's own, unverified (the preview): `OriginalView` sets the draw key
+        // D2Gamma's own, unverified (the preview): `OriginalView` sets the draw key
         // from the draw order when its source has one, and the clip.
         Ok(UnitParams {
             pass: pass::WALLS_UNITS,
@@ -349,6 +299,7 @@ impl<R: ViewRules, F: FrameSource> ViewRules for UnitRules<R, F> {
             }
         })?;
         let mut calls = Vec::new();
+        let mut name_buf = [0u8; 40];
         for slot in slots {
             let Some(codes) = component_codes(
                 &self.looks,
@@ -359,7 +310,7 @@ impl<R: ViewRules, F: FrameSource> ViewRules for UnitRules<R, F> {
             ) else {
                 continue;
             };
-            if let Some(None) = art.files.get(&codes.name()) {
+            if let Some(None) = art.files.get(format_codes_name(&codes, &mut name_buf)) {
                 let format = file_format(&codes, unit.class, unit.mode as u8);
                 if let Ok(path) = codes.path(format) {
                     calls.push(SlotCall {
@@ -407,7 +358,9 @@ impl<R: ViewRules, F: FrameSource> ViewRules for UnitRules<R, F> {
         else {
             return Ok(None);
         };
-        let Some(Some((path, facts))) = art.files.get(&codes.name()) else {
+        let mut name_buf = [0u8; 40];
+        let Some(Some((path, facts))) = art.files.get(format_codes_name(&codes, &mut name_buf))
+        else {
             return Ok(None);
         };
         let n = art.expected_directions(&self.looks, unit, name.kind, req.cof.directions);
@@ -416,7 +369,7 @@ impl<R: ViewRules, F: FrameSource> ViewRules for UnitRules<R, F> {
             .map_err(|e| unresolved(req, "direction", e.to_string()))?;
         // A block not loaded yet draws a loaded direction.
         let dir64 = art.block_dir64(path, name.kind, *facts, dir.dir64);
-        // D2RUST's own, unverified (the preview): a cel past the file is skipped, not
+        // D2Gamma's own, unverified (the preview): a cel past the file is skipped, not
         // a frame error.
         Ok(
             component_cel(path, facts.directions, facts.frames, dir64, req.frame)
@@ -453,7 +406,7 @@ impl<R: ViewRules, F: FrameSource> ViewRules for UnitRules<R, F> {
         self.rules.place(unit, pose, req, image)
     }
 
-    /// D2RUST's own, unverified (the preview): full bright, no remap.
+    /// D2Gamma's own, unverified (the preview): full bright, no remap.
     fn shade(
         &self,
         _: &ClientUnit,
@@ -462,7 +415,7 @@ impl<R: ViewRules, F: FrameSource> ViewRules for UnitRules<R, F> {
         Ok(ShadeChain::EMPTY)
     }
 
-    /// D2RUST's own, unverified (the preview): opaque.
+    /// D2Gamma's own, unverified (the preview): opaque.
     fn blend(&self, _: &ClientUnit, _: &ComponentRequest<'_>) -> Result<BlendOp, CompositeError> {
         Ok(BlendOp::Opaque)
     }

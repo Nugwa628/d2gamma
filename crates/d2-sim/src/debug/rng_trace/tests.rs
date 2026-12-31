@@ -203,7 +203,7 @@ fn owners_follow_value_chains_both_ways() {
     };
     let l = o.line(&other);
     assert!(
-        l.contains(r#""seed":"D2RUST#0""#) && l.contains(r#""owner":"other""#),
+        l.contains(r#""seed":"D2Gamma#0""#) && l.contains(r#""owner":"other""#),
         "{l}"
     );
 }
@@ -214,7 +214,7 @@ fn header_and_footer() {
     assert_eq!(
         header_line("d2-client state-dump 0.1.0", "2026-10-09", "a \"b\"", 1234),
         concat!(
-            r#"{"type":"header","format":"rng-raw-1","side":"d2rust","tool":"d2-client state-dump 0.1.0","#,
+            r#"{"type":"header","format":"rng-raw-1","side":"d2gamma","tool":"d2-client state-dump 0.1.0","#,
             r#""date":"2026-10-09","command":"a \"b\"","seed":1234,"frames":true,"owners":true}"#
         )
     );

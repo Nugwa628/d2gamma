@@ -1,4 +1,4 @@
-// D2RUST's own: the shared stash panel's clicks and keys.
+// D2Gamma's own: the shared stash panel's clicks and keys.
 //! A press on the shared stash's parts becomes a [`StashAsk`] (or a change
 //! of what is shown). Plain clicks work as the game's stash: a click on an
 //! item picks it up onto the cursor, a click with an item held drops it.

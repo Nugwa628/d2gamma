@@ -644,6 +644,202 @@ fn only_packed_pages_are_copied_for_the_node() {
     }
 }
 
+#[test]
+fn gpu_atlas_hand_over_sync_incremental_prunes_and_caches() {
+    let (_, a) = scene_frame();
+    let mut atlas = GpuAtlas::new(2).unwrap();
+    atlas.ensure(&a.frames).unwrap();
+    let s1 = atlas.hand_over_sync();
+    assert_eq!(s1.base_version, 0);
+    assert_eq!(s1.version, 1);
+    assert_eq!(s1.pages, atlas.atlas().pages().len() as u32);
+    assert_eq!(s1.batches.len(), 1);
+    assert_eq!(s1.batches[0].version, 1);
+    let non_empty = a.frames.frames().iter().filter(|f| !f.is_empty()).count();
+    assert_eq!(s1.batches[0].patches.len(), non_empty);
+    for (patch, id) in s1.batches[0]
+        .patches
+        .iter()
+        .zip((0..a.frames.len()).filter(|&n| !a.frames.frames()[n].is_empty()))
+    {
+        let slot = atlas.slots()[id].unwrap();
+        assert_eq!(patch.slot, slot);
+        assert_eq!(
+            patch.pixels.as_ref(),
+            a.frames.frames()[id].pixels.as_slice()
+        );
+        assert_eq!(
+            patch.pixels.as_ref(),
+            atlas.atlas().read(slot).unwrap().as_slice()
+        );
+    }
+
+    let s1_cached = atlas.hand_over_sync();
+    assert!(Arc::ptr_eq(&s1.batches, &s1_cached.batches));
+
+    let mut grown = a.clone();
+    let extra = FrameSetKey::new("data/global/tst/extra_sync.dc6", FramePart::Dir(0)).unwrap();
+    grown
+        .frames
+        .insert(extra, set(2, 1, 0, 0, &[4, 5]))
+        .unwrap();
+    atlas.ensure(&grown.frames).unwrap();
+    let s2 = atlas.hand_over_sync();
+    assert_eq!(s2.epoch, s1.epoch);
+    assert_eq!(s2.base_version, 0);
+    assert_eq!(s2.version, 2);
+    assert_eq!(s2.batches.len(), 2);
+    assert_eq!(s2.batches[0].version, 1);
+    assert_eq!(s2.batches[1].version, 2);
+
+    s2.acked.store(1, Ordering::Release);
+    let s3 = atlas.hand_over_sync();
+    assert_eq!(s3.base_version, 1);
+    assert_eq!(s3.version, 2);
+    assert_eq!(s3.batches.len(), 1);
+    assert_eq!(s3.batches[0].version, 2);
+    assert_eq!(s3.batches[0].patches.len(), 1);
+    assert_eq!(s3.batches[0].patches[0].pixels.as_ref(), &[4, 5]);
+
+    s3.acked.store(2, Ordering::Release);
+    let s4 = atlas.hand_over_sync();
+    assert_eq!(s4.base_version, 2);
+    assert_eq!(s4.version, 2);
+    assert!(s4.batches.is_empty());
+
+    let s4_cached = atlas.hand_over_sync();
+    assert!(Arc::ptr_eq(&s4.batches, &s4_cached.batches));
+}
+
+#[test]
+fn gpu_atlas_restart_bumps_epoch_resets_acked_and_clears_pending() {
+    let (_, a) = scene_frame();
+    let mut atlas = GpuAtlas::new(2).unwrap();
+    atlas.ensure(&a.frames).unwrap();
+    let before = atlas.hand_over_sync();
+    before.acked.store(before.version, Ordering::Release);
+    let old_acked = Arc::clone(&before.acked);
+
+    atlas.restart().unwrap();
+    let after_restart = atlas.hand_over_sync();
+    assert_ne!(after_restart.epoch, before.epoch);
+    assert_eq!(after_restart.base_version, 0);
+    assert_eq!(after_restart.acked.load(Ordering::Acquire), 0);
+    assert!(!Arc::ptr_eq(&after_restart.acked, &old_acked));
+    assert!(after_restart.batches.is_empty());
+    assert_eq!(after_restart.version, before.version + 1);
+
+    atlas.ensure(&a.frames).unwrap();
+    let repopulated = atlas.hand_over_sync();
+    assert_eq!(repopulated.epoch, after_restart.epoch);
+    assert_eq!(repopulated.base_version, 0);
+    assert_eq!(repopulated.version, after_restart.version + 1);
+    assert_eq!(repopulated.batches.len(), 1);
+    assert_eq!(repopulated.batches[0].version, repopulated.version);
+}
+
+#[test]
+fn gpu_atlas_add_appends_incremental_batch() {
+    let (f, a) = scene_frame();
+    let mut atlas = GpuAtlas::new(2).unwrap();
+    atlas.ensure_for(&a.frames, &f.items).unwrap();
+    let s1 = atlas.hand_over_sync();
+    s1.acked.store(s1.version, Ordering::Release);
+    let _ = atlas.hand_over_sync();
+
+    let mut grown = a.clone();
+    let extra = FrameSetKey::new("data/global/tst/ui_between.dc6", FramePart::Dir(0)).unwrap();
+    let extra_id = grown
+        .frames
+        .insert(extra, set(2, 2, 0, 0, &[1, 2, 3, 4]))
+        .unwrap();
+    let extra_item = DrawItem::new(extra_id, 0, 0);
+    let v_before = atlas.version();
+    assert!(atlas.add(&grown.frames, &[extra_item]).unwrap());
+    assert_eq!(atlas.version(), v_before + 1);
+
+    let s2 = atlas.hand_over_sync();
+    assert_eq!(s2.epoch, s1.epoch);
+    assert_eq!(s2.base_version, v_before);
+    assert_eq!(s2.version, v_before + 1);
+    assert_eq!(s2.batches.len(), 1);
+    assert_eq!(s2.batches[0].version, v_before + 1);
+    assert_eq!(s2.batches[0].patches.len(), 1);
+    assert_eq!(s2.batches[0].patches[0].pixels.as_ref(), &[1, 2, 3, 4]);
+}
+
+#[test]
+fn gpu_atlas_ensure_for_ids_fast_path_and_restart() {
+    let (f, a) = scene_frame();
+    let mut grown = a.clone();
+    let side = crate::frames::atlas::MAX_SIDE;
+    let mut big = Vec::new();
+    for k in 0..2u8 {
+        let key =
+            FrameSetKey::new(format!("data/global/tst/ids_big{k}.dc6"), FramePart::Dir(0)).unwrap();
+        let pixels = vec![k + 1; (side * side) as usize];
+        grown
+            .frames
+            .insert(key.clone(), set(side, side, 0, 0, &pixels))
+            .unwrap();
+        big.push(grown.frames.id(&key, 0).unwrap());
+    }
+
+    let mut atlas = GpuAtlas::new(2).unwrap();
+    let first_ids = f
+        .items
+        .iter()
+        .map(|i| i.frame)
+        .chain(std::iter::once(big[0]));
+    atlas
+        .ensure_for_ids(&grown.frames, first_ids.clone())
+        .unwrap();
+    let v1 = atlas.version();
+    let r1 = atlas.restarts();
+
+    atlas.ensure_for_ids(&grown.frames, first_ids).unwrap();
+    assert_eq!(atlas.version(), v1);
+    assert_eq!(atlas.restarts(), r1);
+
+    let second_ids = f
+        .items
+        .iter()
+        .map(|i| i.frame)
+        .chain(std::iter::once(big[1]));
+    atlas.ensure_for_ids(&grown.frames, second_ids).unwrap();
+    assert_eq!(atlas.restarts(), r1 + 1);
+    assert!(atlas.version() > v1);
+    assert!(atlas.slots()[big[1].0 as usize].is_some());
+    assert!(atlas.slots()[big[0].0 as usize].is_none());
+}
+
+#[test]
+fn gpu_atlas_pack_cycle_for_shared_maps_and_no_base_matches_pack_cycle() {
+    let (f, a) = scene_frame();
+    let pixels = (VIEW.width * VIEW.height) as usize;
+    let mut atlas = GpuAtlas::new(2).unwrap();
+    atlas.ensure(&a.frames).unwrap();
+    let base: Vec<u8> = (0..pixels).map(|i| (i % 7) as u8).collect();
+    let cycle = FrameCycle::with_pixels(VIEW.width, VIEW.height, base).unwrap();
+
+    let (full, plan_full) = atlas.pack_cycle(&cycle, true, &f, &a).unwrap();
+    let shared: Arc<[u8]> = Arc::from(a.maps.rows().as_flattened());
+    let (slim, plan_slim) = atlas
+        .pack_cycle_for(&cycle, true, &f, &a, Some(Arc::clone(&shared)), false)
+        .unwrap();
+
+    assert_eq!(plan_slim, plan_full);
+    assert_eq!(slim.view, full.view);
+    assert_eq!(slim.params, full.params);
+    assert_eq!(slim.items, full.items);
+    assert_eq!(slim.bin_ranges, full.bin_ranges);
+    assert_eq!(slim.bin_items, full.bin_items);
+    assert_eq!(slim.maps_slice(), full.maps_slice());
+    assert!(slim.maps.is_empty());
+    assert!(Arc::ptr_eq(slim.shared_maps.as_ref().unwrap(), &shared));
+    assert!(slim.base.is_empty());
+}
+
 /// The frame of [`scene_frame`] composed onto `base` with `plan`: the
 /// CPU reference of one frame of the cycle.
 fn cycle_reference(f: &WorldFrame, a: &ViewAssets, base: &[u8], plan: scene::FramePlan) -> Vec<u8> {
@@ -871,10 +1067,11 @@ impl crate::rules::ViewSource for TestFeed {
                 set: tile_key(),
                 index: 0,
             },
-            blocks: Vec::new(),
+            blocks: std::sync::Arc::default(),
             shade: ShadeChain::EMPTY,
             blend: BlendOp::Opaque,
             key: DrawKey::new(0, 0, 0, 0).unwrap(),
+            look: crate::rules::TileLook::default(),
         }])
     }
 }
@@ -1053,7 +1250,7 @@ fn bevy_frame_presents_the_cpu_image() {
 #[test]
 fn a_job_the_render_world_never_composes_does_not_freeze_the_picture() {
     use super::node::ComposeJob;
-    use super::present::{WorldViewGpu, NODE_STALL_TICKS};
+    use super::present::{WorldViewGpu, NODE_STALL_PASSES};
     let (bridge, link) = bridge_with_units();
     let boxed = Bridge::with_dispatch(Box::new(link.clone()) as _, {
         let mut d = Dispatch::empty();
@@ -1081,14 +1278,14 @@ fn a_job_the_render_world_never_composes_does_not_freeze_the_picture() {
     app.update();
     assert_eq!(job(&app), Some(1));
     // While the job may still come back, the next tick waits for it.
-    for _ in 0..NODE_STALL_TICKS - 1 {
+    for _ in 0..NODE_STALL_PASSES - 1 {
         app.update();
         assert_eq!(job(&app), Some(1));
     }
     // Then it is given up and the picture moves on, again and again.
     app.update();
     assert_eq!(job(&app), Some(2));
-    for _ in 0..NODE_STALL_TICKS {
+    for _ in 0..NODE_STALL_PASSES {
         app.update();
     }
     assert_eq!(job(&app), Some(3));

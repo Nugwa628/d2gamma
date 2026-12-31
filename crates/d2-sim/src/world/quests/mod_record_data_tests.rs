@@ -61,7 +61,7 @@ fn the_mod_keeps_its_bytes_on_the_record() {
     assert_eq!(data(&ctl), [2]);
 }
 
-/// Under D2RUST's rules the bytes stay empty.
+/// Under D2Gamma's rules the bytes stay empty.
 #[test]
 fn original_rules_leave_the_bytes_empty() {
     let (mut ctl, _) = control();

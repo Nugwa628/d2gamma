@@ -1,4 +1,4 @@
-// D2RUST's own: the online shared stash in the running game.
+// D2Gamma's own: the online shared stash in the running game.
 //! The account's shared stash on the main server, for a game on a game
 //! server (plan N28a): the panel ([`crate::ui::shared_stash`]) and the
 //! inventory's "Send stackables to stash" button queue their asks as in

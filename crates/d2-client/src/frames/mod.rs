@@ -129,7 +129,7 @@ pub enum FramePart {
 /// Ordered (`BTreeMap` keys for deterministic eviction, §A5).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FrameSetKey {
-    path: String,
+    path: std::sync::Arc<str>,
     part: FramePart,
 }
 
@@ -144,7 +144,10 @@ impl FrameSetKey {
         if !canonical {
             return Err(FrameError::NonCanonicalPath(path));
         }
-        Ok(Self { path, part })
+        Ok(Self {
+            path: path.into(),
+            part,
+        })
     }
 
     pub fn path(&self) -> &str {

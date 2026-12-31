@@ -264,3 +264,45 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> InvDesk<'_, '_, H, R> {
         self.sync_in();
     }
 }
+
+#[cfg(test)]
+mod lone_shield_tests {
+    use super::super::tests::{body as body_msg, World, SHIELD, SWORD};
+    use crate::items::inventory::{body, equip};
+
+    #[test]
+    fn quick_equip_puts_lone_shield_in_right_hand_or_left_beside_weapon() {
+        let mut w = World::new();
+        let ty = w.inv.items[SHIELD].type_ as usize;
+        w.inv.itemtypes[ty].bodyloc1 = body::RIGHT_HAND;
+        w.inv.itemtypes[ty].bodyloc2 = body::LEFT_HAND;
+        let shield_g = w.cursor_item(SHIELD);
+        let shield_u = w.unit(shield_g).unwrap();
+        let me = w.me();
+        let loc = w.desk(|d| {
+            let tables = d.tables;
+            d.with_inv(me, |inv, d| {
+                equip::auto_equip_location(inv, d, tables, shield_u, true)
+            })
+        });
+        assert_eq!(loc.flatten(), Some(body::RIGHT_HAND));
+
+        let mut w2 = World::new();
+        w2.inv.itemtypes[ty].bodyloc1 = body::RIGHT_HAND;
+        w2.inv.itemtypes[ty].bodyloc2 = body::LEFT_HAND;
+        let words = w2.inv.equiv.words;
+        w2.inv.equiv.bits[ty * words + 51 / 32] |= 1 << (51 % 32);
+        let sword_g = w2.cursor_item(SWORD);
+        assert_eq!(w2.handle(&body_msg(0x1A, sword_g, 4)), Ok(0));
+        let shield_g = w2.cursor_item(SHIELD);
+        let shield_u = w2.unit(shield_g).unwrap();
+        let me = w2.me();
+        let loc = w2.desk(|d| {
+            let tables = d.tables;
+            d.with_inv(me, |inv, d| {
+                equip::auto_equip_location(inv, d, tables, shield_u, true)
+            })
+        });
+        assert_eq!(loc.flatten(), Some(body::LEFT_HAND));
+    }
+}

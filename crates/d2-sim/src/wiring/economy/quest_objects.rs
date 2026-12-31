@@ -41,8 +41,8 @@ use crate::world::quests::{self, act1, act2, act4, act5, placeholders, QuestCont
 pub enum QuestObjectRun {
     /// A quest function ran (or the function does nothing).
     Ran,
-    /// The function's body is not implemented by the quest code, or only a
-    /// part of it is (operate 34): hand the route to `Pending::object_route`.
+    /// The function's body is not implemented by the quest code: hand the
+    /// route to `Pending::object_route`.
     HandBack(ObjectRoute),
 }
 
@@ -319,6 +319,35 @@ impl<X: Pending, R: QuestRest + NpcRest + 'static, I: LoanedInventory + 'static>
         }
     }
 
+    fn drehya_portal(
+        &mut self,
+        game: &mut Game,
+        v: &mut View<'_, X>,
+        unit: UnitId,
+        call: CainPortalCall,
+    ) -> Option<CainPortalAnswer> {
+        match self.on_world(game, v, LoanCall::DrehyaPortal { unit, call }) {
+            LoanOut::Cain(a) => Some(a),
+            _ => None,
+        }
+    }
+
+    fn drehya_update(&mut self, game: &mut Game, v: &mut View<'_, X>) {
+        self.on_world(game, v, LoanCall::DrehyaUpdate);
+        self.drain_to(v);
+    }
+
+    fn drehya_wait(&self) -> bool {
+        act5::q3::drehya_wait(&self.quests)
+    }
+
+    fn player_quest_flag(&mut self, player: UnitId, difficulty: u8, quest: u8, flag: u8) -> bool {
+        self.rest
+            .quests(player)
+            .and_then(|q| q.flags.get(usize::from(difficulty)))
+            .is_some_and(|f| f.get(quest, flag))
+    }
+
     fn jerhyn_placed(&mut self) {
         q4::jerhyn_placed(&mut self.quests);
     }
@@ -358,6 +387,74 @@ impl<X: Pending, R: QuestRest + NpcRest + 'static, I: LoanedInventory + 'static>
         })
     }
 
+    fn backpack_gems(
+        &mut self,
+        items: &ItemStore,
+        units: &crate::units::record::Units,
+        player: UnitId,
+    ) -> Vec<crate::world::objects::shrines::Gem> {
+        let Some(inv) = self.inv.as_mut() else {
+            return Vec::new();
+        };
+        let list = inv.lend::<X, _>(|q| q.items_of(player));
+        list.into_iter()
+            .filter_map(|item| {
+                let it = items.get(item)?;
+                let mode = units.get(item).map_or(0, |r| r.mode);
+                if mode != 0 || it.inv_page != 0 || !self.tables.is_type(it.record, 20) {
+                    return None;
+                }
+                let raw = self
+                    .tables
+                    .item(it.record)
+                    .map_or(crate::world::objects::shrines::NO_GEM, |r| r.bettergem);
+                let better = if raw == [0; 4] {
+                    crate::world::objects::shrines::NO_GEM
+                } else {
+                    raw
+                };
+                Some(crate::world::objects::shrines::Gem { item, better })
+            })
+            .collect()
+    }
+
+    fn remove_item(&mut self, game: &mut Game, v: &mut View<'_, X>, player: UnitId, item: UnitId) {
+        self.on_world(game, v, LoanCall::DeleteItem { player, item });
+        self.drain_to(v);
+    }
+
+    fn recount_tomes(&mut self, game: &mut Game, v: &mut View<'_, X>, player: UnitId) {
+        self.on_world(game, v, LoanCall::RecountTomes { player });
+        self.drain_to(v);
+    }
+
+    fn portal_opened(&mut self, game: &mut Game, v: &mut View<'_, X>, portal: UnitId) -> bool {
+        let on_summit = game
+            .lists
+            .unit(portal)
+            .and_then(|e| e.room())
+            .and_then(|r| v.h.drlg.level_id(game, r))
+            == Some(120);
+        if on_summit {
+            self.on_world(game, v, LoanCall::PortalOpened);
+            self.drain_to(v);
+        }
+        true
+    }
+
+    fn portal_closed(&mut self, game: &mut Game, v: &mut View<'_, X>, portal: UnitId) -> bool {
+        let on_summit = game
+            .lists
+            .unit(portal)
+            .and_then(|e| e.room())
+            .and_then(|r| v.h.drlg.level_id(game, r))
+            == Some(120);
+        if on_summit {
+            act5::q5::town_portal_closed(&mut self.quests);
+        }
+        true
+    }
+
     fn npc_interacting(&self, npc: UnitId) -> bool {
         self.chats.get(&npc).is_some_and(|l| !l.nodes.is_empty())
     }
@@ -366,6 +463,10 @@ impl<X: Pending, R: QuestRest + NpcRest + 'static, I: LoanedInventory + 'static>
         self.chats
             .get(&npc)
             .is_some_and(|l| l.state(player).is_some())
+    }
+
+    fn chaos_sanctum_cleared(&self) -> bool {
+        act4::q2::sanctum_cleared(&self.quests)
     }
 
     fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
@@ -440,9 +541,16 @@ enum LoanCall<'c> {
         path: &'c [(u32, i32, i32)],
     },
     /// Quest event 3 CHANGEDLEVEL.
-    ChangedLevel { player: UnitId, from: u32, to: u32 },
+    ChangedLevel {
+        player: UnitId,
+        from: u32,
+        to: u32,
+    },
     /// The quest part of the town-leave refresh.
-    TownLeave { player: UnitId, to: u32 },
+    TownLeave {
+        player: UnitId,
+        to: u32,
+    },
     /// The quest active test.
     NpcWantsInteract {
         player: UnitId,
@@ -451,23 +559,37 @@ enum LoanCall<'c> {
         interact: bool,
     },
     /// Jerhyn's palace NPC state.
-    JerhynState { at: (i32, i32) },
+    JerhynState {
+        at: (i32, i32),
+    },
     /// Object init 13: the quest link for `chain`.
-    ObjectLink { object: UnitId, chain: u8 },
+    ObjectLink {
+        object: UnitId,
+        chain: u8,
+    },
     /// The quest link for `chain` from monster init or item creation.
-    Link { unit: UnitId, chain: u8 },
+    Link {
+        unit: UnitId,
+        chain: u8,
+    },
     /// Radament's AI call.
-    RadamentAi { unit: UnitId },
+    RadamentAi {
+        unit: UnitId,
+    },
     /// The Summoner's AI call.
     SummonerSeen,
     /// Shenk's AI call.
-    ShenkAi { unit: UnitId },
+    ShenkAi {
+        unit: UnitId,
+    },
     /// Nihlathak's AI call.
     NihlathakAi,
     /// The Baal crab at the Worldstone portal.
     BaalToStairs,
     /// Anya's portal request.
-    AnyaPortal { unit: UnitId },
+    AnyaPortal {
+        unit: UnitId,
+    },
     /// The Golden Bird's boss choice (class, monstats flags byte).
     BossCreated {
         unit: UnitId,
@@ -475,7 +597,9 @@ enum LoanCall<'c> {
         flags: Option<u8>,
     },
     /// The council's preset hook (below level 108).
-    CouncilPreset { unit: UnitId },
+    CouncilPreset {
+        unit: UnitId,
+    },
     /// The kill parse inside the kill.
     Kill {
         victim: UnitId,
@@ -484,11 +608,34 @@ enum LoanCall<'c> {
     /// The next Arcane Sanctuary dummy object class, for preset 582.
     ArcaneObject,
     /// The Dark Wanderer's walk target.
-    WandererTarget { wanderer: UnitId },
+    WandererTarget {
+        wanderer: UnitId,
+    },
     /// The Dark Wanderer's minion hook.
-    WandererMinions { wanderer: UnitId },
+    WandererMinions {
+        wanderer: UnitId,
+    },
     /// `cain1`'s A1Q4 portal calls.
-    CainPortal { unit: UnitId, call: CainPortalCall },
+    CainPortal {
+        unit: UnitId,
+        call: CainPortalCall,
+    },
+    DrehyaPortal {
+        unit: UnitId,
+        call: CainPortalCall,
+    },
+    DrehyaUpdate,
+    /// Deletes a held item from the player's inventory (Gem Shrine upgrade).
+    DeleteItem {
+        player: UnitId,
+        item: UnitId,
+    },
+    /// Rebuilds scroll and tome skill quantities for `player`.
+    RecountTomes {
+        player: UnitId,
+    },
+    /// Town portal opened on Arreat Summit (Act V Q5 reset).
+    PortalOpened,
 }
 
 /// What a [`LoanCall`] gave back.
@@ -562,6 +709,22 @@ fn on_host<'e, X: Pending, R: QuestRest>(
             quests.npc_wants_interact(&mut w, player, npc, class, interact) == Ok(true),
         ),
         LoanCall::ArcaneObject => LoanOut::Class(act2::q6::arcane_object(quests, &mut w)),
+        LoanCall::DeleteItem { player, item } => {
+            if let Some(inv) = w.inventory.as_mut() {
+                inv.delete(&mut *w.inner.econ, player, item);
+            }
+            LoanOut::Run(QuestObjectRun::Ran)
+        }
+        LoanCall::RecountTomes { player } => {
+            if let Some(inv) = w.inventory.as_mut() {
+                inv.recount_tomes(&mut *w.inner.econ, player);
+            }
+            LoanOut::Run(QuestObjectRun::Ran)
+        }
+        LoanCall::PortalOpened => {
+            act5::q5::town_portal_opened(quests, &mut w);
+            LoanOut::Run(QuestObjectRun::Ran)
+        }
         LoanCall::WandererTarget { wanderer } => {
             LoanOut::Target(act3::wanderer_target(quests, &mut w, wanderer))
         }
@@ -584,6 +747,25 @@ fn on_host<'e, X: Pending, R: QuestRest>(
                 CainPortalAnswer::Coords(act1::q4::cain_portal_coords(quests, &mut w, unit))
             }
         }),
+        LoanCall::DrehyaPortal { unit, call } => LoanOut::Cain(match call {
+            CainPortalCall::Setup => {
+                CainPortalAnswer::Ok(act5::q3::drehya_portal_setup(quests, &mut w, unit))
+            }
+            CainPortalCall::SpawnTown => {
+                act5::q3::drehya_leaves_cave(quests, &mut w);
+                CainPortalAnswer::Ok(true)
+            }
+            CainPortalCall::SpawnOutside => {
+                CainPortalAnswer::Ok(act5::q3::drehya_spawn_outside_portal(quests, &mut w, unit))
+            }
+            CainPortalCall::Coords => {
+                CainPortalAnswer::Coords(act5::q3::drehya_portal_coords(quests, &mut w, unit))
+            }
+        }),
+        LoanCall::DrehyaUpdate => {
+            act5::q3::drehya_update(quests, &mut w);
+            LoanOut::Run(QuestObjectRun::Ran)
+        }
         LoanCall::JerhynState { at } => LoanOut::Jerhyn(q4::jerhyn_npc_state(quests, &mut w, at)),
         // The link record is found first; the link itself may already exist.
         // Chain 4 on a class-61 object runs a special case first.
@@ -782,9 +964,8 @@ pub fn init_fn(n: u8) -> Option<u32> {
     })
 }
 
-/// The quest operate functions the quest code implements (in whole, or
-/// in part for 34), by `OperateFn` index, with the function address in the
-/// table.
+/// The quest operate functions the quest code implements, by `OperateFn`
+/// index, with the function address in the table.
 pub fn operate_fn(n: u8) -> Option<u32> {
     Some(match n {
         // TowerTome.
@@ -812,8 +993,10 @@ pub fn operate_fn(n: u8) -> Option<u32> {
         25 => 0x0059_DC70,
         // WirtsBody.
         33 => 0x0058_3E70,
-        // ArcaneSanctuaryPortal: its level-dependent call.
+        // ArcaneSanctuaryPortal.
         34 => 0x0058_46B0,
+        // HellGatePortal.
+        46 => 0x0058_4750,
         // Cube / scroll / staff chests.
         39 => 0x0059_9DF0,
         40 => 0x0059_9C10,
@@ -998,22 +1181,8 @@ fn operate<W: QuestWorld>(
         25 => {
             act2::q6::orifice_operate_checked(ctl, w, o, player);
         }
-        // Only the level-dependent call is a quest call; the rest of the
-        // operate (the object module's) is handed back.
-        // Mode 0: mode 1 and the open event one frame after the animation (no
-        // quest call); an open portal runs the level-dependent call below.
-        34 if w.object_mode(o) == 0 => {
-            w.set_object_mode(o, 1);
-            let at = w.frame() + (w.object_anim_length(o) >> 8) + 1;
-            w.schedule_object_event(o, 1, at);
-            return QuestObjectRun::Ran;
-        }
-        34 => {
-            if let Some(level) = w.unit_level(o) {
-                act2::q4::portal_operate(ctl, w, level);
-            }
-            return QuestObjectRun::HandBack(c.route);
-        }
+        34 => act2::q4::portal_operate(ctl, w, o, player),
+        46 => act3::hellgate_operate(ctl, w, o, player),
         39 => {
             act2::q2::cube_chest(ctl, w, o, player);
         }
@@ -1401,6 +1570,101 @@ mod tests {
         assert_eq!(
             fx.sim.sys.hooks.items.take_quest_links(),
             vec![(UnitId(5), 23)]
+        );
+    }
+
+    #[test]
+    fn town_portal_on_arreat_summit_resets_ancients_fight_and_close_decrements() {
+        use crate::drlg::TileRect;
+        use crate::rng::Seed;
+        use crate::skills::fake::blank;
+        use crate::units::UnitType;
+        use crate::wiring::action::tests::Fx;
+        use crate::wiring::interaction::tests::Rest;
+        use crate::world::objects::ObjectTables;
+        use crate::world::quests::tables::QuestTables;
+        use d2_data::tables::{Levels, Objects};
+        use std::sync::Arc;
+
+        let mut fx = Fx::with_rooms(&[
+            (120, TileRect::new(0, 0, 8, 8)),
+            (109, TileRect::new(0, 16, 8, 8)),
+        ]);
+        fx.sim.hooks().enable_paths().expect("paths");
+        let mut objects = vec![blank::<Objects>(); 65];
+        objects[59].initfn = 11;
+        objects[59].operatefn = 15;
+        objects[59].framecnt1 = 10 << 8;
+        let mut levels = vec![blank::<Levels>(); 150];
+        levels[109].act = 4;
+        levels[120].act = 4;
+        fx.sim.create_objects(Arc::new(ObjectTables {
+            objects,
+            shrines: Vec::new(),
+            levels,
+            objgroup: Vec::new(),
+            leveldefs: Vec::new(),
+        }));
+        let qtables = QuestTables::load().expect("quest tables");
+        let mut quests = QuestControl::new(&qtables, &mut Seed::init_low(1)).expect("quests");
+        let qi = quests.find(35).expect("a5q5 chain");
+        {
+            let e = &mut quests.records[qi].extra.a5.q5;
+            e.armed = true;
+            e.altar_used = true;
+            e.fight_started = true;
+        }
+        fx.sim.hooks().quest_host = Some(Box::new(QuestLoan::<Rest> {
+            quests,
+            rest: Rest::default(),
+            tables: ItemTables::default(),
+            inv: None,
+            chats: BTreeMap::new(),
+        }));
+        let p = fx.spawn(UnitType::Player, 0, fx.a, 10, 10);
+        let (made, _) = fx.sim.with(&mut fx.game, |g, v| v.town_portal_cast(g, p));
+        assert_eq!(made, 1, "town portal cast on Arreat Summit must succeed");
+
+        let mut loan = fx
+            .sim
+            .hooks()
+            .quest_host
+            .take()
+            .unwrap()
+            .into_any()
+            .downcast::<QuestLoan<Rest>>()
+            .unwrap();
+        let e = &mut loan.quests.records[qi].extra.a5.q5;
+        assert_eq!(
+            e.portals, 1,
+            "opening TP on Arreat Summit must bump portal count"
+        );
+        assert!(
+            !e.armed && !e.fight_started,
+            "opening TP on Arreat Summit must reset Ancients fight"
+        );
+        e.altar_used = true;
+        fx.sim.hooks().quest_host = Some(loan);
+
+        fx.sim
+            .with(&mut fx.game, |g, v| v.close_player_portal(g, p));
+        let loan = fx
+            .sim
+            .hooks()
+            .quest_host
+            .take()
+            .unwrap()
+            .into_any()
+            .downcast::<QuestLoan<Rest>>()
+            .unwrap();
+        let e = &loan.quests.records[qi].extra.a5.q5;
+        assert_eq!(
+            e.portals, 0,
+            "closing TP on Arreat Summit must decrement portal count"
+        );
+        assert!(
+            e.armed,
+            "closing last TP with altar_used must re-arm Ancients"
         );
     }
 }

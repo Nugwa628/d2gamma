@@ -347,14 +347,6 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> InvDesk<'_, '_, H, R> {
         out
     }
 
-    /// Repair of a broken item, steps
-    /// 1 and 2's list entry: item flag 0x200 set and 0x100 cleared, the item
-    /// appended to its owner's update list (the deferred S→C 0x7D
-    /// follows in the update pass). The
-    /// durability (step 3) is the caller's.
-    ///
-    /// TODO: the stat link and refresh,
-    /// the set-item update and the weapon bookkeeping are not run here.
     pub fn repair_broken_item(&mut self, item: UnitId) {
         let Some(d) = self.state.items.get_mut(&item) else {
             return;
@@ -362,21 +354,45 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> InvDesk<'_, '_, H, R> {
         d.flags =
             (d.flags | crate::items::moves::iflag::REPAIRED) & !crate::items::moves::iflag::BROKEN;
         let owner = d.inv;
+        let mode = d.mode;
+        let loc = d.body_loc;
         let guid = self.guid_of(item);
-        if let Some(o) = owner.and_then(|u| self.owner_of(u)) {
-            self.with_inv(o, |inv, _| inv.push_update(guid));
-        }
-        // Owner refresh (step 2): the update pass runs.
+        self.sync_out();
         if let Some(u) = owner {
+            if !matches!(
+                loc,
+                crate::items::inventory::body::SWAP_RIGHT
+                    | crate::items::inventory::body::SWAP_LEFT
+            ) {
+                self.weapon_link_on(u, item, true);
+                if mode == 1
+                    || (mode == 0
+                        && crate::items::inventory::active_inventory_item(
+                            self,
+                            self.tables,
+                            item,
+                            u,
+                        ))
+                {
+                    self.link_item_stats(u, item);
+                }
+            }
+            if self.state.equip_rules {
+                self.run_inventory_pass(u, false);
+            }
+            if let Some(o) = self.owner_of(u) {
+                self.with_inv(o, |inv, _| inv.push_update(guid));
+            }
             crate::items::inventory::InvWorld::owner_refresh(self, u);
+            if self.state.equip_rules {
+                self.run_set_item_update(u, item, 0, 0);
+                self.run_weapon_bookkeeping(u);
+            }
         }
         self.sync_out();
         self.flush_equip();
     }
 
-    /// The break on the inventory model (a weapon or armor whose durability
-    /// hit 0; the item's stat 72 := 0 and its 0x3E are the action wiring's):
-    /// flag 0x100, the owner's update list entry, the owner refresh.
     pub fn break_item(&mut self, item: UnitId) {
         let Some(d) = self.state.items.get_mut(&item) else {
             return;
@@ -385,17 +401,24 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> InvDesk<'_, '_, H, R> {
         let owner = d.inv;
         let equipped = d.mode == 1;
         let guid = self.guid_of(item);
-        // The weapon-in-use unlink and the deactivation
-        // of an item in mode 1: its stat list leaves the owner.
+        self.sync_out();
         if let (Some(u), true) = (owner, equipped) {
             self.weapon_link_on(u, item, false);
             self.unlink_item_stats(u, item);
+        }
+        if let Some(u) = owner {
+            if self.state.equip_rules {
+                self.run_inventory_pass(u, false);
+            }
         }
         if let Some(o) = owner.and_then(|u| self.owner_of(u)) {
             self.with_inv(o, |inv, _| inv.push_update(guid));
         }
         if let Some(u) = owner {
             crate::items::inventory::InvWorld::owner_refresh(self, u);
+            if self.state.equip_rules {
+                self.run_set_item_update(u, item, 1, 1);
+            }
         }
         self.sync_out();
         self.flush_equip();
@@ -432,5 +455,266 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> InvDesk<'_, '_, H, R> {
                 self.state.errors.push(InvError::Economy(e.into()));
             }
         }
+    }
+
+    /// Attack-end depleted quiver/throwable cleanup: break magic+ weapons at 0 qty or remove and auto-reload.
+    pub fn attack_cleanup(&mut self, player: UnitId) {
+        use crate::items::inventory::{body, mode, page, ty};
+        use crate::items::moves::{iflag, Owner};
+
+        const STAT_QUANTITY: u16 = 70;
+        const STAT_ITEM_THROWABLE: u16 = 125;
+        const QUALITY_MAGIC: u8 = 4;
+
+        if self.econ.units.get(player).map(|r| r.ty) != Some(crate::units::UnitType::Player) {
+            return;
+        }
+        if !self.state.inventories.contains_key(&player) {
+            return;
+        }
+        let owner = Owner::player(self.guid_of(player));
+        let saved_left = self.rest.mouse_skill(owner, true);
+        let saved_right = self.rest.mouse_skill(owner, false);
+
+        for loc in [body::RIGHT_HAND, body::LEFT_HAND] {
+            let Some(item) = self
+                .state
+                .inventories
+                .get(&player)
+                .and_then(|inv| inv.body_item(loc))
+            else {
+                continue;
+            };
+            let Some(d) = self.state.items.get(&item).copied() else {
+                continue;
+            };
+            let Some(rec) = self.tables.item(d.record).copied() else {
+                continue;
+            };
+            let itype = usize::try_from(rec.type_)
+                .ok()
+                .and_then(|t| self.econ.tables.itemtypes.get(t));
+            let stackable = rec.stackable != 0;
+            let throwable = itype.is_some_and(|t| t.throwable != 0);
+            let throw_stat = self.econ.stats.unit_total(item, STAT_ITEM_THROWABLE, 0) != 0;
+            let qty = self.econ.stats.unit_total(item, STAT_QUANTITY, 0);
+            if !(stackable || throwable || throw_stat) || qty > 0 {
+                continue;
+            }
+            if throw_stat {
+                self.econ
+                    .stats
+                    .unit_set(&mut *self.econ.hooks, item, STAT_QUANTITY, 0, 0);
+                continue;
+            }
+            let magic_or_better = self
+                .econ
+                .items
+                .get(item)
+                .is_some_and(|it| it.quality >= QUALITY_MAGIC);
+            if self.tables.is_type(d.record, ty::WEAP) && magic_or_better {
+                if d.flags & iflag::BROKEN == 0 {
+                    self.break_item(item);
+                    let _ = crate::units::sound::queue_sound(self.econ.game, player, 9, None);
+                }
+                continue;
+            }
+            let reload = itype.is_some_and(|t| t.reload != 0);
+            let guid = self.guid_of(item);
+            if let Err(e) = crate::items::moves::handlers::exhaust_stack(self, owner, guid) {
+                self.state.errors.push(InvError::Move(e));
+                continue;
+            }
+            if reload {
+                let replacement = self.state.inventories.get(&player).and_then(|inv| {
+                    inv.items().iter().copied().find(|&cand| {
+                        cand != item
+                            && self.state.items.get(&cand).is_some_and(|cd| {
+                                cd.mode == mode::STORED
+                                    && cd.page == page::INVENTORY
+                                    && cd.record == d.record
+                                    && cd.flags & iflag::BROKEN == 0
+                            })
+                            && self.econ.stats.unit_total(cand, STAT_QUANTITY, 0) > 0
+                    })
+                });
+                if let Some(cand) = replacement {
+                    let cand_guid = self.guid_of(cand);
+                    if let Err(e) = crate::items::moves::handlers::equip_stored_to_body(
+                        self, owner, cand_guid, loc,
+                    ) {
+                        self.state.errors.push(InvError::Move(e));
+                    }
+                }
+            }
+        }
+
+        if self.state.equip_rules {
+            for (left, saved) in [(true, saved_left), (false, saved_right)] {
+                let Some(sk) = saved else { continue };
+                if sk.0 != 0
+                    && self.rest.has_skill_owned(owner, sk)
+                    && self.rest.mouse_skill(owner, left) != Some(sk)
+                    && !matches!(self.rest.skill_use_state(owner, sk), 2 | 7)
+                {
+                    self.rest.select_skill(owner, left, sk);
+                }
+            }
+        }
+    }
+
+    /// Attack-end zero-durability weapon break check across equipped body slots.
+    pub fn weapon_cleanup(&mut self, player: UnitId) {
+        use crate::items::inventory::{mode, node, ty};
+        use crate::items::moves::{iflag, MovePending};
+
+        const STAT_DURABILITY: u16 = 72;
+
+        if self.econ.units.get(player).map(|r| r.ty) != Some(crate::units::UnitType::Player) {
+            return;
+        }
+        let limit = self
+            .state
+            .inventories
+            .get(&player)
+            .map_or(0, |inv| inv.items().len());
+        for _ in 0..=limit {
+            let to_break = self.state.inventories.get(&player).and_then(|inv| {
+                inv.items().iter().copied().find(|&item| {
+                    let Some(d) = self.state.items.get(&item) else {
+                        return false;
+                    };
+                    if d.node_kind != node::BODY
+                        || d.mode != mode::EQUIPPED
+                        || !matches!(d.body_loc, 1..=10)
+                        || d.flags & iflag::BROKEN != 0
+                    {
+                        return false;
+                    }
+                    if !self.tables.is_type(d.record, ty::WEAP) {
+                        return false;
+                    }
+                    if !self.merge_allowed(self.guid_of(item)) {
+                        return false;
+                    }
+                    self.econ.stats.unit_total(item, STAT_DURABILITY, 0) <= 0
+                })
+            });
+            let Some(item) = to_break else {
+                break;
+            };
+            self.break_item(item);
+            let _ = crate::units::sound::queue_sound(self.econ.game, player, 9, None);
+        }
+    }
+
+    /// Item timer event 3: self-repair durability (stat 252) or replenish quantity (stat 253).
+    pub fn run_item_replenish(&mut self, item: UnitId) {
+        if !self.state.items.contains_key(&item) {
+            return;
+        }
+        struct DeskReplenish<'x, 'd, 'a, H, R: ?Sized> {
+            desk: &'x mut InvDesk<'d, 'a, H, R>,
+            item: UnitId,
+        }
+        impl<H: LifecycleHooks, R: InvRest + ?Sized> crate::units::replenish::ReplenishItem
+            for DeskReplenish<'_, '_, '_, H, R>
+        {
+            fn frame(&self) -> i32 {
+                self.desk.econ.game.frame
+            }
+            fn tick_rate(&self) -> crate::tick::TickRate {
+                self.desk.econ.game.tick_rate
+            }
+            fn total(&self, stat: u16) -> i32 {
+                self.desk.econ.stats.unit_total(self.item, stat, 0)
+            }
+            fn set_base(&mut self, stat: u16, value: i32) {
+                let e = &mut *self.desk.econ;
+                e.stats.unit_set(&mut *e.hooks, self.item, stat, value, 0);
+            }
+            fn broken(&self) -> bool {
+                self.desk
+                    .state
+                    .items
+                    .get(&self.item)
+                    .is_some_and(|d| d.flags & crate::items::moves::iflag::BROKEN != 0)
+            }
+            fn has_durability(&self) -> bool {
+                let g = self.desk.guid_of(self.item);
+                crate::items::moves::MovePending::merge_allowed(self.desk, g)
+            }
+            fn max_durability(&self) -> i32 {
+                self.desk.econ.stats.unit_total(self.item, 73, 0)
+            }
+            fn stackable(&self) -> bool {
+                self.desk
+                    .state
+                    .items
+                    .get(&self.item)
+                    .and_then(|d| self.desk.tables.item(d.record))
+                    .is_some_and(|r| r.stackable != 0)
+            }
+            fn max_stack(&self) -> i32 {
+                let base = self
+                    .desk
+                    .state
+                    .items
+                    .get(&self.item)
+                    .and_then(|d| self.desk.tables.item(d.record))
+                    .map_or(0, |r| r.maxstack as i32);
+                base.wrapping_add(self.desk.econ.stats.unit_total(self.item, 254, 0))
+            }
+            fn notify_owner(&mut self, stat: u16, value: i32) {
+                let owner_guid = self
+                    .desk
+                    .state
+                    .items
+                    .get(&self.item)
+                    .map(|d| d.owner_guid)
+                    .filter(|&g| g != crate::items::inventory::NO_GUID);
+                let Some(og) = owner_guid else {
+                    return;
+                };
+                if self
+                    .desk
+                    .econ
+                    .game
+                    .lists
+                    .find_unit(crate::units::UnitType::Player, og)
+                    .is_some()
+                {
+                    let guid = self.desk.guid_of(self.item);
+                    let msg = crate::units::messages::update_item_stat(guid, stat, value, 0);
+                    crate::items::moves::MovePending::send(
+                        self.desk,
+                        crate::items::moves::Owner::player(og),
+                        msg.to_vec(),
+                    );
+                }
+            }
+            fn repair(&mut self) {
+                self.desk.repair_broken_item(self.item);
+                let max = self.max_durability();
+                if max > 0 {
+                    self.set_base(crate::units::replenish::STAT_DURABILITY, max);
+                    self.notify_owner(crate::units::replenish::STAT_DURABILITY, max);
+                }
+            }
+            fn reschedule(&mut self, frame: i32) {
+                if let Err(e) = self.desk.econ.game.schedule_event(
+                    self.item,
+                    EVENT_REPLENISH,
+                    frame,
+                    None,
+                    0,
+                    0,
+                ) {
+                    self.desk.state.errors.push(InvError::Economy(e.into()));
+                }
+            }
+        }
+        let mut host = DeskReplenish { desk: self, item };
+        crate::units::replenish::handler(&mut host);
     }
 }

@@ -5,7 +5,7 @@
 use d2_proto::client::EntityAction;
 
 use super::menu_box::{MenuBox, MenuError, MenuParams};
-use super::npc::STR_IDENTIFY;
+use super::npc::{STR_IDENTIFY, STR_RESPEC};
 use super::PanelOutput;
 use crate::ui::layout::NpcMenuRecord;
 use crate::ui::messages::{msg_u32s, Metrics};
@@ -37,6 +37,10 @@ pub enum NpcMenuHandler {
     P2,
     /// The option slot's handler.
     Slot(usize),
+    /// The respec confirmation's OK.
+    RespecOk,
+    /// The respec confirmation's cancel: the menu again.
+    MenuBack,
 }
 
 /// What the menu captions read.
@@ -135,9 +139,9 @@ pub fn slot_caption(
             };
             (Caption::Text(t), Some(3))
         }
-        11168 => {
+        STR_RESPEC => {
             if !ctx.quest41_bit0 && (ctx.quest41_bit1 || ctx.difficulty == 2) {
-                (Caption::Text(strings(11168)), None)
+                (Caption::Text(strings(STR_RESPEC)), None)
             } else {
                 (Caption::Skip, None)
             }
@@ -246,6 +250,39 @@ pub fn build_npc_menu(
     )?;
     b.layout(frame.0, frame.1, m)?;
     Ok(NpcMenuBuild::Built { send, bx: b })
+}
+
+/// `ok`.
+pub const STR_OK: u16 = 3401;
+
+/// Akara's confirmation of the reset.
+pub fn respec_box(
+    anchor: (i32, i32),
+    strings: &dyn Fn(u16) -> Vec<u16>,
+    frame: (i32, i32),
+    m: &dyn Metrics,
+) -> Result<MenuBox<NpcMenuHandler>, MenuError> {
+    let mut b = MenuBox::new(
+        anchor,
+        MenuParams {
+            p1: Some(NpcMenuHandler::MenuBack),
+            p2: Some(NpcMenuHandler::P2),
+            p5: true,
+            p9: 1,
+            ..Default::default()
+        },
+    )
+    .expect("p1 is set");
+    b.set_style(1);
+    b.add_item(&strings(STR_RESPEC), 21, 0, 4, 1, None, false, m)?;
+    for (string, handler) in [
+        (STR_OK, NpcMenuHandler::RespecOk),
+        (STR_BACK, NpcMenuHandler::MenuBack),
+    ] {
+        b.add_item(&strings(string), 15, 0, 0, 1, Some(handler), true, m)?;
+    }
+    b.layout(frame.0, frame.1, m)?;
+    Ok(b)
 }
 
 /// Hire box size and list size.

@@ -75,7 +75,7 @@ fn live_canvas_round_trip_preserves_controls_and_fixed_draws() {
             width: 800,
             height: 1600,
         },
-        FrameSize::D2RUST,
+        FrameSize::D2GAMMA,
     ] {
         f.set_canvas(frame);
         assert_eq!(f.controls(), controls);

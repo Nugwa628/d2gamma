@@ -23,7 +23,7 @@ pub struct FileEntry {
 /// The parsed `report.json`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Manifest {
-    /// The game's version (`D2RUST_VERSION`, four dotted numbers).
+    /// The game's version (`D2GAMMA_VERSION`, four dotted numbers).
     pub game_version: String,
     /// The launcher's version, when the launcher added it.
     pub launcher_version: Option<String>,

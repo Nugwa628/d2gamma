@@ -13,6 +13,7 @@ use super::{Pending, View};
 pub const SCAN6_RANGE: i32 = 49;
 /// Scan 5 range of the not-evil main search (35 is in).
 pub const SCAN5_RANGE: i32 = 35;
+const SCAN11_RANGE: i32 = 48;
 /// State 146 (`invis`).
 pub const STATE_INVIS: u32 = 146;
 /// Unit flag 0x4.
@@ -398,7 +399,7 @@ impl<X: Pending> View<'_, X> {
     /// setter clears the target unit, and the trial's points
     /// stay. Its point count. The game always runs the
     /// trial; the fallback
-    /// without the path provider (trial not run, main kept) is D2RUST's own
+    /// without the path provider (trial not run, main kept) is D2Gamma's own
     /// and reached only by harnesses, the full engine always has one.
     fn trial_path_points(&mut self, game: &mut Game, unit: UnitId, main: UnitId) -> u32 {
         use crate::path::record::TargetUnit;
@@ -462,6 +463,37 @@ impl<X: Pending> View<'_, X> {
                 || self.threat(c) < 2
                 || d >= best.map_or(NONE_D, |(_, bd)| bd)
                 || self.line_blocked(game, c, unit)
+            {
+                continue;
+            }
+            best = Some((c, d));
+        }
+        best
+    }
+
+    pub(crate) fn scan11(
+        &mut self,
+        game: &mut Game,
+        unit: UnitId,
+        exclude: UnitId,
+        ai: Option<&AiStore>,
+    ) -> Option<(UnitId, i32)> {
+        let at = self.h.path_position(unit);
+        let mut best: Option<(UnitId, i32)> = None;
+        for c in self.near_room_units_with_clients(game, unit) {
+            if c == exclude
+                || !self.living_actor(c)
+                || self.units.get(c).map_or(0, |r| r.flags) & UNIT_FLAG_4 == 0
+                || !self.hostile_live(game, ai, unit, c)
+            {
+                continue;
+            }
+            let size = self.path_size(c);
+            let d = crate::monsters::ai::distance_full_size(self.h.path_position(c), size, at);
+            if d > SCAN11_RANGE
+                || self.threat(c) < 2
+                || d >= best.map_or(NONE_D, |(_, bd)| bd)
+                || !self.can_reach_directly(game, unit, c)
             {
                 continue;
             }

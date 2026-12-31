@@ -1,5 +1,5 @@
 //! The remote link: the bridge's server is a game on a game server
-//! (`d2rust-node`) on the network (built with the `online` feature).
+//! (`d2gamma-node`) on the network (built with the `online` feature).
 //!
 //! The in-process link runs a server frame when the bridge pumps it. A
 //! remote server runs on its own clock and sends its frames as they

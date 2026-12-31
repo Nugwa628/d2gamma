@@ -7,7 +7,7 @@ use super::*;
 use crate::items::{q, ItemRequest};
 use crate::wiring::economy::{EconomyQuests, ItemSpawn, QuestRest};
 use crate::world::quests::{
-    act1, bit, PlayerQuests, QuestChain, QuestControl, QuestTables, QuestWorld, UnitKind,
+    act1, bit, PlayerQuests, QuestControl, QuestTables, QuestWorld, UnitKind,
 };
 
 /// The rest of the quests' world: one player's quest records, an
@@ -51,9 +51,6 @@ impl QuestRest for Rest {
         0
     }
     fn set_player_byte_4c(&mut self, _: UnitId, _: u8) {}
-    fn quest_chain(&mut self, _: UnitId) -> Option<&mut QuestChain> {
-        None
-    }
     fn unit_act(&self, _: UnitId) -> Option<u8> {
         Some(0)
     }

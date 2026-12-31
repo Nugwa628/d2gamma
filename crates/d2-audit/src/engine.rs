@@ -1,5 +1,5 @@
 //! The replay seam: an engine re-runs one game from its journal (N17, the
-//! journal crate's replay engine on D2RUST's own game build) and tells the
+//! journal crate's replay engine on D2Gamma's own game build) and tells the
 //! audit what it found. The audit decides what that means: which saves
 //! the main server stored differ, which characters were affected, a cheat
 //! or a determinism bug.

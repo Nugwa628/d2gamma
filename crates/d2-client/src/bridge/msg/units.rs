@@ -519,11 +519,17 @@ pub(crate) fn setup_stats(u: &mut ClientUnit, s: &MonsterSetup, difficulty: u8, 
     u.stats.insert(68, 100);
     u.stats.insert(67, 75);
     u.stats.insert(69, 100);
+    setup_resistances(u, s, difficulty);
+    u.stats.insert(7, 0x6400);
+    u.stats.insert(6, 0x6400);
+}
+
+/// The class's resistances at `difficulty`.
+pub(crate) fn setup_resistances(u: &mut ClientUnit, s: &MonsterSetup, difficulty: u8) {
+    let d = usize::from(difficulty.min(2));
     for (stat, res) in [36u16, 37, 39, 41, 43, 45].into_iter().zip(s.res) {
         u.stats.insert(stat, i32::from(res[d] as i16));
     }
-    u.stats.insert(7, 0x6400);
-    u.stats.insert(6, 0x6400);
 }
 
 /// Step 6.6: the unit flags from `monstats2`: 0x2 := `isSel`, 0x20 :=

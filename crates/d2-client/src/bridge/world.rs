@@ -73,7 +73,7 @@ pub struct ModeRequest {
 }
 
 /// The last cast request (codes 0x15 / 0x16) a unit's mode machine ran:
-/// D2RUST bookkeeping (no base-game field). The base game starts the cast's client
+/// D2Gamma bookkeeping (no base-game field). The base game starts the cast's client
 /// effects inside the request itself, so
 /// a later request in the same tick (a 0x13 soft hit) must not hide it
 /// from the effect layer the way it replaces `last_mode_request`.
@@ -160,7 +160,7 @@ pub struct ItemRecord {
     /// The owner of 0x9D.
     pub owner: Option<UnitKey>,
     pub stream: Vec<u8>,
-    /// D2RUST's own, unverified: [`ClientWorld::store_serial`] when this
+    /// D2Gamma's own, unverified: [`ClientWorld::store_serial`] when this
     /// store-shown record (action 0x0B) arrived; 0 for every other
     /// action. Lets the shop panel tell the items of the current trade
     /// from those of an earlier one.
@@ -263,7 +263,7 @@ pub struct ClientUnit {
     /// How many times the position check took the server's point for the
     /// local player while the play preview predicts its walk
     /// (`check::Checked::Followed`): the prediction snaps on a change.
-    /// D2RUST's own, PROVISIONAL; settled by a capture of the client
+    /// D2Gamma's own, PROVISIONAL; settled by a capture of the client
     /// state over a held walk.
     pub follows: u32,
     /// Stat list layer 0 base values.
@@ -276,7 +276,7 @@ pub struct ClientUnit {
     pub seed: Option<(u32, u32)>,
     /// How many times the unit seed was set anew rather than stepped (a
     /// client do's):
-    /// D2RUST bookkeeping (no base-game field), so a follower of the seed
+    /// D2Gamma bookkeeping (no base-game field), so a follower of the seed
     /// (`audio::driver::ClientSeed`) sees a re-derived seed that equals
     /// the value it last read.
     pub seed_sets: u32,
@@ -287,7 +287,7 @@ pub struct ClientUnit {
     /// the update the base game runs it before ([`ClientWorld::late_input`]): effects
     /// it starts count their age from one tick earlier.
     pub request_late: bool,
-    /// How many mode requests the unit has had: D2RUST
+    /// How many mode requests the unit has had: D2Gamma
     /// bookkeeping (no base-game field), so a reader can tell a new request
     /// from a repeat of the same one.
     pub mode_requests: u32,
@@ -296,7 +296,7 @@ pub struct ClientUnit {
     /// The last hit overlay created on the unit
     /// ([`HitOverlay`]), for the effect layer to draw.
     pub last_hit_overlay: Option<HitOverlay>,
-    /// How many hit overlays the unit has had: D2RUST bookkeeping (no base-game
+    /// How many hit overlays the unit has had: D2Gamma bookkeeping (no base-game
     /// field), so a reader can tell a new one from the one already seen.
     pub hit_overlays: u32,
     /// The hit flash counter U +0x58:
@@ -309,43 +309,43 @@ pub struct ClientUnit {
     /// is armed: the pre-pass colour is blue for it.
     pub hit_flash_interact: bool,
     /// A player's last mode request other than a 0x13 soft hit, with its
-    /// `mode_requests` count: D2RUST bookkeeping (no base-game field). The
+    /// `mode_requests` count: D2Gamma bookkeeping (no base-game field). The
     /// base game resets the path and
     /// sets a mode for every code but 0x13, which only starts the hit
     /// overlay and sound: a soft hit in the same tick or later
     /// leaves the facing, path and skill sequence of the request before it.
     pub last_path_request: Option<(ModeRequest, u32)>,
-    /// How many 0x15 placements moved the unit: D2RUST bookkeeping, so the
+    /// How many 0x15 placements moved the unit: D2Gamma bookkeeping, so the
     /// view can tell a teleport (no turn in the base game) from a walk step.
     pub placements: u32,
     /// How many times the mode set restarted the unit's animation
-    /// ([`super::monster_anim::mode_init`]): D2RUST
+    /// ([`super::monster_anim::mode_init`]): D2Gamma
     /// bookkeeping, so the sound pass sees a restart whose mode changes
     /// cancel out within one frame (2 → 1 → 2).
     pub anim_restarts: u32,
     /// How many of those restarts changed the mode (returns 1
     /// only for a mode other than the unit's, and only then does
-    /// run the mode sounds): D2RUST bookkeeping.
+    /// run the mode sounds): D2Gamma bookkeeping.
     pub mode_changes: u32,
     /// How many mode ends ([`super::monster_anim::mode_end`])
-    /// of the unit's own update set a mode: D2RUST bookkeeping, so the sound
+    /// of the unit's own update set a mode: D2Gamma bookkeeping, so the sound
     /// pass can tell a walk the update ended (its path arrived) from one a
     /// server message stopped.
     pub mode_ends: u32,
     /// The path direction (+0x64) a monster of set S was created with
-    /// (D2RUST bookkeeping: the model holds no
+    /// (D2Gamma bookkeeping: the model holds no
     /// client path record): 6 bits.
     pub path_dir: Option<u8>,
     /// A player's pending turn: the new direction and the turn step
     /// (path +0x65, +0x66) that `critter_path::face_point` set; the player
     /// update turns `path_dir` toward it.
     pub path_turn: Option<(u8, u8)>,
-    /// D2RUST bookkeeping: the single-player copy already ran this tick's
+    /// D2Gamma bookkeeping: the single-player copy already ran this tick's
     /// turn of a walking player ([`super::critter_path::player_aim`]), so
     /// the next player update skips its own (one turn per tick).
     pub copy_turned: bool,
     /// How many times `critter_path::face_point` turned this player
-    /// (D2RUST bookkeeping: the walk prediction adopts a later turn as its
+    /// (D2Gamma bookkeeping: the walk prediction adopts a later turn as its
     /// facing, B025).
     pub faces: u32,
     /// The target the client skill start left on the unit's path: a
@@ -354,7 +354,7 @@ pub struct ClientUnit {
     pub cast_target: Option<CastTarget>,
     /// The player path's target point (+0x10 / +0x12): the point of the
     /// last walk to a point or skill start.
-    /// D2RUST's own bookkeeping for the cstate dump.
+    /// D2Gamma's own bookkeeping for the cstate dump.
     pub path_target: Option<(u16, u16)>,
     /// A walk to a unit: the path target follows the unit's point.
     pub path_follow: Option<UnitKey>,
@@ -606,7 +606,7 @@ impl ClientUnit {
 
     /// Dead: player mode 0 or 0x11, monster mode 0 or 0xC.
     /// PROVISIONAL (settled once the flag setter's and clear's callers
-    /// are known): D2RUST keeps no flag 0x10000 and reads the mode alone, which
+    /// are known): D2Gamma keeps no flag 0x10000 and reads the mode alone, which
     /// differs from the base game only for a dead unit that a request moves to
     /// another mode without the clear.
     pub fn is_dead(&self) -> bool {
@@ -632,7 +632,7 @@ pub struct ActLoad {
 }
 
 /// A session message the loading flow cares about, in arrival order
-/// (L9, L10). D2RUST's own: the model keeps edges
+/// (L9, L10). D2Gamma's own: the model keeps edges
 /// only, so a repeated same-act 0x03 or a 0x05 / 0x04 pair inside one
 /// frame would otherwise be lost.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -713,7 +713,7 @@ pub struct PetRecord {
 /// `PingState`: the fields 0x8F writes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PingState {
-    /// Last round trip in ms (0 until a 0x8F; D2RUST sends
+    /// Last round trip in ms (0 until a 0x8F; D2Gamma sends
     /// no ping, so it stays 0).
     pub rtt: u32,
     pub samples: u32,
@@ -872,7 +872,7 @@ impl RoomUnits {
 pub const MAX_PREDICTION_CELLS: i32 = 32;
 
 /// The play preview's walk prediction of the local player as the
-/// position check sees it ([`ClientWorld::local_walk`]). D2RUST's own,
+/// position check sees it ([`ClientWorld::local_walk`]). D2Gamma's own,
 /// unverified. PROVISIONAL; settled by a capture of the client state
 /// over a held walk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -948,6 +948,16 @@ impl ClientWorld {
         }
     }
 
+    /// Monotonic cache-invalidation revision bumped on world-state mutations.
+    pub fn bump_state_rev(&mut self) {
+        self.state_rev = self.state_rev.wrapping_add(1);
+    }
+
+    /// Monotonic cache-invalidation revision bumped on local-player-only mutations.
+    pub fn bump_local_rev(&mut self) {
+        self.local_rev = self.local_rev.wrapping_add(1);
+    }
+
     /// The graphics-ready flags of the draw that follows this tick's
     /// update: the recorded frame of the latest drawn tick at or before
     /// [`Self::server_ticks`] (a tick without a frame keeps the flags of
@@ -966,7 +976,7 @@ impl GfxReady {
 }
 
 /// The client world model.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct ClientWorld {
     /// Transient server-published script values for the mod HUD, bounded by the wire service.
     pub synced_values: BTreeMap<String, i32>,
@@ -984,6 +994,10 @@ pub struct ClientWorld {
     pub session_log: Vec<SessionMark>,
     /// Bridge frames run.
     pub frames: u64,
+    /// Monotonic revision bumped when world state changes (ignored by `PartialEq`).
+    pub state_rev: u64,
+    /// Monotonic revision bumped on local-player-only mutations (ignored by `PartialEq`).
+    pub local_rev: u64,
     /// The view draws no players and no monsters ([`Self::view_units`]):
     /// a game shown as a scene (`world_view::scene_view`).
     pub actors_hidden: bool,
@@ -1001,10 +1015,10 @@ pub struct ClientWorld {
     /// The animation lookup the item tips' speed line queries;
     /// a handle like `item_tables`.
     pub tip_anims: super::player_anim::PlayerAnimsRef,
-    /// D2RUST's own, unverified: S→C 0x9C action 0x0B records received (the
+    /// D2Gamma's own, unverified: S→C 0x9C action 0x0B records received (the
     /// store items a trade open shows).
     pub store_serial: u32,
-    /// D2RUST's own: the order the state bits were turned on in (a counter per
+    /// D2Gamma's own: the order the state bits were turned on in (a counter per
     /// that set a new bit). The state sounds of a unit new to
     /// the sound layer follow it: the base game requests them in packet order, at
     /// unit creation.
@@ -1041,14 +1055,14 @@ pub struct ClientWorld {
     pub units: BTreeMap<UnitKey, ClientUnit>,
     pub local_player: Option<UnitKey>,
     /// The local player's predicted precise (16.16) position, set by the
-    /// play preview's walk prediction each frame (D2RUST bookkeeping,
+    /// play preview's walk prediction each frame (D2Gamma bookkeeping,
     /// `None` without one). The model's own position of the local player
     /// is the last point the server gave it, which the walk leaves behind;
     /// what the base-game client unit's own position is. Read where a unit
     /// faces the local player or the local player faces a target (B025).
     pub local_predicted: Option<(u32, u32)>,
     /// The server monsters that faced the local player in this frame's
-    /// update pass, with the new direction the face gave them (D2RUST
+    /// update pass, with the new direction the face gave them (D2Gamma
     /// bookkeeping). The base game steps the local player in its player update,
     /// before the monsters; the play preview's walk runs after the bridge
     /// frame, so these faces saw last tick's position and are redone with
@@ -1147,7 +1161,7 @@ pub struct ClientWorld {
     pub unit_origin: Option<UnitOrigin>,
     /// The running screen shake (one at a time,
     /// restarts it), started on server tick `start_tick` (the
-    /// D2RUST time base); `None` before the first.
+    /// D2Gamma time base); `None` before the first.
     pub shake: Option<ShakeStart>,
     /// Client updates that ran the DRLG part
     /// (last paragraph: += 1 first, level free on every
@@ -1213,6 +1227,175 @@ pub struct ClientWorld {
     /// a client-only unit (set C).
     pub freed: Vec<(UnitKey, bool)>,
 }
+
+impl PartialEq for ClientWorld {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            synced_values,
+            ui_variables,
+            session_total,
+            view_ready,
+            gfx_ready,
+            session_log,
+            frames,
+            state_rev: _,
+            local_rev: _,
+            actors_hidden,
+            item_tables,
+            rules,
+            class_vitals,
+            stat_ops,
+            tip_anims,
+            store_serial,
+            state_on_seq,
+            state_on_next,
+            server_ticks,
+            tick_rate,
+            server_frame,
+            late_input,
+            corpse_tables,
+            local_places,
+            placed_units,
+            units,
+            local_player,
+            local_predicted,
+            local_faces,
+            interact_npc,
+            palshift_classes,
+            difficulty,
+            expansion,
+            ladder,
+            game_flags,
+            act,
+            in_game,
+            unloaded,
+            exit_requested,
+            connected,
+            ping,
+            pet_palette,
+            belt_ready,
+            rooms_in_sight,
+            outgoing,
+            local_walk,
+            local_turn,
+            use_cursor,
+            pets,
+            act_loads,
+            palette_act,
+            drlg,
+            active_rooms,
+            room_units,
+            lights,
+            cast_lights,
+            overlay_lights,
+            overlay_stamp,
+            hit_overlays,
+            unit_origin,
+            shake,
+            drlg_updates,
+            skill_lock,
+            room_allied,
+            environment,
+            env_period_cache,
+            eclipse_pending,
+            skill_tree_flag,
+            overrides,
+            quest_availability,
+            quest_player,
+            quest_game,
+            quest_status,
+            quest_counters,
+            rooms_loaded,
+            roster,
+            roster_inactive,
+            weapon_set,
+            item_table_ext,
+            objclient,
+            freed,
+        } = self;
+        *synced_values == other.synced_values
+            && *ui_variables == other.ui_variables
+            && *session_total == other.session_total
+            && *view_ready == other.view_ready
+            && *gfx_ready == other.gfx_ready
+            && *session_log == other.session_log
+            && *frames == other.frames
+            && *actors_hidden == other.actors_hidden
+            && *item_tables == other.item_tables
+            && *rules == other.rules
+            && *class_vitals == other.class_vitals
+            && *stat_ops == other.stat_ops
+            && *tip_anims == other.tip_anims
+            && *store_serial == other.store_serial
+            && *state_on_seq == other.state_on_seq
+            && *state_on_next == other.state_on_next
+            && *server_ticks == other.server_ticks
+            && *tick_rate == other.tick_rate
+            && *server_frame == other.server_frame
+            && *late_input == other.late_input
+            && *corpse_tables == other.corpse_tables
+            && *local_places == other.local_places
+            && *placed_units == other.placed_units
+            && *units == other.units
+            && *local_player == other.local_player
+            && *local_predicted == other.local_predicted
+            && *local_faces == other.local_faces
+            && *interact_npc == other.interact_npc
+            && *palshift_classes == other.palshift_classes
+            && *difficulty == other.difficulty
+            && *expansion == other.expansion
+            && *ladder == other.ladder
+            && *game_flags == other.game_flags
+            && *act == other.act
+            && *in_game == other.in_game
+            && *unloaded == other.unloaded
+            && *exit_requested == other.exit_requested
+            && *connected == other.connected
+            && *ping == other.ping
+            && *pet_palette == other.pet_palette
+            && *belt_ready == other.belt_ready
+            && *rooms_in_sight == other.rooms_in_sight
+            && *outgoing == other.outgoing
+            && *local_walk == other.local_walk
+            && *local_turn == other.local_turn
+            && *use_cursor == other.use_cursor
+            && *pets == other.pets
+            && *act_loads == other.act_loads
+            && *palette_act == other.palette_act
+            && *drlg == other.drlg
+            && *active_rooms == other.active_rooms
+            && *room_units == other.room_units
+            && *lights == other.lights
+            && *cast_lights == other.cast_lights
+            && *overlay_lights == other.overlay_lights
+            && *overlay_stamp == other.overlay_stamp
+            && *hit_overlays == other.hit_overlays
+            && *unit_origin == other.unit_origin
+            && *shake == other.shake
+            && *drlg_updates == other.drlg_updates
+            && *skill_lock == other.skill_lock
+            && *room_allied == other.room_allied
+            && *environment == other.environment
+            && *env_period_cache == other.env_period_cache
+            && *eclipse_pending == other.eclipse_pending
+            && *skill_tree_flag == other.skill_tree_flag
+            && *overrides == other.overrides
+            && *quest_availability == other.quest_availability
+            && *quest_player == other.quest_player
+            && *quest_game == other.quest_game
+            && *quest_status == other.quest_status
+            && *quest_counters == other.quest_counters
+            && *rooms_loaded == other.rooms_loaded
+            && *roster == other.roster
+            && *roster_inactive == other.roster_inactive
+            && *weapon_set == other.weapon_set
+            && *item_table_ext == other.item_table_ext
+            && *objclient == other.objclient
+            && *freed == other.freed
+    }
+}
+
+impl Eq for ClientWorld {}
 
 impl ClientWorld {
     /// Records a session message for the loading flow.
@@ -1394,7 +1577,7 @@ impl ClientWorld {
     /// is not written (the prediction keeps it). No room at the point
     /// (not in sight yet) or the same room: unchanged, `false`.
     ///
-    /// D2RUST's own, unverified. PROVISIONAL (an open question); settled
+    /// D2Gamma's own, unverified. PROVISIONAL (an open question); settled
     /// by a capture of the client state over a held walk.
     pub fn recache_local_room(&mut self, x: u16, y: u16) -> bool {
         let Some(key) = self.local_player else {
@@ -1701,7 +1884,7 @@ impl LightRooms for ClientWorld {
             if let Some(r) = self.room_units.room_of(view_key(u.key)) {
                 return Some(light_room(r));
             }
-            // D2RUST's own, unverified: the model links the other set-C units
+            // D2Gamma's own, unverified: the model links the other set-C units
             // into no room list; their room is the active room of their
             // point (the room `objects::create_client_unit` placed them by).
             let (x, y) = u.cell();
@@ -1784,6 +1967,22 @@ impl ClientWorld {
             .map(std::borrow::Cow::Borrowed)
             .chain(c)
             .collect()
+    }
+
+    /// Visits every unit the view draws in [`Self::view_units`] order without allocating a `Vec`.
+    pub fn for_each_view_unit(&self, mut f: impl FnMut(&ClientUnit)) {
+        for u in self.units.values() {
+            if !self.hides(u.key.unit_type) {
+                f(u);
+            }
+        }
+        for k in self.objclient.set_c.keys() {
+            if matches!(k.unit_type, MONSTER | OBJECT | MISSILE) && !self.hides(k.unit_type) {
+                if let Some(u) = self.view_unit(&view_key(*k)) {
+                    f(&u);
+                }
+            }
+        }
     }
 
     /// Whether the view hides units of type `t`: players and monsters

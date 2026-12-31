@@ -2,7 +2,7 @@
 //! [`Context`] (where an action is active).
 //!
 //! The lists are fixed and every item has a stable text name, so the controls file can be read and
-//! written without guessing. Both lists use D2RUST's own names. Renaming an action goes through
+//! written without guessing. Both lists use D2Gamma's own names. Renaming an action goes through
 //! `controls::migrate` so existing controls files keep working.
 
 /// Where an action is active. One input triggers at most one action per context.
@@ -205,7 +205,7 @@ actions! {
     ClearTextMessages => "clear_text_messages", World;
     ToggleMinimap => "toggle_minimap", World;
     ToggleHireling => "toggle_hireling", World;
-    // D2RUST's own: the in-game chat window's hide / show (command 3's
+    // D2Gamma's own: the in-game chat window's hide / show (command 3's
     // key; in single player, where no window is drawn, the message log).
     ToggleChatWindow => "toggle_chat_window", World;
 }

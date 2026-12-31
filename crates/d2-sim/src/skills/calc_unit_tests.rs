@@ -1,7 +1,7 @@
 //! A mod game's formula functions and parameters read the formula's unit
 //! ([`crate::rules::CalcUnit`] from [`CalcContext::unit`]) and answer
-//! parameters before D2RUST's ([`crate::rules::CalcProvider::param`]).
-//! D2RUST's own formulas evaluate as before.
+//! parameters before D2Gamma's ([`crate::rules::CalcProvider::param`]).
+//! D2Gamma's own formulas evaluate as before.
 
 use std::sync::Arc;
 
@@ -29,14 +29,14 @@ const KEYWORDS: [(&str, u8); 11] = [
     ("utype", 0),
 ];
 
-/// The parameter the test mod adds past D2RUST's rows.
+/// The parameter the test mod adds past D2Gamma's rows.
 const MOD_PARAM: u8 = 100;
 /// The parameter the test mod answers with the formula's skill and level.
 const SKILL_PARAM: u8 = 101;
-/// D2RUST's `par1` parameter (skillcalc row 8), which the mod replaces
+/// D2Gamma's `par1` parameter (skillcalc row 8), which the mod replaces
 /// while a unit is in context.
 const PAR1: u8 = 8;
-/// D2RUST's `lvl` parameter (skillcalc row 16).
+/// D2Gamma's `lvl` parameter (skillcalc row 16).
 const LVL_PARAM: u8 = 16;
 
 #[derive(Debug)]
@@ -186,7 +186,7 @@ fn mod_functions_read_the_formula_unit() {
 #[test]
 fn mod_functions_evaluate_other_skills_and_levels() {
     // `uspecial(16, s)`: skillcalc row 16 (`lvl`) of skill `s` at level
-    // 3, D2RUST's special for another level than the context's.
+    // 3, D2Gamma's special for another level than the context's.
     assert_eq!(skills(modded(), "uspecial(16, 0)", 1), 3);
     // `ueval(f)`: formula field `f` (here the code at 0: `lvl` + 1)
     // evaluated at level 4 instead of the context's.
@@ -202,7 +202,7 @@ fn mod_functions_evaluate_other_skills_and_levels() {
 
 #[test]
 fn mod_parameters_answer_first() {
-    // Param 100 has no D2RUST row: 0, the mod's 4242. Param 8 is `par1`
+    // Param 100 has no D2Gamma row: 0, the mod's 4242. Param 8 is `par1`
     // (0 in the test skill), the mod's 77 while a unit is in context.
     let bytes = [0x04, MOD_PARAM, 0x00];
     let par1 = [0x04, PAR1, 0x00];
@@ -215,7 +215,7 @@ fn mod_parameters_answer_first() {
     assert_eq!(run(modded(), &bytes, true), 4242);
     assert_eq!(run(Ruleset::Original, &par1, true), 0);
     assert_eq!(run(modded(), &par1, true), 77);
-    // No unit: the mod declines and D2RUST's `par1` stays.
+    // No unit: the mod declines and D2Gamma's `par1` stays.
     assert_eq!(run(modded(), &par1, false), 0);
 }
 
@@ -249,9 +249,9 @@ fn missile_formulas_read_the_owner() {
 }
 
 #[test]
-fn d2rust_formulas_are_unchanged_under_a_mod() {
+fn d2gamma_formulas_are_unchanged_under_a_mod() {
     // Formulas with no mod keyword or parameter evaluate the same under
-    // D2RUST's rules and the mod's.
+    // D2Gamma's rules and the mod's.
     let lvl_plus = vec![0x04, LVL_PARAM, 0x07, 4, 0x10, 0x00];
     let mins = code(Family::Skills, "min(9, 2) + max(1, 9)");
     for lvl_bytes in [lvl_plus, mins] {

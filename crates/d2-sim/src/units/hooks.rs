@@ -126,11 +126,6 @@ pub trait UnitHooks: StatHost {
     /// run right after [`UnitHooks::anim_rate`]. Provider: path.
     fn anim_velocity(&mut self, sim: &mut Sim<'_>, unit: UnitId) {}
 
-    /// Use 40 ms animation steps while retaining the host simulation clock.
-    fn classic_animation(&self) -> bool {
-        false
-    }
-
     /// The frame bonus (start index of the animation schedule).
     fn frame_bonus(&mut self, sim: &Sim<'_>, unit: UnitId) -> i32 {
         0
@@ -265,6 +260,11 @@ pub trait UnitHooks: StatHost {
     /// requested mode (GH included) while the unit's mode is not neutral.
     fn monster_leave_mode(&mut self, sim: &mut Sim<'_>, unit: UnitId) {}
 
+    /// Clears any active skill on a monster entering a non-skill mode
+    /// (DT, NU, GH, DD, KB) so subsequent updates announce the mode
+    /// rather than a stale cast.
+    fn monster_clear_skill(&mut self, _unit: UnitId) {}
+
     /// The monster mode damage,
     /// after the bookkeeping and before umod
     /// mode 0, every mode but GH.
@@ -285,7 +285,7 @@ pub trait UnitHooks: StatHost {
 
     /// A monster mode function at `address` (start functions return
     /// whether the mode started; event functions' results are
-    /// ignored). The neutral start is D2RUST's own.
+    /// ignored). The neutral start is D2Gamma's own.
     /// Provider: monster. Default: started / nothing.
     fn monster_mode_function(&mut self, sim: &mut Sim<'_>, unit: UnitId, address: u32) -> bool {
         true
@@ -384,4 +384,16 @@ pub trait UnitHooks: StatHost {
     /// and after the regeneration tick frees a potion list: the
     /// remove callbacks of the lists freed run here.
     fn lists_expired(&mut self, sim: &mut Sim<'_>, unit: UnitId) {}
+
+    fn cast_item_spell(
+        &mut self,
+        sim: &mut Sim<'_>,
+        caster: UnitId,
+        skill: u16,
+        level: i32,
+        target: Option<UnitId>,
+        pos: (i32, i32),
+    ) -> bool {
+        false
+    }
 }

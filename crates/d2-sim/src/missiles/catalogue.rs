@@ -171,13 +171,13 @@ pub fn srv_hit_in_range(index: i16) -> bool {
     (1..SRV_HIT_COUNT).contains(&index)
 }
 
-/// Whether the class handler calls server-do `index`: D2RUST's 1…52,
+/// Whether the class handler calls server-do `index`: D2Gamma's 1…52,
 /// or a slot a mod game has ([`super::MissileProvider::has`]).
 pub fn srv_do_called<W: MissileWorld + ?Sized>(cx: &Ctx<'_, W>, index: i16) -> bool {
     (1..SRV_DO_COUNT).contains(&index) || mod_has(cx, MissileSlot::Do, index)
 }
 
-/// Whether the hit handler calls server-hit `index`: D2RUST's 1…70, or a
+/// Whether the hit handler calls server-hit `index`: D2Gamma's 1…70, or a
 /// slot a mod game has ([`super::MissileProvider::has`]).
 pub fn srv_hit_called<W: MissileWorld + ?Sized>(cx: &Ctx<'_, W>, index: i16) -> bool {
     srv_hit_in_range(index) || mod_has(cx, MissileSlot::Hit, index)

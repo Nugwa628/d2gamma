@@ -556,7 +556,11 @@ pub fn kill_by<X: Pending>(cv: &mut CombatView<'_, X>, d: UnitId, a: Option<Unit
     cv.v.monster_set_mode(game, d, monster_mode::DT);
     cv.v.h.mode_target = None;
     if let Some(a) = a {
-        if !cv.v.h.x.is_revived(d) {
+        let revived =
+            cv.v.units
+                .get(d)
+                .is_some_and(|r| r.flags & 0x8000_0000 != 0);
+        if !revived {
             // The kill parse's player: a monster killer whose minion owner
             // (from its AI control) is a player stands for that player, so a
             // hireling's kill credits its owner.
@@ -574,55 +578,77 @@ pub fn kill_by<X: Pending>(cv: &mut CombatView<'_, X>, d: UnitId, a: Option<Unit
     killed_event(cv, d, a);
 }
 
-/// A mod game's kill hook, after D2RUST's kill of `d` by `a`.
+/// A mod game's kill hook, after D2Gamma's kill of `d` by `a`.
 fn killed_event<X: Pending>(cv: &mut CombatView<'_, X>, d: UnitId, a: Option<UnitId>) {
     super::mod_events::fire(cv, |e, h| e.unit_killed(h, a, d));
 }
 
-/// The distribution's world calls on the action
-/// wiring: the credited player, the hireling share and the party stay
-/// [`Pending`] seams (single player: no party, so the solo path).
-impl<X: Pending> ExpShare for View<'_, X> {
-    /// A hireling attacker (`ActionHooks::hireling_ai`): its player owner
-    /// (its minion owner); any other monster: the seam. The flag-0x800 stat
-    /// list of an `exp` state is not looked up here: a hireling in such a
-    /// state is credited to its owner.
-    fn credited_player(&self, attacker: UnitId, defender: UnitId) -> Option<UnitId> {
-        match self.h.hireling_ai.ids.get(&attacker) {
-            Some(&(owner, _)) => Some(owner),
-            None => self.h.x.kill_credited_player(attacker, defender),
-        }
-    }
-    /// The hireling's experience share on the published hireling facts:
-    /// `hireling_kill_share`; a player without a living hireling there
-    /// goes to the seam.
-    fn hireling_share(&mut self, p: UnitId, attacker: UnitId, defender: UnitId, e: i32) {
-        if !hireling_kill_share(self, p, attacker, defender, e) {
-            self.h.x.kill_hireling_share(p, attacker, defender, e);
-        }
-    }
-    fn in_party(&self, p: UnitId) -> bool {
-        self.h.x.kill_in_party(p)
-    }
-    fn party_members(&self, p: UnitId, defender: UnitId) -> Vec<UnitId> {
-        self.h.x.kill_party_members(p, defender)
-    }
-}
-
-/// The distribution on combat's view: [`View`]'s calls, with the game
-/// for unit event 12.
+/// Experience distribution on combat's view, resolving player, hireling, summon, and `exp`-state credit.
 impl<X: Pending> ExpShare for CombatView<'_, X> {
     fn credited_player(&self, attacker: UnitId, defender: UnitId) -> Option<UnitId> {
-        self.v.credited_player(attacker, defender)
+        const EXP_GROUP: usize = 30;
+        const EXP_FLAG: u32 = 0x800;
+        match self.v.units.get(attacker).map(|r| r.ty) {
+            Some(UnitType::Player) => Some(attacker),
+            Some(UnitType::Monster) => {
+                let mut owner = self
+                    .v
+                    .h
+                    .hireling_ai
+                    .ids
+                    .get(&attacker)
+                    .map(|&(owner, _)| owner)
+                    .or_else(|| {
+                        self.v
+                            .h
+                            .ai
+                            .as_ref()?
+                            .control(attacker)?
+                            .minion_owner
+                            .and_then(|o| self.game.lists.find_unit(o.ty, o.guid))
+                    });
+                let exp_list = |u: UnitId| {
+                    self.v
+                        .stats
+                        .unit_list(u)
+                        .and_then(|r| self.v.stats.list_by_flags(r, EXP_FLAG))
+                };
+                let mut list = self
+                    .v
+                    .stats
+                    .has_group(attacker, EXP_GROUP)
+                    .then(|| exp_list(attacker))
+                    .flatten();
+                if self.v.stats.has_group(defender, EXP_GROUP) {
+                    list = exp_list(defender);
+                }
+                if let Some(l) = list {
+                    let ty = UnitType::ALL
+                        .get(self.v.stats.owner_type(l) as usize)
+                        .copied();
+                    let guid = self.v.stats.owner_guid(l);
+                    owner = ty.and_then(|ty| self.game.lists.find_unit(ty, guid));
+                }
+                owner.filter(|&o| {
+                    self.v
+                        .units
+                        .get(o)
+                        .is_some_and(|r| r.ty == UnitType::Player)
+                })
+            }
+            _ => None,
+        }
     }
     fn hireling_share(&mut self, p: UnitId, attacker: UnitId, defender: UnitId, e: i32) {
-        self.v.hireling_share(p, attacker, defender, e);
+        if !hireling_kill_share(&mut self.v, p, attacker, defender, e) {
+            self.v.h.x.kill_hireling_share(p, attacker, defender, e);
+        }
     }
     fn in_party(&self, p: UnitId) -> bool {
-        self.v.in_party(p)
+        self.v.h.x.kill_in_party(p)
     }
     fn party_members(&self, p: UnitId, defender: UnitId) -> Vec<UnitId> {
-        self.v.party_members(p, defender)
+        self.v.h.x.kill_party_members(p, defender)
     }
 }
 
@@ -962,5 +988,78 @@ mod quest_kill_inside {
         );
         assert!(log.contains(&format!("kill BarricadeDoors {} {}", m.0, p.0)));
         assert!(fx.sim.sys.hooks.quest_host.is_some());
+    }
+
+    #[test]
+    fn summon_and_exp_curse_credit_player() {
+        use std::sync::Arc;
+
+        use crate::combat::vitals::experience::ExpShare;
+        use crate::monsters::ai::{AiControl, AiStore, UnitRef};
+        use crate::stats::{StatLists, StateTable};
+
+        let mut fx = Fx::new();
+        let mut data = (*crate::stats::tests::data()).clone();
+        data.states = StateTable::synthetic(185, &[(57, 30)]);
+        fx.sim.sys.stats = StatLists::new(Arc::new(data));
+        let a = fx.a;
+        let p = fx.spawn(UnitType::Player, 2, a, 10, 10);
+        let golem = fx.spawn(UnitType::Monster, 0, a, 12, 10);
+        let other = fx.spawn(UnitType::Monster, 0, a, 14, 10);
+        let enemy = fx.spawn(UnitType::Monster, 0, a, 16, 10);
+        let p_guid = fx.sim.sys.units.get(p).unwrap().guid;
+
+        let mut store = AiStore::default();
+        store.entry(golem).control = Some(AiControl {
+            minion_owner: Some(UnitRef {
+                ty: UnitType::Player,
+                guid: p_guid,
+            }),
+            ..AiControl::default()
+        });
+        fx.sim.sys.hooks.ai = Some(store);
+
+        let credited = fx.sim.combat(&mut fx.game, |w, _| {
+            (
+                w.credited_player(p, enemy),
+                w.credited_player(golem, enemy),
+                w.credited_player(other, enemy),
+            )
+        });
+        assert_eq!(credited, (Some(p), Some(p), None));
+
+        let l = fx
+            .sim
+            .sys
+            .stats
+            .alloc(0x800, 0, UnitType::Player.index() as u32, p_guid);
+        fx.sim.sys.stats.set_state(l, 57);
+        fx.sim
+            .sys
+            .stats
+            .attach(&mut fx.sim.sys.hooks, enemy, l, true);
+        fx.sim
+            .with(&mut fx.game, |_, v| v.set_state(enemy, 57, true));
+
+        let credited_curse = fx
+            .sim
+            .combat(&mut fx.game, |w, _| w.credited_player(other, enemy));
+        assert_eq!(credited_curse, Some(p));
+    }
+
+    #[test]
+    fn revived_monster_death_skips_quest_kill() {
+        let mut fx = Fx::new();
+        let a = fx.a;
+        let p = fx.spawn(UnitType::Player, 0, a, 10, 10);
+        let m = fx.spawn(UnitType::Monster, 0, a, 12, 12);
+        fx.sim.sys.units.get_mut(m).unwrap().flags |= 0x8000_0000;
+        let parsed: Parsed = Rc::new(RefCell::new(Vec::new()));
+        fx.sim.sys.hooks.quest_host = Some(Box::new(Lent(parsed.clone())));
+        fx.sim.combat(&mut fx.game, |w, _| kill_by(w, m, Some(p)));
+        assert!(
+            parsed.borrow().is_empty(),
+            "revived death must skip quest kill"
+        );
     }
 }

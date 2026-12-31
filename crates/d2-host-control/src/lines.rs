@@ -330,7 +330,7 @@ mod tests {
     fn the_start_line_is_the_contracts_line() {
         let s = StartLine::from_grant(
             [0xab; 16],
-            "realm.example:6112",
+            "203.0.113.10:6112",
             parse_hex32(CERT).unwrap(),
             "0.1.3.0",
         )
@@ -338,7 +338,7 @@ mod tests {
         assert_eq!(
             String::from_utf8(s.render()).unwrap(),
             format!(
-                "start realm=realm.example:6112 realm_cert={} token={} version=0.1.3.0 port=6113\n",
+                "start realm=203.0.113.10:6112 realm_cert={} token={} version=0.1.3.0 port=6113\n",
                 CERT.to_lowercase(),
                 "ab".repeat(16)
             )

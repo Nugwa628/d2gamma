@@ -1,4 +1,4 @@
-//! Checks D2RUST waypoint, quest, cube, NPC and vendor table views against
+//! Checks D2Gamma waypoint, quest, cube, NPC and vendor table views against
 //! expected rows, mappings, recipe fields and store count ranges. The
 //! player's MPQ set comes from `D2_GAME_DIR` and is loaded and fixed up
 //! through `d2-data`.

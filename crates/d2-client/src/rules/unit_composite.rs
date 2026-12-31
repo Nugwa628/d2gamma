@@ -40,7 +40,7 @@ pub enum UnitCompositeError {
         frames: usize,
     },
     /// An `armtype` index above 2: there is no fourth table entry to
-    /// read. The request fails (the slot draws nothing) and D2RUST
+    /// read. The request fails (the slot draws nothing) and D2Gamma
     /// reports it; no armor row of the game's data has such a byte.
     #[error("armtype index {0} is past the 3-entry table")]
     ArmTypeIndex(u8),
@@ -306,7 +306,7 @@ pub enum DirectionSource {
     },
     /// monstats2 `d<mode>` (+0xF4 + mode); `mode_table_zero`: the class's
     /// graphics-ready flag for the mode is 0. With
-    /// synchronous loading D2RUST treats a loaded class and mode as ready.
+    /// synchronous loading D2Gamma treats a loaded class and mode as ready.
     Monster {
         d_mode: u8,
         mode_table_zero: bool,

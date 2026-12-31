@@ -1,7 +1,7 @@
 //! Front-end music jukebox (`Options Music`):
 //! out of game the music is a device-layer jukebox, not the sound table.
 //! Plain Rust; the stream voice, the wall clock and the random source are
-//! reached through [`JukeboxHost`] (D2RUST uses its own random
+//! reached through [`JukeboxHost`] (D2Gamma uses its own random
 //! source and has no tick rule).
 
 /// Entries of a playlist.

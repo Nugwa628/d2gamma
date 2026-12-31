@@ -3,7 +3,7 @@
 //!   Scale2x rounds diagonal edges without inventing colours; repeated
 //!   passes produce an integer prescale above the output scale and the UI
 //!   pass smooths the final edges.
-//! - **HD Text on** (`[video] hd_text`): every glyph drawn from D2RUST's
+//! - **HD Text on** (`[video] hd_text`): every glyph drawn from D2Gamma's
 //!   shipped outline font, measured against the bitmap font so the text's
 //!   layout stays the same ([`super::hd_fonts`]). A character the outline
 //!   font lacks keeps its enhanced bitmap glyph.

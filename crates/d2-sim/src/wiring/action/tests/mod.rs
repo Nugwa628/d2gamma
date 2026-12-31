@@ -106,6 +106,8 @@ pub struct TestPending {
     pub reach: Option<crate::wiring::action::ObjectReach>,
     /// Defenders `may_attack` denies (default: everyone but oneself).
     pub peaceful: Vec<UnitId>,
+    /// Units the hooks said are gone, in order.
+    pub freed: Vec<UnitId>,
     /// What `object_quest_record` answers (the portal's quest gate).
     pub quest_record: bool,
     /// Unit sizes (default 1).
@@ -319,9 +321,8 @@ impl Pending for TestPending {
     fn send(&mut self, player: UnitId, msg: &[u8]) {
         self.sent.push((player, msg.to_vec()));
     }
-    fn death_end_action(&mut self, _: &mut Game, unit: UnitId, action: u8, minion: u16) {
-        self.log
-            .push(format!("death action {} {action} {minion}", unit.0));
+    fn unit_freed(&mut self, unit: UnitId) {
+        self.freed.push(unit);
     }
 }
 

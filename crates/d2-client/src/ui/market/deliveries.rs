@@ -1,4 +1,4 @@
-// D2RUST's own: the market window's Deliveries tab.
+// D2Gamma's own: the market window's Deliveries tab.
 //! Deliveries (mock 3): everything the market gave the player, waiting to
 //! be claimed into the shared stash: what was bought, a sale's proceeds,
 //! listings back from cancel or expiry, offers' goods back and the change

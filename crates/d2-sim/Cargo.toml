@@ -29,7 +29,7 @@ unsafe_code = "forbid"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
-# Determinism (CONTRIBUTING.md rule 6): no floats in game logic.
+# Determinism (CLAUDE.md rule 6): no floats in game logic.
 float_arithmetic = "deny"
 
 

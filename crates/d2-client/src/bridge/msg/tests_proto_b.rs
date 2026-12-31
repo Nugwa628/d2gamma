@@ -2,7 +2,7 @@
 //! 0x3E. For each id: the d2-sim (or d2-server) builder's bytes equal the
 //! d2-proto encode of the same fields, d2-proto decodes them back, and
 //! the d2-client handler (driven through the dispatch) reads the
-//! same values. Ids without a D2RUST producer start from the d2-proto
+//! same values. Ids without a D2Gamma producer start from the d2-proto
 //! encode.
 
 use d2_proto::s2c::{self, messages as built, Message as S2c, ServerMsg};
@@ -92,7 +92,7 @@ fn use_stackable_item_0x3f_one_layout() {
 
 #[test]
 fn item_flags_0x40_one_layout() {
-    // No D2RUST producer (is not built): proto encode → client.
+    // No D2Gamma producer (is not built): proto encode → client.
     for guid in u32s() {
         for &mask in &[4u32, 0x10, 0x4004, u32::MAX] {
             for &value in &[0u32, 1, u32::MAX] {
@@ -253,7 +253,7 @@ fn unit_skill_on_point_0x4d_one_layout() {
 
 #[test]
 fn merc_for_hire_0x4e_one_layout() {
-    // The D2RUST builder is inline (`world/npc/hire.rs` send_hire_list):
+    // The D2Gamma builder is inline (`world/npc/hire.rs` send_hire_list):
     // name u16@1, seed u32@3.
     for &name in &U16S {
         for seed in u32s() {
@@ -291,7 +291,7 @@ fn quest_special_0x50_one_layout() {
             let mut m = Model::default();
             recv_ok(&mut m, &b);
             // The client reads a sixth word @13 that no layout names
-            // (bytes 13–14 are never written by the base game; 0 in D2RUST).
+            // (bytes 13–14 are never written by the base game; 0 in D2Gamma).
             assert_eq!(
                 m.out,
                 [Output::QuestSpecial {
@@ -355,7 +355,7 @@ fn quest_log_info_0x52_one_layout() {
         for (k, b) in list.iter_mut().enumerate() {
             *b = (seed >> (k % 25)) as u8;
         }
-        // D2RUST `world/quests.rs` send_quest_log: `vec![0x52]` + list.
+        // D2Gamma `world/quests.rs` send_quest_log: `vec![0x52]` + list.
         let mut sim = vec![0x52];
         sim.extend_from_slice(&list);
         assert_eq!(sim, gen::QuestLogInfo { status: list }.encode());
@@ -493,7 +493,7 @@ fn open_ui_0x58_one_layout() {
 fn quest_item_state_0x5d_one_layout() {
     for &extra in &U16S {
         for &status in &U8S {
-            // D2RUST `world/quests.rs` send_status: chain, flags, status,
+            // D2Gamma `world/quests.rs` send_status: chain, flags, status,
             // extra u16@4.
             let sim = [0x5D, 3, 1, status, extra as u8, (extra >> 8) as u8];
             let g = gen::QuestItemState {

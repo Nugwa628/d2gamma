@@ -346,7 +346,7 @@ const MAX_REPLAY: u32 = 4_096;
 /// (`ClientUnit::seed_sets`) even when it equals the value read then: a
 /// client do that re-derives the seed
 /// resets the real seed too. Draw-phase users of the seed are separate in
-/// D2RUST.
+/// D2Gamma.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClientSeed {
     /// The local player the seed belongs to, its model value at the last
@@ -585,6 +585,11 @@ impl SoundDriver {
     /// The request calls since the last take.
     pub fn take_request_log(&mut self) -> Vec<crate::audio::sound_table::system::RequestCall> {
         self.system.take_request_log()
+    }
+
+    /// Cumulative counts of every requested sound id.
+    pub fn requested_counts(&self) -> &std::collections::BTreeMap<i32, u64> {
+        self.system.requested_counts()
     }
 
     /// The settings the sound layer reads (written by the options menu):

@@ -1,0 +1,28 @@
+scenario 2
+tick_rate 25
+# BUG-242: the portal to Hell takes a player who killed Mephisto to Act IV.
+name bug-242-hellgate-portal
+seed 1234
+end 520
+# The way to Hell takes the flail part back.
+allow conservation
+char class 4
+char level 80
+char area 2 102
+at 0 dev god on
+at 1 dev item qf1
+at 2 poke goto unit 1:242
+at 100 dev kill screen
+at 160 check unit(monster, 242).mode == dead
+at 200 poke goto unit 2:342
+at 330 check unit(object, 342).mode_id == 2
+at 331 msg InteractWithEntity type=2 id=@2:342
+at 410 check player.area == 103
+# The way to Act IV and Khalim's Will are done, his items are gone, and the
+# fortress is his to use.
+at 410 check quest(18, 0) == true
+at 410 check quest(18, 13) == true
+at 410 check quest(23, 0) == true
+at 410 check quest(23, 13) == true
+at 410 check count(item, 173) == 0
+at 410 check player.act == 3

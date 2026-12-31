@@ -1,6 +1,6 @@
 //! A mod game's cube ops and outputs (`docs/plans/mods/seams.md` MS8a): a
 //! synthetic provider on the fake world. Its op codes and output kinds run
-//! first; everything it leaves alone runs D2RUST's code.
+//! first; everything it leaves alone runs D2Gamma's code.
 
 use std::sync::Arc;
 
@@ -14,11 +14,11 @@ const OP_PLAYER_STAT: u8 = 200;
 const OP_FILE_INDEX: u8 = 201;
 /// An every-candidate op: passes for magic or better candidates.
 const OP_MAGIC_INPUTS: u8 = 202;
-/// An output kind D2RUST doesn't have: makes item `item` of the slot.
+/// An output kind D2Gamma doesn't have: makes item `item` of the slot.
 const KIND_MAKE: u8 = 0x10;
-/// An output kind D2RUST doesn't have: an event that succeeds.
+/// An output kind D2Gamma doesn't have: an event that succeeds.
 const KIND_EVENT: u8 = 0x11;
-/// An output kind D2RUST doesn't have: answered with nothing.
+/// An output kind D2Gamma doesn't have: answered with nothing.
 const KIND_NOTHING: u8 = 0x12;
 
 #[derive(Debug)]
@@ -66,7 +66,7 @@ impl CubeProvider for TestCube {
             }
             KIND_EVENT => Some(CubeOutput::Event(true)),
             KIND_NOTHING => Some(CubeOutput::Nothing),
-            // The mod opens D2RUST's Pandemonium portal kind.
+            // The mod opens D2Gamma's Pandemonium portal kind.
             kind::PANDEMONIUM => Some(CubeOutput::Event(true)),
             _ => None,
         }
@@ -119,8 +119,8 @@ fn recipe_scope_op_tests_the_player() {
 }
 
 #[test]
-fn unknown_op_passes_under_d2rust_rules() {
-    // D2RUST doesn't know code 200: it passes, whatever the player's stat.
+fn unknown_op_passes_under_d2gamma_rules() {
+    // D2Gamma doesn't know code 200: it passes, whatever the player's stat.
     let d = gems_with_op(OP_PLAYER_STAT, 12, 30);
     let mut f = Fake::new();
     three_gems(&mut f, 2);
@@ -156,8 +156,8 @@ fn inputs_scope_op_tests_every_candidate() {
 }
 
 #[test]
-fn ops_the_mod_leaves_run_d2rusts_tests() {
-    // Op 1 (day of month in param..=value) is D2RUST's under a mod too.
+fn ops_the_mod_leaves_run_d2gammas_tests() {
+    // Op 1 (day of month in param..=value) is D2Gamma's under a mod too.
     let d = gems_with_op(1, 20, 25);
     let mut f = modded();
     three_gems(&mut f, 2);
@@ -179,7 +179,7 @@ fn mod_output_item_is_finished_and_placed() {
     assert_eq!(t.outputs.len(), 1);
     let x = t.outputs[0];
     assert_eq!(f.items[&x].class, Some(GFV));
-    // D2RUST's finishing ran (recharge), then the commit placed it.
+    // D2Gamma's finishing ran (recharge), then the commit placed it.
     assert!(f.log.contains(&"recharge".to_string()));
     assert!(f.log.contains(&format!("place {}", x.0)));
     assert_eq!(f.cube_contents(), vec![Some(GFV)]);
@@ -213,13 +213,13 @@ fn mod_output_event_and_nothing() {
 }
 
 #[test]
-fn mod_takes_over_a_d2rust_kind() {
+fn mod_takes_over_a_d2gamma_kind() {
     let d = data(vec![recipe(
         2,
         &[code_in(LEG), code_in(TBK)],
         out(kind::PANDEMONIUM, 0),
     )]);
-    // D2RUST's Pandemonium kind fails ...
+    // D2Gamma's Pandemonium kind fails ...
     let mut f = Fake::new();
     f.add(LEG, 2);
     f.add(TBK, 2);
@@ -232,7 +232,7 @@ fn mod_takes_over_a_d2rust_kind() {
 }
 
 #[test]
-fn kinds_the_mod_leaves_run_d2rusts_outputs() {
+fn kinds_the_mod_leaves_run_d2gammas_outputs() {
     let d = data(vec![gem_recipe()]);
     let mut plain = Fake::new();
     three_gems(&mut plain, 2);

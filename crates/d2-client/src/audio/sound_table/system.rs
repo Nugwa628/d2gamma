@@ -58,7 +58,7 @@ pub fn cache_limit(physical: u64) -> u32 {
     (physical / 100).clamp(3 * 1024 * 1024, u64::from(CACHE_LIMIT)) as u32
 }
 /// Duration of one sound tick in ms: one client tick, used only by
-/// D2RUST's channel-end model ([`SoundSystem`] upkeep).
+/// D2Gamma's channel-end model ([`SoundSystem`] upkeep).
 pub const TICK_MS: u64 = crate::rules::camera::CLIENT_TICK_MS as u64;
 /// Distance clamp per axis for distance².
 const AXIS_CLAMP: f32 = 2000.0;
@@ -192,7 +192,7 @@ pub enum ChannelKind {
 }
 
 /// The slot kinds of mixer mode 0: 4 stereo and 12
-/// mono channels. D2RUST reproduces mode 0 only.
+/// mono channels. D2Gamma reproduces mode 0 only.
 pub const MODE0_LAYOUT: [ChannelKind; CHANNELS] = {
     let mut l = [ChannelKind::Plain; CHANNELS];
     let mut i = 0;
@@ -314,10 +314,12 @@ pub struct SoundSystem {
     /// `play --sound-log`: every
     /// call of [`SoundSystem::request`] at its entry, when on.
     request_log: Option<Vec<RequestCall>>,
+    /// Cumulative request counts per sound id (always tracked for scenario queries).
+    requested_counts: BTreeMap<i32, u64>,
     /// Recorded device ends: (start tick, frames, end tick).
     device_ends: Vec<(u32, u64, u32)>,
     /// A mod game's client hooks: its per-category gains
-    /// ([`Self::set_mods`]); empty in D2RUST's own game.
+    /// ([`Self::set_mods`]); empty in D2Gamma's own game.
     mods: ClientMods,
     /// Recorded async collects: per sound id, the
     /// preload-pass ticks that collected a finished read, oldest first.
@@ -368,6 +370,7 @@ impl SoundSystem {
             cache: Cache::default(),
             errors: Vec::new(),
             request_log: None,
+            requested_counts: BTreeMap::new(),
             device_ends: Vec::new(),
             async_collects: None,
             mods: ClientMods::default(),
@@ -410,6 +413,11 @@ impl SoundSystem {
             .as_mut()
             .map(std::mem::take)
             .unwrap_or_default()
+    }
+
+    /// Cumulative counts of every `request` call, keyed by sound id.
+    pub fn requested_counts(&self) -> &BTreeMap<i32, u64> {
+        &self.requested_counts
     }
 
     pub fn table(&self) -> &SoundTableData {
@@ -594,6 +602,7 @@ impl SoundSystem {
         flags: u32,
         offset: u32,
     ) -> Handle {
+        *self.requested_counts.entry(id).or_insert(0) += 1;
         if let Some(log) = self.request_log.as_mut() {
             log.push(RequestCall {
                 sound_tick: self.tick,
@@ -839,7 +848,7 @@ impl SoundSystem {
 
     /// `roll(n)` on the client seed. A draw with `n ≥ 1` needs a local
     /// player (`n < 1` returns 0 first), and no game path draws without
-    /// one. D2RUST treats such a draw as an internal error (debug assert)
+    /// one. D2Gamma treats such a draw as an internal error (debug assert)
     /// and returns 0 without a step in release, which is a fallback, not
     /// a game rule.
     pub fn roll(world: &mut dyn SoundWorld, n: i32) -> u32 {
@@ -1018,7 +1027,7 @@ impl SoundSystem {
             }
             // A read's finish is host timing: a check replays the given
             // collect ticks; otherwise a read is finished by the first
-            // pass after the tick it started (D2RUST has no read latency),
+            // pass after the tick it started (D2Gamma has no read latency),
             // so one started in this pass is not collected until the next.
             let Some(&(started, _)) = self.cache.reads.get(&id) else {
                 continue;
@@ -1516,12 +1525,12 @@ impl SoundSystem {
         true
     }
 
-    /// Frames played on channel `c` by tick `now` (D2RUST's model: elapsed
+    /// Frames played on channel `c` by tick `now` (D2Gamma's model: elapsed
     /// sound ticks × 40 ms at the file rate).
     ///
     /// A buffer's end is host timing (a voice service thread sees it on its
     /// own clock, and the saved play position comes from the device).
-    /// D2RUST derives both from the tick (ended at the first upkeep with
+    /// D2Gamma derives both from the tick (ended at the first upkeep with
     /// elapsed ticks × 40 ms ≥ the sample's duration), its own model of a
     /// host-timed event; a check replays the given ends instead
     /// (`device-ends.tsv`).

@@ -44,9 +44,7 @@ use crate::units::{UnitId, UnitType};
 use crate::wiring::economy::{Economy, GameFields, ItemStore, QuestRest};
 use crate::world::hirelings::{HirelingRow, HirelingRows, HirelingTables};
 use crate::world::npc::{class, HireRow, ImbueMods, InvEntry, ItemFacts, NpcControl, Place};
-use crate::world::quests::{
-    PlayerQuests, QuestChain, QuestControl, QuestTables, TextList, UnitKind,
-};
+use crate::world::quests::{PlayerQuests, QuestControl, QuestTables, TextList, UnitKind};
 use crate::world::vendors::price::Bonus;
 use crate::world::vendors::{
     GambleOdds, GlobalLists, NpcPrices, Transaction, TypeRec, VendorItem, VendorTables, NO_CODE,
@@ -479,8 +477,6 @@ impl HirelingRest for Rest {
         None
     }
     fn free_unit(&mut self, _: UnitId) {}
-    fn queue_room_removal(&mut self, _: UnitId) {}
-    fn death_event(&mut self, _: UnitId) {}
     fn dismiss(&mut self, _: UnitId) {}
     fn warp_to(&mut self, _: UnitId, _: UnitId) {}
     fn level_events(&mut self, _: UnitId, _: UnitId) {}
@@ -601,9 +597,6 @@ impl QuestRest for Rest {
         0
     }
     fn set_player_byte_4c(&mut self, _: UnitId, _: u8) {}
-    fn quest_chain(&mut self, _: UnitId) -> Option<&mut QuestChain> {
-        None
-    }
     fn unit_act(&self, u: UnitId) -> Option<u8> {
         (!self.unsynced.contains(&u)).then_some(0)
     }

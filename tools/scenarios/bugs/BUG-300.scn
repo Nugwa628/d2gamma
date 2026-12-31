@@ -1,0 +1,22 @@
+scenario 2
+tick_rate 25
+# BUG-300: carry1 unique charms (Gheed's Fortune, Annihilus, Hellfire Torch) cannot be picked up twice
+name bug-300-carry1-unique
+seed 1234
+end 80
+char class 4
+char level 80
+char area 0 1
+at 1 dev item cm3 unique
+at 2 dev item cm3 unique ground
+at 10 check count(item, 605) == 2
+at 10 check server.units.25.cl == 605
+at 10 check server.units.25.iq == 7
+at 10 check server.units.25.fi == 359
+at 10 check server.units.26.cl == 605
+at 10 check server.units.26.iq == 7
+at 10 check server.units.26.fi == 359
+at 10 check ground_item(cm3).code == "cm3"
+at 20 msg PickItem type=4 id=@4:605#1 cursor=0
+at 60 check ground_item(cm3).code == "cm3"
+at 60 check ground_item(cm3).guid == 2

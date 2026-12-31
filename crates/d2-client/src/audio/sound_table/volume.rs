@@ -37,7 +37,7 @@ pub fn ftol(x: f32) -> i32 {
 /// Mixer mode (`Sound Mixer` setting).
 pub type MixerMode = u8;
 
-/// The sound settings (defaults per the settings table). D2RUST reproduces mixer
+/// The sound settings (defaults per the settings table). D2Gamma reproduces mixer
 /// mode 0 only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SoundSettings {
@@ -117,7 +117,7 @@ pub fn chain(v: i32, s: &SoundSettings, c: &ChainInputs) -> i32 {
     v
 }
 
-/// Positional bias (mixer modes 1–2 only; not wired: D2RUST reproduces mode 0).
+/// Positional bias (mixer modes 1–2 only; not wired: D2Gamma reproduces mode 0).
 pub fn positional_bias(v: i32, b: i32, capable_3d: bool, is_3d: bool) -> i32 {
     if b == 50 {
         return v;

@@ -836,7 +836,7 @@ fn qsort_matches_the_reference_steps() {
 }
 
 // A mod game's data keeps `CollideType` past 8 for the mod's own collide
-// types; D2RUST's data clamps it (above).
+// types; D2Gamma's data clamps it (above).
 #[test]
 fn apply_keeps_mod_collide_types() {
     let m = |b: u8| rec("missiles", &[(0x183, &[b])]);

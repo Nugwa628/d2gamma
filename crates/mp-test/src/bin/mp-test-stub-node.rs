@@ -1,12 +1,12 @@
 //! `mp-test-stub-node`: a stand-in game server for the MP test tool's v2
-//! setups until `d2rust-node` exists (plan N0b). It runs no games. It
+//! setups until `d2gamma-node` exists (plan N0b). It runs no games. It
 //! links to the main server with a v1 session handshake (so a v1 program
 //! can stand in for the main server), prints the ready lines of contracts
 //! 11.10 and 11.12, notices a lost link and links again, and as a host
 //! (`--host`) follows the stdin lines of contracts 11.12.
 //!
 //! ```text
-//! mp-test-stub-node --config d2rust-node.cfg   (keys: node_id, realm_addr, realm_cert_sha256,
+//! mp-test-stub-node --config d2gamma-node.cfg   (keys: node_id, realm_addr, realm_cert_sha256,
 //!                                              listen, hello_game, hello_build, hello_protocol,
 //!                                              hello_tick; others are ignored)
 //! mp-test-stub-node --host [hello_game=G] [hello_protocol=N] [hello_tick=N]
@@ -71,7 +71,7 @@ fn from_config(path: &str) -> Result<Plan, String> {
             .parse()
             .map_err(|_| "listen: not an address".to_string())?,
         hello: hello(
-            &get("hello_game").unwrap_or_else(|| "d2rust".into()),
+            &get("hello_game").unwrap_or_else(|| "d2gamma".into()),
             &get("hello_build").unwrap_or_else(|| "0.0.0".into()),
             get("hello_protocol").and_then(|v| v.parse().ok()),
             get("hello_tick").and_then(|v| v.parse().ok()),
@@ -122,7 +122,7 @@ fn from_start_line(line: &str, extra: &[&str]) -> Result<Plan, String> {
             .ok_or("realm_cert: not 64 hex digits")?,
         listen: SocketAddr::from(([127, 0, 0, 1], port)),
         hello: hello(
-            &arg("hello_game").unwrap_or_else(|| "d2rust".into()),
+            &arg("hello_game").unwrap_or_else(|| "d2gamma".into()),
             &get("version").unwrap_or_else(|| "0.0.0".into()),
             arg("hello_protocol").and_then(|v| v.parse().ok()),
             arg("hello_tick").and_then(|v| v.parse().ok()),

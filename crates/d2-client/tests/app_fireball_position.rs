@@ -185,7 +185,7 @@ fn run_matrix(repeat_only: bool, legacy_pacing: bool) {
         println!("FIREBALL_CASE|{case}|before={before:?}");
         r.tx.lock().unwrap().clear();
         let target = UnitKey::new(1, monster_guid);
-        let size = FrameSize::D2RUST;
+        let size = FrameSize::D2GAMMA;
         let camera = Camera::new(
             size,
             OpenMode::NONE,

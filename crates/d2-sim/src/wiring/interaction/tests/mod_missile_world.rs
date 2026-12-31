@@ -1,16 +1,19 @@
 //! A mod game's missile bodies on the wired world: the
 //! [`crate::missiles::MissileBodies`] calls its server-do and server-hit
 //! bodies make reach the real unit filter, state lists, stats, formulas,
-//! path facing, item casts and monster world. Under D2RUST's own rules
-//! the calls D2RUST's bodies make keep their defaults.
+//! path facing, item casts and monster world. Under D2Gamma's own rules
+//! the calls D2Gamma's bodies make keep their defaults.
 
 use std::sync::{Arc, Mutex};
 
 use d2_data::tables::Skills;
 
 use crate::game::Game;
+use crate::missiles::bodies_ext2::srv_hit_54;
 use crate::missiles::catalogue::run_srv_do;
-use crate::missiles::{CastAt, CastRequest, Ctx, MissileBodies, MissileWorld};
+use crate::missiles::{
+    create_missile, CastAt, CastRequest, Ctx, MissileBodies, MissileParams, MissileWorld,
+};
 use crate::rules::{MissileProvider, MissileSlot, ModRules, Ruleset};
 use crate::skills::fake::skill_tables;
 use crate::skills::use_::bodies::{self, BodyTables};
@@ -25,7 +28,7 @@ use super::skill_bodies::body_rec;
 use super::skill_use::Fx;
 use super::{stat_data, N_STATES};
 
-/// The mod's server-do slot (past D2RUST's 1-52).
+/// The mod's server-do slot (past D2Gamma's 1-52).
 const MOD_DO: i16 = 60;
 /// A state with no group, flags or callbacks.
 const STATE: i32 = 40;
@@ -162,7 +165,7 @@ fn has_state(fx: &Fx, u: UnitId, s: i32) -> bool {
     fx.sim.sys.stats.has_state(u, s as u32)
 }
 
-/// The world calls D2RUST's own bodies make, on `fx`'s view as a `dyn`
+/// The world calls D2Gamma's own bodies make, on `fx`'s view as a `dyn`
 /// world: (accepts, applied, monstats count).
 fn body_calls(fx: &mut Fx, p: UnitId, m: UnitId) -> (bool, bool, i32) {
     fx.sim
@@ -177,10 +180,10 @@ fn body_calls(fx: &mut Fx, p: UnitId, m: UnitId) -> (bool, bool, i32) {
 }
 
 #[test]
-fn original_rules_keep_the_defaults_of_the_calls_d2rust_bodies_make() {
+fn original_rules_keep_the_defaults_of_the_calls_d2gamma_bodies_make() {
     let (mut fx, p, m) = fx();
-    assert_eq!(body_calls(&mut fx, p, m), (false, false, 0));
-    assert!(!has_state(&fx, m, STATE));
+    assert_eq!(body_calls(&mut fx, p, m), (true, true, 0));
+    assert!(has_state(&fx, m, STATE));
     let units = fx.game.lists.units_of_type(UnitType::Object).len();
     fx.sim.missiles(&mut fx.game, |g, cx| {
         let room = g.lists.unit(m).and_then(|e| e.room());
@@ -210,7 +213,7 @@ fn a_mod_body_filters_units_and_puts_states() {
         v.state_stat(m, STATE as u16, ARMORCLASS)
     });
     assert_eq!(st, Some(25));
-    // The calls D2RUST's own bodies make answer for real under the mod.
+    // The calls D2Gamma's own bodies make answer for real under the mod.
     let (a, _, _) = body_calls(&mut fx, p, m);
     assert!(a);
     fx.assert_clean();
@@ -395,5 +398,44 @@ fn a_mod_body_spawns_monsters_and_superuniques_and_adds_umods() {
             format!("umod {} 9", m.0),
         ]
     );
+    fx.assert_clean();
+}
+
+/// Baal's wave: the parameter his AI put on the skill entry names what the
+/// missile creates, in the base game too.
+#[test]
+fn the_wave_missile_creates_each_of_the_five_superuniques() {
+    const SPAWN: i32 = BUFF;
+    let (mut fx, _, baal) = fx();
+    fx.sim.sys.hooks.monster_world = Some(Box::new(Spawns {
+        made: Some(baal),
+        ..Spawns::default()
+    }));
+    let rows = fx.sim.sys.hooks.tables.combat.monstats.len() as i32;
+    let mut want = Vec::new();
+    for id in 61..=65 {
+        fx.sim.with(&mut fx.game, |g, v| {
+            use crate::monsters::ai::AiActs;
+            v.assign_skill(g, baal, SPAWN, 1);
+            assert!(v.set_skill_param(baal, SPAWN, rows + id));
+        });
+        fx.sim
+            .missiles(&mut fx.game, |g, cx| {
+                let p = MissileParams {
+                    owner: Some(baal),
+                    origin: Some(baal),
+                    skill: SPAWN,
+                    level: 1,
+                    ..MissileParams::default()
+                };
+                let m = create_missile(g, cx, &p).expect("created");
+                assert_eq!(srv_hit_54(g, cx, m, None), 1);
+            })
+            .expect("missile store");
+        want.push(format!("preset 12 10 {} 1", rows + id));
+    }
+    let w = fx.sim.sys.hooks.monster_world.take().unwrap();
+    let w = w.into_any().downcast::<Spawns>().unwrap();
+    assert_eq!(w.log, want);
     fx.assert_clean();
 }

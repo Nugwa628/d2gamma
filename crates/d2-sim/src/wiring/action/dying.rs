@@ -16,18 +16,29 @@
 //! the host that holds the inventory model copies the player's cursor and
 //! body items onto it (`items::moves::ground::corpse_fill`).
 
+use std::collections::BTreeMap;
+
 use crate::game::Game;
 use crate::units::lifecycle::AllocRequest;
 use crate::units::modes::player_start;
-use crate::units::{UnitId, UnitType};
+use crate::units::record::{flags2, Units};
+use crate::units::{RoomId, UnitId, UnitType};
 
 use super::death::STATE_PLAYERBODY;
+use super::inactive::UNIT_FLAG_10;
 use super::{ActionHooks, ActionSim, Pending, View};
 use crate::units::hooks::Sim;
 
 /// Player modes 0 (DT) and 17 (DD).
 const DT: u32 = 0;
 const DD: u32 = 17;
+/// Unit flags of a body on the ground.
+mod flags {
+    /// The unit can be selected.
+    pub const TARGETABLE: u32 = 0x2;
+    /// The unit is a valid target of an attack.
+    pub const VALID_TARGET: u32 = 0x8;
+}
 /// The client mode-request code of DT.
 pub const CODE_DT: u8 = 8;
 /// The client mode-request code of DD.
@@ -47,6 +58,9 @@ impl<X: Pending> super::ActionHooks<X> {
             return None;
         }
         let c = self.new_corpse(sim, p, false)?;
+        if let Some(r) = sim.units.get_mut(c) {
+            r.flags2 |= flags2::NEW_BODY;
+        }
         self.death.fresh.push(c);
         self.death.loot.push((p, c));
         Some(c)
@@ -123,6 +137,53 @@ impl<X: Pending> ActionSim<X> {
             data: &s.data,
         };
         s.hooks.new_corpse(&mut sim, p, true)
+    }
+}
+
+/// The dead bodies of `player`, oldest first.
+fn bodies(units: &Units, owners: &BTreeMap<UnitId, u32>, player: UnitId) -> Vec<UnitId> {
+    let Some(owner) = units.get(player).map(|r| r.guid) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(u32, UnitId)> = owners
+        .iter()
+        .filter(|&(_, &o)| o == owner)
+        .filter_map(|(&c, _)| Some((units.get(c)?, c)))
+        .filter(|(r, _)| r.mode == DD)
+        .map(|(r, c)| (r.guid, c))
+        .collect();
+    out.sort_unstable();
+    out.into_iter().map(|(_, c)| c).collect()
+}
+
+impl<X> ActionSim<X> {
+    /// The dead bodies of `player`, oldest first.
+    pub fn bodies_of(&self, player: UnitId) -> Vec<UnitId> {
+        bodies(&self.sys.units, &self.sys.hooks.death.owners, player)
+    }
+}
+
+impl<X: Pending> View<'_, X> {
+    /// The bodies of `player` that stand in no room, oldest first: those
+    /// its save brought, before the player enters the game.
+    pub(crate) fn unplaced_bodies(&self, game: &Game, player: UnitId) -> Vec<UnitId> {
+        let mut out = bodies(self.units, &self.h.death.owners, player);
+        out.retain(|&c| game.lists.unit(c).is_some_and(|e| e.room().is_none()));
+        out
+    }
+
+    /// Lays a saved body down in `room` at `at`; the next death pass tells
+    /// every client whose it is.
+    pub(crate) fn lay_body(&mut self, game: &mut Game, body: UnitId, room: RoomId, at: (i32, i32)) {
+        let act = game.lists.room(room).map(|r| r.act);
+        if !self.put_in_room(game, room, body, at) {
+            return;
+        }
+        if let Some(r) = self.units.get_mut(body) {
+            r.flags = r.flags & !flags::VALID_TARGET | flags::TARGETABLE | UNIT_FLAG_10;
+            r.act = act.unwrap_or(r.act);
+        }
+        self.h.death.fresh.push(body);
     }
 }
 
@@ -274,7 +335,7 @@ impl<X: Pending> View<'_, X> {
         {
             return;
         }
-        // D2RUST's own: dev tools. God mode refuses the death start and
+        // D2Gamma's own: dev tools. God mode refuses the death start and
         // refills the life; off
         // unless a dev command set it.
         if self.h.dev.is_god(p) {

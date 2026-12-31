@@ -75,6 +75,8 @@ pub struct ServerView {
     pub units: BTreeMap<(u8, u32), u32>,
     /// The sub-tile cell of every live monster, by GUID (the view check).
     pub monsters: BTreeMap<u32, (i32, i32)>,
+    /// The sub-tile cell of every dead monster still listed, by GUID.
+    pub dead_monsters: BTreeMap<u32, (i32, i32)>,
 }
 
 fn stat_of(stats: &StatLists, list: Option<stats::ListId>, stat: u16) -> Option<i32> {
@@ -146,10 +148,14 @@ pub fn server_check(sim: &Sim) -> (Vec<Violation>, ServerView) {
             if ty == UnitType::Item {
                 item_ids.insert(id);
             }
-            if ty == UnitType::Monster && !sys.units.get(id).is_some_and(|r| r.is_dead()) {
+            if ty == UnitType::Monster {
                 let cell = sys.hooks.paths.as_ref().and_then(|p| p.record(id));
                 if let Some(p) = cell {
-                    view.monsters.insert(e.guid, p.position());
+                    if sys.units.get(id).is_some_and(|r| r.is_dead()) {
+                        view.dead_monsters.insert(e.guid, p.position());
+                    } else {
+                        view.monsters.insert(e.guid, p.position());
+                    }
                 }
             }
 
@@ -597,6 +603,29 @@ impl Desync {
                     );
                 }
             }
+            let alive = s.monsters.iter().map(|m| (m, false));
+            let dead = s.dead_monsters.iter().map(|m| (m, true));
+            for ((&guid, &cell), dead) in alive.chain(dead) {
+                let key = crate::bridge::world::UnitKey {
+                    unit_type: crate::bridge::world::MONSTER,
+                    guid,
+                };
+                let Some(u) = w.units.get(&key) else { continue };
+                if in_view(frame, player, cell) && matches!(u.mode, 0 | 12) != dead {
+                    let (sig, server) = if dead {
+                        ("dead-monster-stands", "dead")
+                    } else {
+                        ("live-monster-lies", "alive")
+                    };
+                    now.insert(
+                        format!("desync:{sig}:{guid}"),
+                        format!(
+                            "monster {guid} of class {} at {cell:?} is {server} on the server and in mode {} on the client",
+                            u.class, u.mode
+                        ),
+                    );
+                }
+            }
         }
         if s.player_guid.is_some() {
             let client: BTreeMap<u32, citems::ItemView> = citems::local_items(w)
@@ -715,8 +744,8 @@ mod history_tests {
         assert!(in_view(play, p, side(-19)));
         assert!(!in_view(play, p, side(-20)));
         // The 800 x 600 frame's edges are closer: 400 + 32k in [32, 768).
-        assert!(in_view(FrameSize::D2RUST, p, side(11)));
-        assert!(!in_view(FrameSize::D2RUST, p, side(12)));
+        assert!(in_view(FrameSize::D2GAMMA, p, side(11)));
+        assert!(!in_view(FrameSize::D2GAMMA, p, side(12)));
         // Rows 352 + 16k inside [32, 648): the play area ends 40 rows
         // above the frame's bottom.
         let down = |k: i32| (p.0 + k, p.1 + k);
@@ -774,6 +803,51 @@ mod history_tests {
         assert!(d.observe(&w, &s).is_empty());
         // A gap resets the streak.
         assert!(d.observe(&w, &ServerView::default()).is_empty());
+    }
+
+    #[test]
+    fn a_monster_dead_for_one_side_only_is_a_desync() {
+        use crate::bridge::world::{ActiveRoom, ClientUnit, UnitKey, MONSTER, PLAYER};
+        let (player, monster) = (UnitKey::new(PLAYER, 1), UnitKey::new(MONSTER, 5));
+        let room = d2_sim::drlg::DrlgRoomId(0);
+        let mut w = ClientWorld {
+            in_game: true,
+            local_player: Some(player),
+            active_rooms: Some(vec![ActiveRoom {
+                x0: 0,
+                y0: 0,
+                w: 200,
+                h: 200,
+                level: 2,
+                room,
+            }]),
+            ..ClientWorld::default()
+        };
+        w.units.insert(player, ClientUnit::new(player));
+        w.units.insert(monster, ClientUnit::new(monster));
+        w.room_units.place(player, Some(room));
+        let at: BTreeMap<_, _> = [(5, (100, 100))].into();
+        let server = |dead: bool| ServerView {
+            player_pos: Some((100, 100)),
+            monsters: if dead { BTreeMap::new() } else { at.clone() },
+            dead_monsters: if dead { at.clone() } else { BTreeMap::new() },
+            ..ServerView::default()
+        };
+        for (dead, mode, want) in [
+            (true, 1, Some("desync:dead-monster-stands:5")),
+            (false, 12, Some("desync:live-monster-lies:5")),
+            (true, 12, None),
+            (true, 0, None),
+            (false, 1, None),
+        ] {
+            w.units.get_mut(&monster).unwrap().mode = mode;
+            let mut d = Desync::default();
+            let got: Vec<_> = (0..DESYNC_CHECKS)
+                .flat_map(|_| d.observe(&w, &server(dead)))
+                .map(|v| v.sig)
+                .collect();
+            assert_eq!(got, Vec::from_iter(want.map(String::from)), "{dead} {mode}");
+        }
     }
 
     #[test]

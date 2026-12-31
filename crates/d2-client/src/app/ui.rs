@@ -1,5 +1,5 @@
 //! The play mode's UI: the game's panels ([`OriginalUi`]) installed in the
-//! world view's [`UiRoot`], the D2RUST `dev` key bindings as the action source
+//! world view's [`UiRoot`], the D2Gamma `dev` key bindings as the action source
 //! (the game's key table is `crate::controls::keymap`), and the panel art read from
 //! the user's archives ([`PanelArtLoader`]) and drawn by [`PanelArtRules`]. The
 //! root forwards the panels' intents through the bridge; the UI flags' open
@@ -154,6 +154,17 @@ pub fn set_shop_prices(app: &mut impl Setup, prices: crate::ui::original::ShopPr
     if let Some(mut ui) = app.world_mut().get_non_send_mut::<WorldViewUi>() {
         if let Some(o) = ui.original.as_mut() {
             o.set_shop_prices(prices);
+        }
+    }
+}
+
+pub fn set_price_tables(
+    app: &mut impl Setup,
+    tables: std::sync::Arc<super::shop_prices::PriceTables>,
+) {
+    if let Some(mut ui) = app.world_mut().get_non_send_mut::<WorldViewUi>() {
+        if let Some(o) = ui.original.as_mut() {
+            o.set_price_tables(tables);
         }
     }
 }
@@ -411,11 +422,27 @@ pub fn load_unit_art(
     bridge: Res<BridgeResource>,
     mut state: ResMut<WorldViewState>,
 ) {
-    for line in loader.0.ensure(bridge.0.world(), &mut state.assets) {
+    let world = bridge.0.world();
+    for line in loader.0.ensure(world, &mut state.assets) {
         warn!("{line}");
     }
     if let Some(animation) = animation.as_mut() {
-        animation.update(bridge.0.world(), &loader.0.art, &mut state.assets);
+        if world.state_rev != 0 {
+            let pose_mode = loader
+                .0
+                .art
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .pose_mode;
+            animation.update_for_rev(
+                world,
+                &loader.0.art,
+                &mut state.assets,
+                (world.state_rev, world.local_rev, pose_mode),
+            );
+        } else {
+            animation.update(world, &loader.0.art, &mut state.assets);
+        }
     }
 }
 

@@ -434,7 +434,7 @@ fn a_game_server_that_ignores_stop_is_killed() {
     let realm = Realm::start("kill");
     let mut cfg = realm.host_config("kill");
     let dir = cfg.dir.clone().unwrap();
-    let file = dir.join("d2rust-node.cfg");
+    let file = dir.join("d2gamma-node.cfg");
     std::fs::write(
         &file,
         format!(

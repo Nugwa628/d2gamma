@@ -180,7 +180,7 @@ fn item_unit_id_beyond_code_table_is_not_mapped() {
     f.objects = vec![obj(4, 0, 1, 1)];
     let p = Ds1File::from_input(&f, &pd).unwrap();
     assert_eq!((p.units[0].class, p.units[0].mode), (pd.hdm_item, 3));
-    // Id 1 would read past the one-entry table: D2RUST reports it
+    // Id 1 would read past the one-entry table: D2Gamma reports it
     // instead of inventing a class.
     f.objects = vec![obj(4, 1, 1, 1)];
     assert_eq!(

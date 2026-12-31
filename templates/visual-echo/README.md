@@ -8,7 +8,7 @@ There is no handwritten Luau or custom game asset.
 Open this folder in Mod Studio and select Visual scripts, then echo.graph.toml.
 Test-fire kill with a chosen seed and inspect the node/API trace. The real game
 uses the unit's simulation RNG, not the Studio fake world's seed. Timers are
-120 simulation frames (two seconds at the default 60 Hz).
+50 simulation frames (two seconds).
 
 Run Check before Play or Package. A timer only clears this example's cookie 71;
 other timer events are ignored. Repeated successes restart the visible pulse,

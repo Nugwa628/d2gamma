@@ -267,7 +267,11 @@ pub fn goto_now(s: &mut Sim, t: GotoTarget, mut walk: GotoWalk) -> (poke::PokeRe
         return (poke::PokeResult::Unresolved("@player".into()), walk);
     };
     let env = poke::Env::new(player);
-    let r = poke::goto_step(&mut s.game, &mut s.events, &env, &t, &mut walk);
+    let game = &mut s.game;
+    // Lent as for the other directives: a quest object a step creates runs its init.
+    let r = s.world.lend_quests(&mut s.events, |_, ev| {
+        poke::goto_step(game, ev, &env, &t, &mut walk)
+    });
     // As [`apply_now`]: a step's warp follows its pets now.
     s.world.handler_work(&mut s.game, &mut s.events);
     (r, walk)
@@ -290,65 +294,19 @@ pub type ServerHost<C> = d2_server::host::Host<
     C,
 >;
 
-/// The first byte of a queue-walk mark (`d2_sim::wiring::action`).
-fn is_walk_mark(b: u8) -> bool {
-    use d2_sim::wiring::action::reaction::LEVEL_UP_ITEMS_MARK;
-    use d2_sim::wiring::action::{
-        GROUND_ITEM_MARK, ITEM_BREAK_MARK, JOIN_ITEM_MARK, MERC_ITEMS_MARK, PLAYER_ITEMS_MARK,
-        PLAYER_SOUND_MARK, STORE_ITEMS_MARK,
-    };
-    matches!(
-        b,
-        GROUND_ITEM_MARK
-            | ITEM_BREAK_MARK
-            | LEVEL_UP_ITEMS_MARK
-            | d2_sim::wiring::action::pending::SOCKET_RESTORE_MARK
-            | d2_sim::wiring::action::pending::KEY_USE_MARK
-            | PLAYER_ITEMS_MARK
-            | PLAYER_SOUND_MARK
-            | STORE_ITEMS_MARK
-            | MERC_ITEMS_MARK
-            | JOIN_ITEM_MARK
-    )
-}
-
 /// Queues what the sim sent during a poke run at the tick end into the clients'
 /// buffers now, so it leaves in this frame's flush as in the game (a `goto` step's
 /// 0x07); left in the sim, the next tick would queue it. A queueing failure is
 /// printed.
 pub fn queue_sent_now<C: d2_server::seams::Clock>(h: &mut ServerHost<C>) {
     use d2_server::adapters::handlers::world::WorldHost;
+    use d2_sim::wiring::action::is_queue_walk_mark;
     let sent = h.game.world.take_sent(&mut h.game.events);
-    // The queue walk's host-only marks (ground item, player items / sound)
-    // are the tick's to turn into the real messages (`SimGame` tick,
-    // `take_sent`): left queued, not sent raw.
-    let (marks, sent): (Vec<_>, Vec<_>) = sent.into_iter().partition(|(_, b)| {
-        use d2_sim::wiring::action::reaction::LEVEL_UP_ITEMS_MARK;
-        use d2_sim::wiring::action::{
-            GROUND_ITEM_MARK, ITEM_BREAK_MARK, JOIN_ITEM_MARK, MERC_ITEMS_MARK, PLAYER_ITEMS_MARK,
-            PLAYER_SOUND_MARK, STORE_ITEMS_MARK,
-        };
-        b.len() == 5
-            && matches!(
-                b[0],
-                GROUND_ITEM_MARK
-                    | ITEM_BREAK_MARK
-                    | LEVEL_UP_ITEMS_MARK
-                    | d2_sim::wiring::action::pending::SOCKET_RESTORE_MARK
-                    | d2_sim::wiring::action::pending::KEY_USE_MARK
-                    | PLAYER_ITEMS_MARK
-                    | PLAYER_SOUND_MARK
-                    | STORE_ITEMS_MARK
-                    | MERC_ITEMS_MARK
-                    | JOIN_ITEM_MARK
-            )
-    });
+    let (marks, sent): (Vec<_>, Vec<_>) =
+        sent.into_iter().partition(|(_, b)| is_queue_walk_mark(b));
     h.game.world.rest.sent.splice(0..0, marks);
     for (unit, bytes) in sent {
-        // A queue-walk mark (a ground item's, a player's items or sound) is
-        // answered by the tick's client pass, not here: nothing at the tick
-        // end stands for it.
-        if bytes.len() == 5 && is_walk_mark(bytes[0]) {
+        if is_queue_walk_mark(&bytes) {
             continue;
         }
         // A player without a client receives nothing.

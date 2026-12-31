@@ -1,4 +1,4 @@
-//! UI core: D2RUST's integer-pixel panel framework (not `bevy_ui`).
+//! UI core: D2Gamma's integer-pixel panel framework (not `bevy_ui`).
 //! Panels live in a [`UiRoot`] in a fixed order, answer integer hit tests,
 //! take [`UiEvent`]s in 800×600 frame coordinates and emit plain draw
 //! requests ([`UiDraw`]) to a [`UiDrawSink`]. A panel never decides an

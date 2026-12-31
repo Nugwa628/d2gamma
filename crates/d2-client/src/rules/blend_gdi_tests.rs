@@ -82,7 +82,7 @@ fn draw(maps: &MapTable, d: &blend::GdiDraw, base: &[u8]) -> Vec<u8> {
 
 fn camera(mode: u8) -> Camera {
     Camera::new(
-        FrameSize::D2RUST,
+        FrameSize::D2GAMMA,
         OpenMode::new(mode).unwrap(),
         ClientPos { x: 1000, y: 2000 },
         (0, 0),

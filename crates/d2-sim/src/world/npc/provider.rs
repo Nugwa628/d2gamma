@@ -2,18 +2,18 @@
 //! NPC classes trade, gamble, heal, identify, sell hirelings and
 //! resurrect, and the mod's own menu actions.
 //!
-//! The mod answers first and D2RUST's code runs when it doesn't:
+//! The mod answers first and D2Gamma's code runs when it doesn't:
 //! - **Roles.** [`NpcProvider::roles`] gives a class's roles; `None` keeps
-//!   D2RUST's lists ([`NpcRoles::d2rust`]). A mod's own NPC classes (any
+//!   D2Gamma's lists ([`NpcRoles::d2gamma`]). A mod's own NPC classes (any
 //!   monstats row with `interact`) get roles this way, and a mod may change
-//!   a D2RUST NPC's roles.
+//!   a D2Gamma NPC's roles.
 //!   [`NpcProvider::player_roles`] answers per player (roles a player's
 //!   progress unlocks) where a player is at hand: the menu actions, heal,
 //!   identify, the hire list and resurrect.
 //! - **Menu actions.** [`NpcProvider::menu_action`] runs a C→S 0x38 menu
-//!   action before D2RUST's (trade, gamble, hire list, services). `None`
-//!   runs D2RUST's action. The message checks (size, unit check, the
-//!   `interact` flag, an interaction list) stay D2RUST's and run first.
+//!   action before D2Gamma's (trade, gamble, hire list, services). `None`
+//!   runs D2Gamma's action. The message checks (size, unit check, the
+//!   `interact` flag, an interaction list) stay D2Gamma's and run first.
 //!
 //! Action numbers are message fields and classes are monstats rows, so
 //! there is no slot count to extend. Providers get the NPC world as
@@ -55,8 +55,8 @@ pub struct NpcRoles {
 }
 
 impl NpcRoles {
-    /// D2RUST's roles of `class`.
-    pub fn d2rust(class: u16) -> Self {
+    /// D2Gamma's roles of `class`.
+    pub fn d2gamma(class: u16) -> Self {
         Self {
             trades: TRADERS.contains(&class),
             gambles: GAMBLERS.contains(&class),
@@ -67,12 +67,12 @@ impl NpcRoles {
         }
     }
 
-    /// The roles of `class` under `rules`: the mod's, else D2RUST's.
+    /// The roles of `class` under `rules`: the mod's, else D2Gamma's.
     pub fn of(rules: &Ruleset, class: u16) -> Self {
         rules
             .npcs()
             .and_then(|p| p.roles(class))
-            .unwrap_or_else(|| Self::d2rust(class))
+            .unwrap_or_else(|| Self::d2gamma(class))
     }
 
     /// The roles of `class` for `player` in world `w`: the mod's answer for
@@ -89,7 +89,7 @@ impl NpcRoles {
 /// A mod game's NPC roles and menu actions. Every method defaults to "not
 /// the mod's", so a provider only writes what its game adds.
 pub trait NpcProvider: Send + Sync + Debug {
-    /// The roles of NPC `class`; `None`: D2RUST's.
+    /// The roles of NPC `class`; `None`: D2Gamma's.
     fn roles(&self, class: u16) -> Option<NpcRoles> {
         let _ = class;
         None
@@ -105,7 +105,7 @@ pub trait NpcProvider: Send + Sync + Debug {
 
     /// Run menu `action` (with the message's `item` GUID) of NPC `npc` of
     /// `class` for `player`. `Some`: the message result (or a fatal
-    /// error); `None`: D2RUST's action runs.
+    /// error); `None`: D2Gamma's action runs.
     #[allow(clippy::too_many_arguments)]
     fn menu_action(
         &self,
@@ -138,7 +138,7 @@ pub trait NpcProvider: Send + Sync + Debug {
     }
 
     /// The hire list of seller `class`, whose Normal `hireling` row is
-    /// `row`: `Some(slots)` replaces D2RUST's draw. Slot k must name
+    /// `row`: `Some(slots)` replaces D2Gamma's draw. Slot k must name
     /// `row.name_first + k` (a hire finds its slot that way); slots past
     /// [`super::hire::HIRE_SLOTS`] are dropped. Draws come from `seed` only
     /// (the NPC-control seed).
@@ -147,7 +147,7 @@ pub trait NpcProvider: Send + Sync + Debug {
         None
     }
 
-    /// The offer of a hire slot: `Some(Some(o))` replaces D2RUST's offer
+    /// The offer of a hire slot: `Some(Some(o))` replaces D2Gamma's offer
     /// both at the hire (the price, the row, the level) and at the
     /// mercenary's init (its level and experience); `Some(None)` offers
     /// nothing. `o.row` is a `hireling` row index; an offer past the rows
@@ -159,16 +159,16 @@ pub trait NpcProvider: Send + Sync + Debug {
 
     /// The experience of hireling level `level` on `hireling` row `row`
     /// (the next-level experience, the level-ups, the restore level, the
-    /// kill gain cap); `None`: D2RUST's.
+    /// kill gain cap); `None`: D2Gamma's.
     fn merc_exp(&self, row: &HirelingRow, level: i32) -> Option<i32> {
         let _ = (row, level);
         None
     }
 
     /// A hireling's stats and skills at `level` (a level-up or a new
-    /// hire), from `hireling` row `row`: `Some` replaces D2RUST's stat
+    /// hire), from `hireling` row `row`: `Some` replaces D2Gamma's stat
     /// growth and skills; the level, the experience and the level speech
-    /// stay D2RUST's. `req_level` gives a skill's required level (`None`:
+    /// stay D2Gamma's. `req_level` gives a skill's required level (`None`:
     /// no such skill).
     fn merc_growth(
         &self,

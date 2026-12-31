@@ -194,7 +194,7 @@ pub enum Handled {
     System,
     /// Queue 1, run through the game message entry.
     Game(Outcome),
-    /// Queue 2: runs only with host callbacks (realm/admin), which D2RUST
+    /// Queue 2: runs only with host callbacks (realm/admin), which D2Gamma
     /// does not have; dropped.
     AdminIgnored,
     /// Queue 1, a mod message on a mod game's wire, handed to the game's
@@ -397,7 +397,7 @@ where
 
     /// The wire the host speaks: [`Wire::Mod`] admits mod messages both
     /// ways (`d2_proto::envelope`). A mod game's host sets it before any
-    /// client sends; D2RUST's own host keeps [`Wire::Original`].
+    /// client sends; D2Gamma's own host keeps [`Wire::Original`].
     pub fn set_wire(&mut self, wire: Wire) {
         self.queues.wire = wire;
     }
@@ -579,7 +579,12 @@ where
                 let frame = self.game.frame().wrapping_add(1);
                 self.note(PacketEvent::Tick { frame });
             }
-            self.game.tick(&mut self.buffers);
+            self.game.tick(&mut SystemSink {
+                buffers: &mut self.buffers,
+                inboxes: &mut self.inboxes,
+                sizes: &self.sizes,
+                wire: self.queues.wire,
+            });
             if self.packets.is_some() {
                 self.note_tap();
             }
@@ -775,7 +780,7 @@ where
     }
 }
 
-/// The sink of the system-queue drain: queued sends go to the client's
+/// The sink of the system-queue drain and the tick: queued sends go to the client's
 /// buffers; direct sends and a client flush go to its receive lists.
 struct SystemSink<'a, S> {
     buffers: &'a mut ClientBuffers,

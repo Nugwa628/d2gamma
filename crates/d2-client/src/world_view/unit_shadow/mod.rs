@@ -7,7 +7,7 @@
 //! resident also gets a derived `#shadow` set of the same frames; the
 //! draw then needs only the position (the unit's draw position).
 //!
-//! D2RUST's own, unverified (the preview): the motion-record height `oz` is zero (the
+//! D2Gamma's own, unverified (the preview): the motion-record height `oz` is zero (the
 //! preview states no unit offset), so the shadow sits at the unit's feet;
 //! the no-shadow unit flag and state 146 are not in the model (facts are
 //! zero); the COF box pre-test is not applied. The shadow slot's own

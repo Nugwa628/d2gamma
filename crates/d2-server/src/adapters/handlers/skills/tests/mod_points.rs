@@ -109,7 +109,7 @@ fn a_skill_points_cost_reads_the_mod_games_parameters() {
     m.extend((COSTED as u16).to_le_bytes());
     let (codes, recv) = fx.frame(&[&m]);
     assert_eq!((codes, recv), (vec![Done], NONE));
-    // 2 points: D2RUST's own rows would price it at 0.
+    // 2 points: D2Gamma's own rows would price it at 0.
     assert_eq!(fx.book().log, ["addskill 4 2", "after"]);
     assert!(fx.take_errors().is_empty());
 }

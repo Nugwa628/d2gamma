@@ -5,13 +5,13 @@
 //! lists) runs the seven slots of its `properties` row; each slot names a
 //! property function by id. For a slot whose function the provider
 //! [`has`](ItemProvider::has_property_fn), [`ItemProvider::property_fn`]
-//! runs first, also for ids D2RUST has no function for; `None` runs
-//! D2RUST's own function. A slot whose function neither side knows ends
+//! runs first, also for ids D2Gamma has no function for; `None` runs
+//! D2Gamma's own function. A slot whose function neither side knows ends
 //! the row, as an empty slot does. Slot 0's result is the `prev` value the
 //! later slots of the record see.
 //!
 //! The provider works on the item through [`PropHost`]: the same stat
-//! writer D2RUST's functions use (the stat's value shift, the target list
+//! writer D2Gamma's functions use (the stat's value shift, the target list
 //! of the current mode, a foreign owner such as the player for set
 //! bonuses) and the item seed for draws. It must stay deterministic: no
 //! I/O, no clock, no floats in game state, draws only from the item seed.
@@ -20,14 +20,14 @@
 //! handlers on a unit (on hit, on getting hit, on a kill, ...); each names
 //! an event function by id. When a handler runs, a function the provider
 //! [`has`](ItemProvider::has_event_fn) runs first through
-//! [`ItemProvider::event_fn`], also for ids D2RUST has no function for;
-//! `None` runs D2RUST's own (`combat::events::call`). The function gets the
+//! [`ItemProvider::event_fn`], also for ids D2Gamma has no function for;
+//! `None` runs D2Gamma's own (`combat::events::call`). The function gets the
 //! game as a [`SkillHost`] (the same view a mod game's skill bodies get),
 //! the handler's call and the event's damage record when there is one.
 //!
 //! **Stat callbacks (MS7e).** For a callback-enabled stat, the provider
 //! runs before the server callback when `has_stat_callback` answers its
-//! id. `Some(())` replaces the callback; `None` runs D2RUST's item event
+//! id. `Some(())` replaces the callback; `None` runs D2Gamma's item event
 //! registration, skill updates and vital rescaling. The event carries
 //! the owner, propagation unit, stat/layer key and old/new total. The
 //! total is already stored; hooks must avoid recursive writes to their
@@ -36,15 +36,15 @@
 //! **Item use (MS7c).** An item's use function (`pSpell` of its items row,
 //! or of its books row for tomes and scrolls) runs when a player uses the
 //! item. For an id the provider [`has`](ItemProvider::has_use_fn),
-//! [`ItemProvider::use_fn`] runs first, also for ids past D2RUST's 30
-//! (such an item then counts as usable); `None` runs D2RUST's own body.
+//! [`ItemProvider::use_fn`] runs first, also for ids past D2Gamma's 30
+//! (such an item then counts as usable); `None` runs D2Gamma's own body.
 //! Identify keeps its two steps (the first use arms the item); the
 //! provider runs on the second, as for an entry it marks
 //! [`ItemProvider::use_arms_first`] (an item used on another item). The
 //! function works through [`UseHost`]: the units' stats and the items,
 //! property records on a target item, and the actions an item may start
 //! (a warp, a monster or object, a skill and stat reset), and answers
-//! whether the item was used: a refused use gets D2RUST's failure reset;
+//! whether the item was used: a refused use gets D2Gamma's failure reset;
 //! a used item is consumed by the item-move handler as a used scroll is
 //! (a tome loses a charge instead).
 //!
@@ -52,11 +52,11 @@
 //! runs that quality's routine (affixes, a unique or set row, a quality
 //! row). For a quality the provider [`has`](ItemProvider::has_quality_fn),
 //! [`ItemProvider::quality_fn`] runs first, also for qualities past
-//! D2RUST's (a request names one, `ItemRequest::quality`); `None` runs
-//! D2RUST's routine, and a quality neither side knows creates no item.
+//! D2Gamma's (a request names one, `ItemRequest::quality`); `None` runs
+//! D2Gamma's routine, and a quality neither side knows creates no item.
 //! The routine works on the new item through [`GenHost`]: draws on the
-//! item seed, D2RUST's property path for property records. After it the
-//! item is finished as D2RUST's are (the ethereal roll, automagic affixes;
+//! item seed, D2Gamma's property path for property records. After it the
+//! item is finished as D2Gamma's are (the ethereal roll, automagic affixes;
 //! sockets only for low, normal and superior items). A charm whose affix
 //! rolls find nothing is a fatal creation error unless the provider
 //! [`keeps`](ItemProvider::keeps_charm_without_affix) it.
@@ -79,7 +79,7 @@ use crate::stats::{CallbackEvent, StatHost, StatLists};
 use crate::units::UnitId;
 
 /// A mod game's item overrides (MS7). Every method's default leaves
-/// D2RUST's behaviour.
+/// D2Gamma's behaviour.
 pub trait ItemProvider: Send + Sync + Debug {
     /// The provider answers property function `func`.
     fn has_property_fn(&self, func: u8) -> bool {
@@ -89,7 +89,7 @@ pub trait ItemProvider: Send + Sync + Debug {
     /// Runs property function `call.func` for one slot (only asked for a
     /// function [`ItemProvider::has_property_fn`] answers); returns the
     /// function's result (slot 0's becomes the record's `prev`), or
-    /// `None` to run D2RUST's function for that id.
+    /// `None` to run D2Gamma's function for that id.
     fn property_fn(&self, host: &mut dyn PropHost, call: &PropCall) -> Option<i32> {
         let _ = (host, call);
         None
@@ -103,7 +103,7 @@ pub trait ItemProvider: Send + Sync + Debug {
     /// function [`ItemProvider::has_event_fn`] answers): `call` holds the
     /// event, the handler's unit (H), the other unit (O), the registered
     /// key and level; `record` the event's damage record, if any. Returns
-    /// 1 when it acted, 0 when not, or `None` to run D2RUST's function for
+    /// 1 when it acted, 0 when not, or `None` to run D2Gamma's function for
     /// that id.
     fn event_fn(
         &self,
@@ -141,7 +141,7 @@ pub trait ItemProvider: Send + Sync + Debug {
     /// Runs item use function `call.entry` (only asked for an entry
     /// [`ItemProvider::has_use_fn`] answers): `Some(true)` when the item
     /// was used, `Some(false)` when the use is refused, `None` to run
-    /// D2RUST's body for that entry.
+    /// D2Gamma's body for that entry.
     fn use_fn(&self, host: &mut dyn UseHost, call: &UseCall) -> Option<bool> {
         let _ = (host, call);
         None
@@ -158,7 +158,7 @@ pub trait ItemProvider: Send + Sync + Debug {
     /// partial list k, `SET_STATES[k]`) when the owner wears the set
     /// pieces of `worn` (bit n: the piece in set slot n, this item's own
     /// bit included). `setitem` is the item's `setitems` row. `None`: the
-    /// row's `add func` decides, as in D2RUST.
+    /// row's `add func` decides, as in D2Gamma.
     fn set_tiers(&self, t: &ItemTables, setitem: usize, worn: u32) -> Option<u32> {
         let _ = (t, setitem, worn);
         None
@@ -172,7 +172,7 @@ pub trait ItemProvider: Send + Sync + Debug {
     /// quality [`ItemProvider::has_quality_fn`] answers; the item already
     /// has that quality): `Some(true)` when the item is made,
     /// `Some(false)` when the creation fails (no item), `None` to run
-    /// D2RUST's routine for that quality.
+    /// D2Gamma's routine for that quality.
     fn quality_fn(&self, host: &mut dyn GenHost, quality: u8, rq: &ItemRequest) -> Option<bool> {
         let _ = (host, quality, rq);
         None
@@ -336,7 +336,7 @@ pub struct PropCall {
     pub prev: i32,
 }
 
-/// The item a property function writes, and the writer D2RUST's own
+/// The item a property function writes, and the writer D2Gamma's own
 /// functions use.
 pub trait PropHost {
     /// The game's item tables.
@@ -385,7 +385,7 @@ pub trait GenHost {
     /// unique, a set item, a quality row; −1 for none).
     fn set_file_index(&mut self, index: i32);
     /// Applies a property record to the item's own list in `mode`
-    /// (`props::mode`), as D2RUST's routines do (`props::apply_property`).
+    /// (`props::mode`), as D2Gamma's routines do (`props::apply_property`).
     fn apply_property(&mut self, mode: u8, rec: &PropRec);
     /// The item's own stats (base values and lists).
     fn item_stats(&mut self) -> &mut dyn ItemStats;

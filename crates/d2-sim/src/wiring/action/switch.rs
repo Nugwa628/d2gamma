@@ -27,6 +27,7 @@ use std::collections::BTreeMap;
 use crate::game::Game;
 use crate::monsters::ai;
 use crate::units::messages::{self, SendStat, SentState};
+use crate::units::record::flags2;
 use crate::units::wide_states::wide_unit_states;
 use crate::units::{ClientId, RoomId, UnitId, UnitType};
 
@@ -68,12 +69,12 @@ pub fn assign_player(guid: u32, class: u8, name: &[u8; 16], x: u16, y: u16) -> [
 }
 
 /// S->C 0x74 PlayerCorpseAssign (10 bytes: flag u8@1, player u32@2,
-/// corpse u32@6) for the corpse `guid`. The flag is always 1, so the bytes
-/// are `74 01 <owner GUID> <corpse GUID>`.
-pub fn corpse_assign(owner: u32, corpse: u32) -> [u8; 10] {
+/// corpse u32@6) for the corpse `guid`. `new`: its owner died this tick;
+/// only then does the client let the owner die and give up what it wears.
+pub fn corpse_assign(owner: u32, corpse: u32, new: bool) -> [u8; 10] {
     let mut b = [0u8; 10];
     b[0] = 0x74;
-    b[1] = 1;
+    b[1] = u8::from(new);
     b[2..6].copy_from_slice(&owner.to_le_bytes());
     b[6..10].copy_from_slice(&corpse.to_le_bytes());
     b
@@ -435,7 +436,11 @@ impl<X: Pending> View<'_, X> {
                 .copied()
                 .or_else(|| self.h.x.corpse_owner_guid(unit))
                 .unwrap_or(guid);
-            self.h.x.send(receiver, &corpse_assign(owner, guid));
+            let new = self
+                .units
+                .get(unit)
+                .is_some_and(|r| r.flags2 & flags2::NEW_BODY != 0);
+            self.h.x.send(receiver, &corpse_assign(owner, guid, new));
         }
         for m in self.unit_states_message(ty, guid, unit) {
             self.h.x.send(receiver, &m);
@@ -650,12 +655,12 @@ impl<X: Pending> View<'_, X> {
 }
 #[cfg(test)]
 mod corpse_tests {
-    /// The part-B corpse 0x74: 10 bytes, flag 1, the owner's GUID then the
-    /// corpse's.
+    /// The part-B corpse 0x74: 10 bytes, the flag, the owner's GUID then
+    /// the corpse's.
     #[test]
     fn corpse_assign_bytes() {
         assert_eq!(
-            super::corpse_assign(0x0102_0304, 0x0506_0708),
+            super::corpse_assign(0x0102_0304, 0x0506_0708, true),
             [0x74, 1, 4, 3, 2, 1, 8, 7, 6, 5]
         );
     }

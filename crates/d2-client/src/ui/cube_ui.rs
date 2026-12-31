@@ -14,7 +14,7 @@
 //! → the quest-record check), at the cube's next draw; the
 //! transmute button starts nothing.
 //!
-//! Preview fills (D2RUST's own, unverified): the 70 ms step reads the UI clock (the
+//! Preview fills (D2Gamma's own, unverified): the 70 ms step reads the UI clock (the
 //! wall clock in live play, so the animation lasts the same at any frame rate; 40 ms
 //! per bridge frame in check runs). The cel draws in mode 3
 //! (additive, [`HORADRIC_LOOK`]). The cube-gone close runs once per pass
@@ -136,7 +136,7 @@ impl Panel for CubeUi {
         panel.draw_buttons(&sh.tables, &env, out);
         // The button tool tips: the strict
         // button rectangles, `strClose` / `strUiMenu2` "Transmute". Drawn
-        // when the string table is loaded (font 1, D2RUST's own, unverified).
+        // when the string table is loaded (font 1, D2Gamma's own, unverified).
         let s = sh.config.screen;
         let tip = if cube_close_hit(&s, sh.mouse) {
             Some((STR_CLOSE, true))
@@ -202,7 +202,7 @@ impl Panel for CubeUi {
         }
         let s = sh.config.screen;
         // The inventory close rectangle (the belt popup
-        // covering it is not tested: D2RUST's own, the popup is the HUD's).
+        // covering it is not tested: D2Gamma's own, the popup is the HUD's).
         let in_inv_close = crate::ui::panels::inventory::close_rect(&sh.tables, &s)
             .is_some_and(|r| r.contains(at));
         let left = s.left_side_rect();

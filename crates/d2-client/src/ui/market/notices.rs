@@ -1,4 +1,4 @@
-// D2RUST's own: the market's pushed notices and the Deliveries mark.
+// D2Gamma's own: the market's pushed notices and the Deliveries mark.
 //! What happened to the player's listings and offers while they play
 //! (contract 5, `MarketNotice`): a sale, an offer accepted, an offer back
 //! because the listing went, a listing back at its expiry print a line in

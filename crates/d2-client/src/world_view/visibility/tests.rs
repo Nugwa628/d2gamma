@@ -102,7 +102,7 @@ fn predicate(files: &[(&str, Vec<u8>)], camera: Option<Camera>) -> (ViewVisibili
 /// screen (a − 600, b − 708).
 fn camera() -> Camera {
     Camera::new(
-        FrameSize::D2RUST,
+        FrameSize::D2GAMMA,
         OpenMode::NONE,
         ClientPos { x: 1000, y: 1000 },
         (0, 0),

@@ -7,6 +7,7 @@
 //! 4 and 9) is rolled here too, on the seed the feed lends.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::bridge::world::{ClientWorld, UnitKey};
 use crate::bridge::ClientUnit;
@@ -19,10 +20,10 @@ use super::sky::{SkyFrame, SkyPasses};
 use super::weather::{FloorContext, LocalPlayer, Pass9Input, ThunderSound, Weather};
 
 use super::super::camera::{Camera, ClientPos, OpenMode, TileList, UnitPosition};
-use super::super::view::{BlockRect, MapTile, ViewSource};
+use super::super::view::{BlockRect, MapTile, TileLook, ViewSource};
 use super::{
-    mark_drawn, order_frame, sets_drawn_flag, FrameOrder, OrderKey, Ordered, OrderedTile,
-    TileArray, TileKind, UnitSlot, SPEC,
+    mark_drawn, order_frame, FrameOrder, OrderKey, Ordered, OrderedTile, TileArray, TileKind,
+    UnitSlot, SPEC,
 };
 
 /// The art of one ordered tile, as the tile rules answer it: the DT1
@@ -32,9 +33,10 @@ use super::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TileArt {
     pub frame: ComponentFrame,
-    pub blocks: Vec<BlockRect>,
+    pub blocks: Arc<[BlockRect]>,
     pub shade: ShadeChain,
     pub blend: BlendOp,
+    pub look: TileLook,
 }
 
 /// The camera list a tile kind is placed with: lower walls and shadow
@@ -185,7 +187,7 @@ impl WeatherFrame<'_> {
 }
 
 /// What [`resolve_drawn`] gives besides the tiles and unit slots: the
-/// records whose draw marks them drawn ([`sets_drawn_flag`]) and the
+/// records whose draw marks them drawn ([`super::sets_drawn_flag`]) and the
 /// handed (X, Y) of every drawn water floor, in draw order.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DrawEffects {
@@ -208,6 +210,19 @@ pub struct OrderedSource<'a, S: ?Sized> {
     pub sky: SkyPasses,
 }
 
+impl<S: ?Sized> OrderedSource<'_, S> {
+    /// The same order over `source`; over `&()`, it holds no feed.
+    pub fn over<T: ?Sized>(self, source: &T) -> OrderedSource<'_, T> {
+        OrderedSource {
+            source,
+            tiles: self.tiles,
+            units: self.units,
+            shadows: self.shadows,
+            sky: self.sky,
+        }
+    }
+}
+
 impl<S: ViewSource + ?Sized> ViewSource for OrderedSource<'_, S> {
     fn unit_position(&self, unit: &ClientUnit) -> Result<UnitPosition, String> {
         self.source.unit_position(unit)
@@ -226,19 +241,8 @@ impl<S: ViewSource + ?Sized> ViewSource for OrderedSource<'_, S> {
         Ok(self.tiles.clone())
     }
 
-    fn tile_blocks(
-        &self,
-        tile: &MapTile,
-    ) -> Result<Vec<super::super::view::BlockShade>, ViewError> {
-        self.source.tile_blocks(tile)
-    }
-
-    fn tile_light(&self, tile: &MapTile) -> Option<String> {
-        self.source.tile_light(tile)
-    }
-
-    fn tile_alpha(&self, tile: &MapTile) -> Option<u8> {
-        self.source.tile_alpha(tile)
+    fn map_tiles_ref(&self) -> Option<&[MapTile]> {
+        Some(&self.tiles)
     }
 
     /// The unit shadow entry's slot; `None` for a unit whose shadow is
@@ -290,6 +294,100 @@ pub fn ordered_source<'a, F: ViewFeed + ?Sized>(
         shadows: effects.shadows,
         sky,
     }))
+}
+
+pub struct OrderedAndMargin<'a, F: ?Sized> {
+    pub main: OrderedSource<'a, F>,
+    pub wide: Result<Option<OrderedSource<'a, F>>, ViewError>,
+}
+
+pub fn ordered_and_margin_sources<'a, F: ViewFeed + ?Sized>(
+    world: &ClientWorld,
+    camera: &Camera,
+    wide_camera: &Camera,
+    mode: OpenMode,
+    feed: &'a mut F,
+    assets: &ViewAssets,
+) -> Result<Option<OrderedAndMargin<'a, F>>, ViewError> {
+    let Some(positions) = unit_positions(world, feed)? else {
+        return Ok(None);
+    };
+    let (tiles, units, effects, sky) =
+        order_and_roll(world, camera, mode, feed, assets, &positions)?;
+    // Records are marked drawn after the frame's draws.
+    let near = feed
+        .near_rooms(world)?
+        .ok_or_else(|| open("draw order", "the near rooms vanished mid-frame".into()))?;
+    mark_drawn(near, &effects.drawn);
+    let wide = margin_parts(world, wide_camera, mode, feed, assets, &positions);
+    let feed: &'a F = feed;
+    let main = OrderedSource {
+        source: feed,
+        tiles,
+        units,
+        shadows: effects.shadows,
+        sky,
+    };
+    let wide = wide.map(|opt| {
+        opt.map(|(tiles, units, effects)| OrderedSource {
+            source: feed,
+            tiles,
+            units,
+            shadows: effects.shadows,
+            sky: SkyPasses::default(),
+        })
+    });
+    Ok(Some(OrderedAndMargin { main, wide }))
+}
+
+/// The order of the frame already drawn, seen through `camera` with a margin
+/// ([`Camera::with_margin`]): what the picture between two ticks draws. It
+/// works on a copy of the near rooms and rolls nothing, so the fades, the
+/// drawn marks, the unit order and the client seed stay the frame's own.
+/// Passes 4 and 9 are left to the frame.
+pub fn margin_source<'a, F: ViewFeed + ?Sized>(
+    world: &ClientWorld,
+    camera: &Camera,
+    mode: OpenMode,
+    feed: &'a mut F,
+    assets: &ViewAssets,
+) -> Result<Option<OrderedSource<'a, F>>, ViewError> {
+    let Some(positions) = unit_positions(world, feed)? else {
+        return Ok(None);
+    };
+    let Some((tiles, units, effects)) =
+        margin_parts(world, camera, mode, feed, assets, &positions)?
+    else {
+        return Ok(None);
+    };
+    let feed: &'a F = feed;
+    Ok(Some(OrderedSource {
+        source: feed,
+        tiles,
+        units,
+        shadows: effects.shadows,
+        sky: SkyPasses::default(),
+    }))
+}
+
+fn margin_parts<F: ViewFeed + ?Sized>(
+    world: &ClientWorld,
+    camera: &Camera,
+    mode: OpenMode,
+    feed: &mut F,
+    assets: &ViewAssets,
+    positions: &BTreeMap<UnitKey, ClientPos>,
+) -> Result<Option<Resolved>, ViewError> {
+    let clock = feed.fade_clock(world)?;
+    let Some(mut near) = feed.near_rooms(world)?.map(|n| n.clone()) else {
+        return Ok(None);
+    };
+    let order = order_frame(camera, mode, &mut near, positions, clock).map_err(order_error)?;
+    let feed: &F = feed;
+    let resolved = resolve_drawn_for(camera, &order, |t, visible| {
+        feed.tile_art_for(t, visible, assets)
+    })?;
+    Ok(Some(resolved))
 }
 
 /// The world draw's client-seed draws run ahead of its image: a pass whose
@@ -396,7 +494,9 @@ fn resolve_frame<F: ViewFeed + ?Sized>(
         order_frame(camera, mode, near, positions, clock).map_err(order_error)?
     };
     let feed: &F = feed;
-    resolve_drawn(camera, &order, |t| feed.tile_art(t, assets))
+    resolve_drawn_for(camera, &order, |t, visible| {
+        feed.tile_art_for(t, visible, assets)
+    })
 }
 
 /// The floor pass's water effects, then passes 4 and 9, on the feed's
@@ -451,20 +551,45 @@ pub fn resolve_drawn(
     order: &FrameOrder,
     art: impl Fn(&OrderedTile) -> Result<TileArt, ViewError>,
 ) -> Result<Resolved, ViewError> {
-    let mut tiles = Vec::new();
+    resolve_drawn_for(camera, order, |t, _| art(t))
+}
+
+fn resolve_drawn_for(
+    camera: &Camera,
+    order: &FrameOrder,
+    art: impl Fn(&OrderedTile, bool) -> Result<TileArt, ViewError>,
+) -> Result<Resolved, ViewError> {
+    let mut tiles = Vec::with_capacity(order.items.len());
     let mut units = BTreeMap::new();
     let mut fx = DrawEffects::default();
     for item in &order.items {
         match item {
             Ordered::Tile(t) => {
                 let list = placement_list(t);
-                let a = art(t)?;
-                if sets_drawn_flag(camera, t, &a.blocks) {
+                let handed = camera.tile_handed(list, t.cell.0, t.cell.1);
+                let floor_roof_visible = match t.kind {
+                    TileKind::Floor { .. } | TileKind::Roof { .. } => {
+                        Some(camera.floor_roof_visible(handed))
+                    }
+                    TileKind::Wall | TileKind::LowerWall | TileKind::ShadowTile => None,
+                };
+                let visible = floor_roof_visible.unwrap_or(true);
+                let a = art(t, visible)?;
+                let drawn = match t.kind {
+                    TileKind::ShadowTile => false,
+                    TileKind::Floor { .. } | TileKind::Roof { .. } => {
+                        floor_roof_visible.unwrap_or(false)
+                    }
+                    TileKind::Wall | TileKind::LowerWall => a
+                        .blocks
+                        .iter()
+                        .any(|b| camera.wall_block_visible(handed.0 + b.x, handed.1 + b.y)),
+                };
+                if drawn {
                     fx.drawn.push((t.room, t.array, t.record));
-                    // A drawn floor (whole-tile test passed) with water.
                     if let TileKind::Floor { .. } = t.kind {
                         if t.dt1.material & 0x2 != 0 {
-                            fx.water.push(camera.tile_handed(list, t.cell.0, t.cell.1));
+                            fx.water.push(handed);
                         }
                     }
                 }
@@ -476,6 +601,7 @@ pub fn resolve_drawn(
                     shade: a.shade,
                     blend: a.blend,
                     key: DrawKey::new(t.key.pass, t.key.major, t.key.minor, 0)?,
+                    look: a.look,
                 });
             }
             Ordered::Unit { key, at } => {
@@ -487,4 +613,251 @@ pub fn resolve_drawn(
         }
     }
     Ok((tiles, units, fx))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+
+    use d2_formats::palette::{Palette, Rgb};
+
+    use super::*;
+    use crate::frames::{FramePart, FrameSetKey};
+    use crate::rules::camera::FrameSize;
+    use crate::rules::draw_order::{
+        Dt1Facts, Fade, FadeClock, LevelFacts, NearRooms, Room, RoomUnit, TileRecord, TileRect,
+        UnitFacts, PLAYER,
+    };
+    use crate::world_view::RunningShake;
+
+    const TEST_CLOCK: FadeClock = FadeClock {
+        now: 10_000,
+        instant: false,
+    };
+
+    fn test_palette() -> Palette {
+        Palette {
+            colors: [Rgb::default(); 256],
+        }
+    }
+
+    fn test_record(tile: (i32, i32), layer: u32, ty: u32) -> TileRecord {
+        TileRecord {
+            tile,
+            flags: layer << 14,
+            ty,
+            dt1: Dt1Facts::default(),
+            fade: Fade::OPAQUE,
+            logical: None,
+        }
+    }
+
+    fn test_room() -> Room {
+        Room {
+            tiles: TileRect {
+                x: 20,
+                y: 10,
+                w: 20,
+                h: 20,
+            },
+            subtile_origin: (100, 50),
+            ..Room::default()
+        }
+    }
+
+    struct RecordingFeed {
+        near: Option<NearRooms>,
+        seed: Seed,
+        art_calls: RefCell<Vec<((i32, i32), bool)>>,
+        unit_pos_calls: Cell<usize>,
+    }
+
+    impl RecordingFeed {
+        fn new(near: Option<NearRooms>) -> Self {
+            Self {
+                near,
+                seed: Seed::new(1, 0),
+                art_calls: RefCell::new(Vec::new()),
+                unit_pos_calls: Cell::new(0),
+            }
+        }
+    }
+
+    impl ViewSource for RecordingFeed {
+        fn unit_position(&self, _: &ClientUnit) -> Result<UnitPosition, String> {
+            self.unit_pos_calls.set(self.unit_pos_calls.get() + 1);
+            Ok(UnitPosition::Static { sx: 187, sy: 62 })
+        }
+
+        fn unit_offset(&self, _: &ClientUnit, _: &UnitPose) -> Result<(i32, i32), String> {
+            Ok((0, 0))
+        }
+
+        fn map_tiles(&self, _: &ClientWorld, _: &ViewAssets) -> Result<Vec<MapTile>, ViewError> {
+            Err(ViewError::unresolved("map tiles", "unused"))
+        }
+    }
+
+    impl ViewFeed for RecordingFeed {
+        fn player(&self, _: &ClientWorld) -> Result<Option<UnitPosition>, ViewError> {
+            Ok(Some(UnitPosition::Static { sx: 187, sy: 62 }))
+        }
+
+        fn open_mode(&self, _: &ClientWorld) -> Result<OpenMode, ViewError> {
+            Ok(OpenMode::NONE)
+        }
+
+        fn shake(&self, _: &ClientWorld) -> Result<Option<RunningShake>, ViewError> {
+            Ok(None)
+        }
+
+        fn player_seed(&mut self, _: &ClientWorld) -> Result<&mut Seed, ViewError> {
+            Ok(&mut self.seed)
+        }
+
+        fn blank_screen(&self, _: &ClientWorld) -> Result<bool, ViewError> {
+            Ok(true)
+        }
+
+        fn near_rooms(&mut self, _: &ClientWorld) -> Result<Option<&mut NearRooms>, ViewError> {
+            Ok(self.near.as_mut())
+        }
+
+        fn fade_clock(&self, _: &ClientWorld) -> Result<FadeClock, ViewError> {
+            Ok(TEST_CLOCK)
+        }
+
+        fn tile_art(&self, t: &OrderedTile, _: &ViewAssets) -> Result<TileArt, ViewError> {
+            Ok(TileArt {
+                frame: ComponentFrame {
+                    set: FrameSetKey::new("data/global/tiles/t.dt1", FramePart::Tile(0)).unwrap(),
+                    index: t.record,
+                },
+                blocks: Arc::default(),
+                shade: ShadeChain::EMPTY,
+                blend: BlendOp::Opaque,
+                look: TileLook::default(),
+            })
+        }
+
+        fn tile_art_for(
+            &self,
+            tile: &OrderedTile,
+            visible: bool,
+            assets: &ViewAssets,
+        ) -> Result<TileArt, ViewError> {
+            self.art_calls.borrow_mut().push((tile.cell, visible));
+            self.tile_art(tile, assets)
+        }
+    }
+
+    #[test]
+    fn ordered_source_ref_matches_map_tiles_and_passes_floor_visibility() {
+        let mut r = test_room();
+        r.floors.push(test_record((11, 7), 1, 0));
+        r.floors.push(test_record((-500, 0), 1, 0));
+        let near = NearRooms {
+            rooms: vec![r],
+            player_tile: (0, 0),
+            player_logical: 0,
+            player_subtile: (0, 0),
+            edge: None,
+            level: LevelFacts::default(),
+        };
+        let mut feed = RecordingFeed::new(Some(near));
+        let cam = Camera::new(
+            FrameSize::D2GAMMA,
+            OpenMode::NONE,
+            ClientPos { x: 1000, y: 2000 },
+            (0, 0),
+        );
+        let world = ClientWorld::default();
+        let assets = ViewAssets::new(test_palette());
+
+        let source = ordered_source(&world, &cam, OpenMode::NONE, &mut feed, &assets)
+            .unwrap()
+            .unwrap();
+        let owned = source.map_tiles(&world, &assets).unwrap();
+        assert_eq!(source.map_tiles_ref(), Some(owned.as_slice()));
+        assert_eq!(owned.len(), 2);
+        drop(source);
+        assert_eq!(
+            *feed.art_calls.borrow(),
+            vec![((31, 17), true), ((-480, 10), false)]
+        );
+    }
+
+    #[test]
+    fn ordered_and_margin_sources_computes_unit_positions_once() {
+        let at = UnitPosition::Static { sx: 187, sy: 62 }.client();
+        let mut world = ClientWorld::default();
+        let player = UnitKey {
+            unit_type: PLAYER,
+            guid: 1,
+        };
+        world.units.insert(player, ClientUnit::new(player));
+
+        let mut r = test_room();
+        r.walls.push(test_record((17, 2), 1, 1));
+        r.units.push(RoomUnit {
+            key: player,
+            facts: UnitFacts {
+                unit_type: PLAYER,
+                mode: 1,
+                local: true,
+                sight_hidden: Some(false),
+                ..UnitFacts::default()
+            },
+        });
+        let near = NearRooms {
+            rooms: vec![r],
+            player_tile: (0, 0),
+            player_logical: 0,
+            player_subtile: (0, 0),
+            edge: None,
+            level: LevelFacts::default(),
+        };
+        let mut feed_ref = RecordingFeed::new(Some(near.clone()));
+        let mut feed = RecordingFeed::new(Some(near));
+        let cam = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, at, (0, 0));
+        let wide_cam = cam.with_margin(160);
+        let assets = ViewAssets::new(test_palette());
+
+        let ref_main = ordered_source(&world, &cam, OpenMode::NONE, &mut feed_ref, &assets)
+            .unwrap()
+            .unwrap();
+        let ref_main_units = ref_main.units.clone();
+        drop(ref_main);
+        let ref_wide = margin_source(&world, &wide_cam, OpenMode::NONE, &mut feed_ref, &assets)
+            .unwrap()
+            .unwrap();
+        let ref_wide_units = ref_wide.units.clone();
+        drop(ref_wide);
+
+        let OrderedAndMargin { main, wide } =
+            ordered_and_margin_sources(&world, &cam, &wide_cam, OpenMode::NONE, &mut feed, &assets)
+                .unwrap()
+                .unwrap();
+        let wide = wide.unwrap().unwrap();
+        assert_eq!(main.map_tiles_ref(), Some(main.tiles.as_slice()));
+        assert_eq!(wide.map_tiles_ref(), Some(wide.tiles.as_slice()));
+        assert_eq!(main.tiles.len(), 1);
+        assert_eq!(wide.tiles.len(), 1);
+        assert_eq!(main.units, ref_main_units);
+        assert_eq!(wide.units, ref_wide_units);
+        drop((main, wide));
+        assert_eq!(feed.unit_pos_calls.get(), 1);
+
+        let mut empty_feed = RecordingFeed::new(None);
+        assert!(ordered_and_margin_sources(
+            &world,
+            &cam,
+            &wide_cam,
+            OpenMode::NONE,
+            &mut empty_feed,
+            &assets
+        )
+        .unwrap()
+        .is_none());
+    }
 }

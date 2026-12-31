@@ -1,4 +1,4 @@
-// D2RUST's own: dev tools.
+// D2Gamma's own: dev tools.
 //! The clickable dev panel above the console. Every button sends a
 //! console line (the same commands, `d2_proto::dev::parse`); the panel
 //! keeps only what it shows (act tab, picker search, quality, counts),

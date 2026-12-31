@@ -16,3 +16,16 @@ fn use_opens_the_cube() {
     assert_eq!(w.units.get(me).unwrap().interact.get(), Some((4, cube)));
     assert!(w.rest.sent.iter().any(|(_, m)| m == &[0x77, 0x15]));
 }
+
+#[test]
+fn busy_player_cannot_open_cube_unless_stash() {
+    let mut w = World::new();
+    let cube = w.cursor_item(BOX);
+    assert_eq!(w.handle(&insert(cube, 0, 0, 0)), Ok(0));
+    w.drain();
+    let me = w.player;
+    w.units.get_mut(me).unwrap().interact.set(1, 999);
+    assert_eq!(w.handle(&msg(0x20, &[cube, 0, 0])), Ok(0));
+    assert_eq!(w.units.get(me).unwrap().interact.get(), Some((1, 999)));
+    assert!(!w.rest.sent.iter().any(|(_, m)| m == &[0x77, 0x15]));
+}

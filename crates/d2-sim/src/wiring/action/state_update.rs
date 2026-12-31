@@ -123,7 +123,7 @@ impl<X: Pending> View<'_, X> {
     ///
     /// TODO: which unit's stats a
     /// client gets for another player's update (Q ≠ U) is not stated;
-    /// D2RUST sends only the receiver's own (single player: U = Q).
+    /// D2Gamma sends only the receiver's own (single player: U = Q).
     pub fn player_stat_sends(&mut self, receiver: UnitId, unit: UnitId) {
         if receiver != unit {
             return;

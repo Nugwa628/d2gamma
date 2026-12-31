@@ -24,7 +24,7 @@ use crate::ui::ui_ids::UiElement;
 pub const ESC_PANEL: PanelId = PanelId(9);
 
 /// Menu keys as UI `Char` events (the menu's key handlers, keyed by VK
-/// code): private-use code units, D2RUST's own.
+/// code): private-use code units, D2Gamma's own.
 pub const CHAR_ENTER: u16 = 0x0D;
 pub const CHAR_LEFT: u16 = 0xF025;
 pub const CHAR_UP: u16 = 0xF026;

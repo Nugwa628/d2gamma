@@ -106,7 +106,7 @@ fn hook_changes_the_stat_result_and_replaces_rescaling() {
 }
 
 #[test]
-fn no_hook_unanswered_stat_and_none_preserve_d2rust_results() {
+fn no_hook_unanswered_stat_and_none_preserve_d2gamma_results() {
     let expected = rescale(Ruleset::Original);
     assert_eq!(expected, (200 << 8, 100 << 8));
     assert_eq!(rescale(Ruleset::Mod(Arc::new(NoItems))), expected);

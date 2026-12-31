@@ -178,7 +178,7 @@ fn client_world_holds_only_stated_fields() {
     // The fields of the client model (step 1) and the bridge (step 3).
     let ClientWorld {
         frames,
-        // D2RUST's own, unverified: the shop panel's trade epoch.
+        // D2Gamma's own, unverified: the shop panel's trade epoch.
         store_serial,
         state_on_seq,
         state_on_next,
@@ -191,7 +191,7 @@ fn client_world_holds_only_stated_fields() {
         tip_anims: _,
         // The game's rules (the client's skill reads).
         rules,
-        // D2RUST's own, unverified: session messages for the loading flow
+        // D2Gamma's own, unverified: session messages for the loading flow
         // (L9, L10).
         session_total,
         session_log,
@@ -205,9 +205,9 @@ fn client_world_holds_only_stated_fields() {
         placed_units: _,
         units,
         local_player,
-        // D2RUST bookkeeping: the play preview's predicted position (B025).
+        // D2Gamma bookkeeping: the play preview's predicted position (B025).
         local_predicted: _,
-        // D2RUST bookkeeping: faces to redo with the fresh prediction.
+        // D2Gamma bookkeeping: faces to redo with the fresh prediction.
         local_faces: _,
         // The interact NPC of the last dialog.
         interact_npc: _,
@@ -223,10 +223,10 @@ fn client_world_holds_only_stated_fields() {
         exit_requested,
         rooms_in_sight,
         outgoing,
-        // D2RUST's own, unverified: the play preview's walk cell for the
+        // D2Gamma's own, unverified: the play preview's walk cell for the
         // position check.
         local_walk,
-        // D2RUST's own, unverified: the turn rate of the local path direction.
+        // D2Gamma's own, unverified: the turn rate of the local path direction.
         local_turn: _,
         use_cursor,
         // and 4,.
@@ -276,7 +276,7 @@ fn client_world_holds_only_stated_fields() {
         // Frees not yet moved out as
         // `UnitFreed` outputs.
         freed,
-        // D2RUST's own, unverified: scripted clicks run after the update.
+        // D2Gamma's own, unverified: scripted clicks run after the update.
         late_input,
         // The tables of the corpse test.
         corpse_tables,
@@ -298,7 +298,11 @@ fn client_world_holds_only_stated_fields() {
         actors_hidden,
         ui_variables,
         synced_values,
+        state_rev,
+        local_rev,
     } = ClientWorld::default();
+    assert_eq!(state_rev, 0);
+    assert_eq!(local_rev, 0);
     assert!(ui_variables.is_empty());
     assert!(synced_values.is_empty());
     assert!(rules.0.is_original());
@@ -358,7 +362,7 @@ fn client_world_holds_only_stated_fields() {
         queue,
         last_mode_request,
         request_late,
-        // D2RUST bookkeeping of step 1 (no base-game field).
+        // D2Gamma bookkeeping of step 1 (no base-game field).
         mode_requests,
         last_cast,
         last_path_request,
@@ -368,7 +372,7 @@ fn client_world_holds_only_stated_fields() {
         path_dir: _,
         path_turn: _,
         copy_turned: _,
-        // D2RUST bookkeeping: the turns counted for the prediction (B025).
+        // D2Gamma bookkeeping: the turns counted for the prediction (B025).
         faces: _,
         cast_target: _,
         // The used skill and the
@@ -376,13 +380,13 @@ fn client_world_holds_only_stated_fields() {
         used_skill: _,
         used_skill_level: _,
         sequence: _,
-        // D2RUST's own, unverified: the player path's target point and the unit
+        // D2Gamma's own, unverified: the player path's target point and the unit
         // it follows.
         path_target: _,
         path_follow: _,
         path_live: _,
         leap_arc: _,
-        // D2RUST bookkeeping of the play preview's rule-8 follow.
+        // D2Gamma bookkeeping of the play preview's rule-8 follow.
         follows,
         kind,
         skills,
@@ -429,12 +433,12 @@ fn client_world_holds_only_stated_fields() {
         anim_events,
         last_hit_overlay,
         hit_overlays,
-        // D2RUST bookkeeping: the update's own mode ends.
+        // D2Gamma bookkeeping: the update's own mode ends.
         mode_ends,
         // (+0x58, the hit flash).
         hit_flash,
         hit_flash_interact,
-        // D2RUST bookkeeping: seed sets.
+        // D2Gamma bookkeeping: seed sets.
         seed_sets,
     } = ClientUnit::new(key);
     assert_eq!((hit_flash, hit_flash_interact), (0, false));

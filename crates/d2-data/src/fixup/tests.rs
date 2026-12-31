@@ -743,7 +743,7 @@ fn automap_conversion() {
 }
 
 /// A mod game's `LevelName` may be a level type number past the listed
-/// names; D2RUST's own rules refuse it, and the ranges grow to hold it.
+/// names; D2Gamma's own rules refuse it, and the ranges grow to hold it.
 #[test]
 fn automap_level_numbers_under_mod_rules() {
     let row = |level: &[u8], cel: i32| {

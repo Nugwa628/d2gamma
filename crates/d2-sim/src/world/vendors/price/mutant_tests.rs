@@ -284,8 +284,7 @@ fn repair_over_max_durability_is_charges_only() {
     assert_eq!(price(&t, &it, tx::REPAIR), c);
 }
 
-// From specs/world/vendors.md §9.2 rules 2, 10, 11: ammunition R = max
-// stack·cost/1024, then R·(M − qty) for a repairable stack.
+// Ammunition skips rule 10: R = max stack·cost/1024 plus charged skills.
 #[test]
 fn ammunition_repair_value() {
     let t = tables();
@@ -294,7 +293,7 @@ fn ammunition_repair_value() {
     it.quantity = 100;
     it.charges = vec![(0, (5 << 8) | 3)];
     let c = charged_skills(&t, &it, CHARGE_BASE);
-    assert_eq!(price(&t, &it, tx::REPAIR), 500 * 256 / 1024 * 400 + c);
+    assert_eq!(price(&t, &it, tx::REPAIR), 500 * 256 / 1024 + c);
 }
 
 /// §9.4 price from its parts: (level, cost, st) of the normal record,

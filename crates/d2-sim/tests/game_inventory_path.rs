@@ -1,7 +1,7 @@
 //! Game-file tests for the inventory grids and belts and for the path
 //! constant tables:
 //!
-//! - every `inventory.bin` record through D2RUST's `InvTables` projection
+//! - every `inventory.bin` record through D2Gamma's `InvTables` projection
 //!   and `grid_record` / `page_grid_size` for every owner and page, both
 //!   resolutions (records 0–15 and their 800 × 600 copies 16–31);
 //! - `belts.bin` capacities and the belt records of every item that
@@ -9,7 +9,7 @@
 //! - every weapons / armor / misc item size against the free-position
 //!   search on every server grid;
 //! - `tables/sim/path-tables.tsv` against `Game.exe` in `D2_GAME_DIR`:
-//!   rows are read at their `va` in the executable file image, and D2RUST's
+//!   rows are read at their `va` in the executable file image, and D2Gamma's
 //!   `FIELD_DX` and `FIELD_DY` are compared with those bytes too.
 //!
 //! Spawn-point placement is not tested here: the example points lack map
@@ -580,7 +580,7 @@ fn path_tsv_shape_and_mismatch_report() {
     );
 }
 
-/// Compares path-table TSV rows and D2RUST field offsets with Game.exe.
+/// Compares path-table TSV rows and D2Gamma field offsets with Game.exe.
 #[test]
 #[ignore = "needs original game files in D2_GAME_DIR"]
 fn live_path_tables_equal_game_exe() {
@@ -596,7 +596,7 @@ fn live_path_tables_equal_game_exe() {
         bad.len(),
         &bad[..bad.len().min(20)]
     );
-    // D2RUST's copies of the field tables (`path-placement.md` Constants)
+    // D2Gamma's copies of the field tables (`path-placement.md` Constants)
     // equal the same bytes.
     for (name, ours) in [("field_dx", FIELD_DX), ("field_dy", FIELD_DY)] {
         let va = rows.iter().find(|r| r.table == name).unwrap().va;

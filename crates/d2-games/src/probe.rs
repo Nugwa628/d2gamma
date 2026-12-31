@@ -1,4 +1,4 @@
-//! `d2rust-node --probe`: a deep check of the game data on the game
+//! `d2gamma-node --probe`: a deep check of the game data on the game
 //! server's own machine. One game is built and a new character of every class joins
 //! it over in-memory game streams, plays until it is in the game, and
 //! leaves; each character must then be saved. It touches every file a game
@@ -44,7 +44,7 @@ impl AttachedStream for ProbeStream {
     }
 }
 
-/// Runs the probe with the game data `data` under D2RUST's rules. Returns
+/// Runs the probe with the game data `data` under D2Gamma's rules. Returns
 /// what it did, or why it failed.
 pub fn probe(data: GameData, cfg: GamesConfig, log: Arc<ServerLog>) -> Result<String, String> {
     probe_with(data, cfg, GameRules::default(), log)

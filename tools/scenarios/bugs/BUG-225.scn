@@ -1,0 +1,21 @@
+scenario 2
+tick_rate 25
+# BUG-225: Horazon's journal is shown, and its answer opens the portal to the Canyon.
+name bug-225-journal
+seed 1234
+end 420
+char class 4
+char level 80
+char area 1 74
+at 0 dev god on
+at 2 poke goto preset 74 2:357
+at 10 dev kill screen
+at 40 msg InteractWithEntity type=2 id=@2:357
+at 150 check received(0x27) == 1
+at 160 key-if 32 server.f != null
+at 170 key-if 32 server.f != null
+at 180 key-if 32 server.f != null
+at 190 key-if 32 server.f != null
+# The server opens the portal once the client answers the message.
+at 390 check sent(0x31) == 1
+at 400 check count(object, 60) >= 1

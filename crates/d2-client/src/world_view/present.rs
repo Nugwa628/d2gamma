@@ -7,9 +7,10 @@
 //! Time base: one game frame per drawn server tick, built from the model as
 //! it stands after that tick. A Bevy frame whose bridge frame ran no tick
 //! builds nothing and keeps the presented image; between ticks
-//! [`super::smooth`] shows the frame's world layer shifted along the last
-//! camera step, so the view scrolls at display rate while the tick frames
-//! themselves stay exactly as composed.
+//! [`super::unit_motion`] composes the world again where it is by then
+//! ([`super::smooth`]), from a draw list a margin wider than the frame, so
+//! the view scrolls at display rate while the tick frames themselves stay
+//! exactly as composed.
 //!
 //! Compose is the GPU compute compositor when [`WorldViewGpu`] exists (the
 //! frame is packed here and composed by the render-graph node,
@@ -59,15 +60,17 @@ use crate::bridge::world::UnitKey;
 use crate::bridge::{Bridge, BridgeError, BridgeResource, FrameOutputs};
 use crate::controls::click::ClickOut;
 use crate::controls::Bindings;
-use crate::frames::atlas::AtlasPage;
+use crate::frames::atlas::AtlasSync;
 use crate::ui::original::OriginalUi;
 use crate::ui::{edge, FramePos, PointerButton, StringLookup, UiEvent, UiRoot};
 
-use super::feed::{build_frame_placed, ViewFeed};
+use super::feed::{build_frame_and_margin_with, MarginWorker, ViewFeed};
 use super::node::{add_node, ComposeJob, NodeComposed, NodeIndices};
 use super::panel_art::PanelArtLoader;
 use super::sharp::SharpMaterial;
+use super::shown_pick::{click_shake, PickSet};
 use super::ui_bind::{run_ui_with, world_clicks, TextAssetLoader, UiQueue, UiRules};
+use super::unit_motion::{Carry, Shown};
 use super::walk::PreviewWalk;
 use super::{compose_cycle_cpu, play_view, GpuAtlas, ViewAssets, ViewRules};
 use crate::scene::{FrameCycle, FramePlan};
@@ -79,10 +82,14 @@ pub const PRESENT_LAYER: usize = 31;
 /// Atlas pages the in-app GPU path may use (64 × 4 MiB).
 pub const GPU_ATLAS_PAGES: u32 = 64;
 
-/// Ticks in a row live play waits for the render world to compose a job
-/// before it gives the job up and draws on (about a second at 60 ticks a
-/// second; a composed job is back within a tick or two).
-pub const NODE_STALL_TICKS: u32 = 60;
+/// Passes in a row live play waits for the render world to compose a job
+/// before it gives the job up and draws on (a second at 60 display frames a
+/// second, whatever the tick rate; a composed job is back within a few).
+pub const NODE_STALL_PASSES: u32 = 60;
+
+/// Present when nobody looks at the frame: all of it runs except composing its pixels.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct NoPicture;
 
 /// Rules of both halves, as one object.
 pub trait WorldRules: ViewRules + UiRules {}
@@ -154,6 +161,9 @@ pub struct WorldViewState {
     /// The server tick of the last [`tick_pick`]: one pick per client
     /// update, drawn or not.
     pub pick_tick: u64,
+    /// The boxes of the last drawn frame, when the picture moves between
+    /// ticks ([`super::shown_pick`]).
+    drawn_pick: Option<PickSet>,
     /// The last drawn frame's camera (`super::visibility`).
     pub camera: super::visibility::SharedCamera,
     /// The last drawn tick's local-player position and shake: decided
@@ -168,6 +178,7 @@ pub struct WorldViewState {
     /// The model's act loads already handed to the cycle
     /// ([`note_act_loads`]).
     act_loads: u64,
+    margin_worker: MarginWorker,
 }
 
 /// An act load (each S→C 0x03 the model handled since the last call) sets
@@ -193,38 +204,7 @@ fn tick_pick(
     mouse: (i32, i32),
     player: Option<(i32, i32)>,
 ) -> Option<UnitKey> {
-    let feed = state.feed.as_ref();
-    let view = crate::rules::OriginalView::new(camera, state.rules.as_ref(), feed)
-        .with_edge_clip(feed.edge_clip());
-    let (mut rects, layers, _) = super::unit_body_rects(world, &view, &state.assets);
-    for d in state
-        .ground_items
-        .draws(world, &camera, &state.assets, None)
-    {
-        let Some(f) = state.assets.frames.frame(d.item.frame) else {
-            continue;
-        };
-        let (l, t) = (d.item.x, d.item.y);
-        rects.insert(
-            UnitKey::new(crate::bridge::items::ITEM, d.guid),
-            (l, t, l + f.width as i32, t + f.height as i32),
-        );
-    }
-    rects.extend(crate::bridge::hover::tile_rects(world, &camera));
-    let point = |k: UnitKey| {
-        let u = world.units.get(&k)?;
-        let c = feed.unit_position(u).ok()?.client();
-        Some((c.x, c.y))
-    };
-    crate::bridge::hover::pick_layers(
-        world,
-        &rects,
-        &layers,
-        mouse,
-        state.rect_hover,
-        player,
-        &point,
-    )
+    PickSet::pick_at(world, state, camera, mouse, state.rect_hover, player)
 }
 
 /// The pointer of a pass over the frame: the script's or the host's
@@ -307,10 +287,12 @@ impl WorldViewState {
             monster_labels: Default::default(),
             rect_hover: None,
             pick_tick: 0,
+            drawn_pick: None,
             camera: Default::default(),
             anchor: None,
             rolled_tick: 0,
             act_loads: 0,
+            margin_worker: MarginWorker::new(),
         }
     }
 }
@@ -642,24 +624,40 @@ pub struct UiSounds(pub Vec<SoundRequest>);
 #[derive(Resource)]
 pub struct WorldViewGpu {
     pub atlas: GpuAtlas,
-    pages: Arc<Vec<Arc<AtlasPage>>>,
-    /// The atlas version `pages` were shared at ([`GpuAtlas::version`]).
-    held: u64,
+    cached_maps: Option<(usize, Arc<[u8]>)>,
     /// Jobs handed to the node.
     seq: u64,
     /// The job whose indices are not committed to the cycle yet, and its
     /// plan.
     pending: Option<(u64, FramePlan)>,
-    /// Ticks in a row that waited for `pending` ([`NODE_STALL_TICKS`]).
+    pending_size: Option<(u32, u32)>,
+    /// Passes in a row that waited for `pending` ([`NODE_STALL_PASSES`]).
     stalled: u32,
     /// The act's blend tables as the native UI pass blends them.
-    ui_tables: super::native_ui::TableKindCache,
+    pub(super) ui_tables: super::native_ui::TableKindCache,
 }
 
 impl WorldViewGpu {
     /// No composed job is waiting to be read back into the index cycle.
     pub fn idle(&self) -> bool {
         self.pending.is_none()
+    }
+
+    pub(super) fn hand_over(&mut self) -> (AtlasSync, u64) {
+        (self.atlas.hand_over_sync(), self.atlas.version())
+    }
+
+    fn shared_maps(&mut self, maps: &crate::scene::MapTable) -> Arc<[u8]> {
+        let rows = maps.rows();
+        let len = rows.len();
+        if let Some((cached_len, cached)) = &self.cached_maps {
+            if *cached_len == len {
+                return Arc::clone(cached);
+            }
+        }
+        let shared: Arc<[u8]> = Arc::from(rows.as_flattened());
+        self.cached_maps = Some((len, Arc::clone(&shared)));
+        shared
     }
 
     /// A fresh GPU path: an empty atlas of [`GPU_ATLAS_PAGES`] pages, no
@@ -669,10 +667,10 @@ impl WorldViewGpu {
     pub fn new() -> std::result::Result<Self, super::ViewError> {
         Ok(WorldViewGpu {
             atlas: GpuAtlas::new(GPU_ATLAS_PAGES)?,
-            pages: Arc::new(Vec::new()),
-            held: 0,
+            cached_maps: None,
             seq: 0,
             pending: None,
+            pending_size: None,
             stalled: 0,
             ui_tables: Default::default(),
         })
@@ -817,7 +815,8 @@ impl Plugin for WorldViewPlugin {
             .init_resource::<crate::bridge::mirror::InputOnlyPass>()
             .init_resource::<super::smooth::SmoothCamera>()
             .init_resource::<super::unit_motion::UnitMotion>()
-            .init_resource::<super::unit_motion::MotionShown>()
+            .init_resource::<super::unit_motion::Shown>()
+            .init_resource::<super::unit_motion::UiLayer>()
             .init_resource::<super::hw_cursor::HardwareCursorShown>()
             .add_systems(
                 PreUpdate,
@@ -851,7 +850,6 @@ impl Plugin for WorldViewPlugin {
                     super::smooth::observe_camera,
                     // A scene shows its tick frames only.
                     super::unit_motion::compose_motion.run_if(super::scene_view::not_scene),
-                    super::smooth::present_layers.run_if(super::scene_view::not_scene),
                     super::smooth::present_native.run_if(super::scene_view::not_scene),
                 )
                     .chain()
@@ -938,6 +936,13 @@ pub fn deliver_outputs(
         },
     };
     let requests = deliver_with(&mut bridge.0, &list, original, preview, Some(&mut effects))?;
+    // Forward hit overlays created while dispatching skill/progressive effect outputs.
+    let new_hits = bridge.0.take_hit_overlays();
+    if !new_hits.is_empty() {
+        if let Some(s) = state.as_mut() {
+            s.missiles.hit_overlays(new_hits);
+        }
+    }
     if let Some(mut s) = sounds {
         s.0.extend(requests);
     }
@@ -1027,7 +1032,25 @@ pub fn deliver_with<L: ServerLink>(
             Ok(())
         },
         &mut |o| {
-            // The client effect layer.
+            // Model-side skill/missile effects, then sounds, then the visual effect layer.
+            match bridge.borrow_mut().apply_effect_output(o) {
+                Ok((_, sounds)) => {
+                    for ms in sounds {
+                        if let Some(req) = audio_request(&Output::MissileSound(ms)) {
+                            requests.borrow_mut().push(req);
+                        }
+                    }
+                }
+                Err(e) => debug!("effects output {o:?}: {e}"),
+            }
+            if let &Output::UnitOverlay { unit, sound, .. } = o {
+                if sound != 0 {
+                    requests.borrow_mut().push(SoundRequest::UnitRequest {
+                        id: sound as i32,
+                        unit,
+                    });
+                }
+            }
             match effects.borrow_mut().as_mut() {
                 Some(f) => f(EffectIn::Output(o)),
                 None => debug!("effects output {o:?}: no effect layer"),
@@ -1152,6 +1175,8 @@ fn init_gpu(
     }
     *tried = true;
     commands.insert_resource(WorldViewGpu::new()?);
+    // The last game's frame is in the atlas that goes with it.
+    commands.remove_resource::<super::unit_motion::TickFrame>();
     Ok(())
 }
 
@@ -1460,7 +1485,7 @@ fn ui_input(
     Ok(())
 }
 
-/// D2RUST's own: the market key (Ctrl held with a letter, a Controls
+/// D2Gamma's own: the market key (Ctrl held with a letter, a Controls
 /// setting, `ui::market::MarketKey`) opens or closes the market window.
 /// Its letter leaves `pressed`, so the letter's own binding (I: the
 /// inventory) does not run with Ctrl held.
@@ -1488,7 +1513,7 @@ pub fn cursor_jump_move(at: crate::ui::Point) -> crate::ui::Point {
 /// The tick the script's steps are timed by in the pass of server tick
 /// `tick`. In a recorded run the steps of `frame F` are posted at the stop
 /// of tick F − 1 and taken at the start of the next client frame, after
-/// the frame that ran tick F − 1 has drawn. A D2RUST pass runs the UI
+/// the frame that ran tick F − 1 has drawn. A D2Gamma pass runs the UI
 /// events before its draw, so on
 /// a tick the schedule draws the script runs one tick behind (its `frame
 /// F` steps reach the next pass); on an undrawn tick, and without a
@@ -1504,7 +1529,7 @@ pub fn script_tick(tick: u64, schedule: Option<&FrameSchedule>) -> u64 {
 /// ([`crate::bridge::mirror::InputOnlyPass`]): the schedule draws `tick`
 /// and steps of `frame tick + 1` are due. The schedule has them
 /// taken after the frame of `tick` drew and before the update of
-/// `tick + 1`; a D2RUST pass runs its input before its draw, so the drawn
+/// `tick + 1`; a D2Gamma pass runs its input before its draw, so the drawn
 /// pass leaves them ([`script_tick`]) and, with no pass between, the next
 /// pass would run them after its tick `tick + 1`: a hold or click would
 /// reach the server a tick late, and every later frame would be one step
@@ -1859,6 +1884,50 @@ fn skip_failed_frame(
     }
 }
 
+fn resolve_pending_gpu(
+    g: &mut WorldViewGpu,
+    cycle: &mut FrameCycle,
+    indices: Option<&NodeIndices>,
+    composed: Option<&NodeComposed>,
+    chain: bool,
+    view_size: (u32, u32),
+    has_target: bool,
+) -> std::result::Result<(bool, Option<u64>), crate::scene::SceneError> {
+    let Some((seq, plan)) = g.pending else {
+        return Ok((true, None));
+    };
+    if chain && composed.is_some_and(|c| c.wait_for(seq, super::node::CHAIN_WAIT)) {
+        if let Some(i) = indices {
+            let _ = i.take(seq);
+        }
+        cycle.pass(plan)?;
+        let same_size = has_target && g.pending_size == Some(view_size);
+        g.pending = None;
+        g.pending_size = None;
+        g.stalled = 0;
+        return Ok((true, same_size.then_some(seq)));
+    }
+    if let Some(back) = indices.and_then(|i| i.take(seq)) {
+        cycle.commit(plan, back)?;
+        g.pending = None;
+        g.pending_size = None;
+        g.stalled = 0;
+        return Ok((true, None));
+    }
+    if chain && g.stalled + 1 >= NODE_STALL_PASSES {
+        warn!(
+            "world view: compose job {seq} not composed after {NODE_STALL_PASSES} passes; drawing on"
+        );
+        cycle.pass(plan)?;
+        g.pending = None;
+        g.pending_size = None;
+        g.stalled = 0;
+        return Ok((true, None));
+    }
+    g.stalled += 1;
+    Ok((false, None))
+}
+
 /// UI input and world clicks every client loop pass (the held repeat and
 /// the per-pass latch run per pass, not per server tick); draw list,
 /// composition and image update once per presented server tick. Before
@@ -1870,14 +1939,30 @@ fn world_view_frame(
     mut state: ResMut<WorldViewState>,
     mut ui: Option<NonSendMut<WorldViewUi>>,
     mut gpu: Option<ResMut<WorldViewGpu>>,
-    // The node's read-back indices, the smooth-camera layer targets
-    // (`super::smooth`), the native UI pass's targets
+    // The node's read-back indices, the picture between ticks
+    // (`super::unit_motion`), the native UI pass's targets
     // (`super::native_ui`) and a headless host's scripted clock, grouped to
     // stay within a system's parameter count.
-    (indices, composed, layers, native, config, scripted, unit_art, settings, in_shots, mut scene): (
+    (
+        indices,
+        composed,
+        (smooth, shown, mut ui_layer),
+        native,
+        config,
+        scripted,
+        unit_art,
+        settings,
+        in_shots,
+        mut scene,
+        no_picture,
+    ): (
         Option<Res<NodeIndices>>,
         Option<Res<NodeComposed>>,
-        Option<Res<super::smooth::SmoothLayers>>,
+        (
+            Res<super::smooth::SmoothCamera>,
+            Res<Shown>,
+            ResMut<super::unit_motion::UiLayer>,
+        ),
         Option<Res<super::native_ui::NativeUiTargets>>,
         Option<Res<crate::app::config::ConfigRes>>,
         Option<Res<crate::bridge::mirror::ScriptedClock>>,
@@ -1885,6 +1970,7 @@ fn world_view_frame(
         Option<Res<crate::ui::settings::menu::InputClaim>>,
         Option<Res<super::hw_cursor::CursorInShots>>,
         Option<ResMut<super::scene_view::SceneView>>,
+        Option<Res<NoPicture>>,
     ),
     target: Option<Res<WorldViewTarget>>,
     mut images: ResMut<Assets<Image>>,
@@ -2023,47 +2109,33 @@ fn world_view_frame(
     // instead of waiting a frame (`super::node`). A check run or a dump
     // keeps the exact cycle: it waits for every read-back.
     let chain = live && drawn.is_none();
+    let view_size = (play_view().width, play_view().height);
     let mut base_after = None;
     if let (true, Some(g)) = (draw, gpu.as_deref_mut()) {
-        if let Some((seq, plan)) = g.pending {
-            match indices.as_ref().and_then(|i| i.take(seq)) {
-                Some(back) => {
-                    state.cycle.commit(plan, back)?;
-                    g.pending = None;
-                    g.stalled = 0;
-                }
-                None if chain
-                    && composed
-                        .as_ref()
-                        .is_some_and(|c| c.wait_for(seq, super::node::CHAIN_WAIT)) =>
-                {
-                    state.cycle.pass(plan)?;
-                    g.pending = None;
-                    g.stalled = 0;
-                    base_after = Some(seq);
-                }
-                // The render world has not composed the job for
-                // `NODE_STALL_TICKS` ticks: it failed it (or keeps failing
-                // it) and would never answer, so waiting longer freezes
-                // the picture for good. In live play the job is given up:
-                // its frame counts as passed and the next tick's job is
-                // composed over the packed base, a frame that may be a
-                // little off rather than none.
-                None if chain && g.stalled + 1 >= NODE_STALL_TICKS => {
-                    warn!(
-                        "world view: compose job {seq} not composed after {NODE_STALL_TICKS} ticks; drawing on"
-                    );
-                    state.cycle.pass(plan)?;
-                    g.pending = None;
-                    g.stalled = 0;
-                }
-                None => {
-                    g.stalled += 1;
-                    draw = false;
-                }
-            }
-        }
+        let (keep_draw, after) = resolve_pending_gpu(
+            g,
+            &mut state.cycle,
+            indices.as_deref(),
+            composed.as_deref(),
+            chain,
+            view_size,
+            target.is_some(),
+        )?;
+        draw = keep_draw;
+        base_after = after;
     }
+    // The picture on screen when it is not the last tick's frame: the
+    // pointer goes by it, and the UI follows the pointer on every pass. A
+    // scripted or recorded run times its input by ticks and reads their
+    // frames.
+    let on_screen = (shown.blends
+        && live
+        && drawn.is_none()
+        && scripted.is_none()
+        && scene.is_none()
+        && ui.as_ref().is_some_and(|u| !u.scripted))
+    .then_some(&*shown);
+    let fresh = draw || on_screen.is_some();
     // A redraw counts once it is drawn: one the GPU could not take yet
     // stays asked for.
     if let (true, Some(ui)) = (draw, ui.as_mut()) {
@@ -2105,7 +2177,7 @@ fn world_view_frame(
             || scene.is_some()
             || crate::ui::ui_frame::mod_hud_rows().is_some(),
     );
-    let ui_frame = match ui.as_mut() {
+    let mut ui_frame = match ui.as_mut() {
         Some(ui) => {
             let ui = &mut **ui;
             if let Some(o) = ui.original.as_mut() {
@@ -2168,7 +2240,7 @@ fn world_view_frame(
                     (None, _) => {}
                 }
                 // A check run replays the pointer the OS reported after the
-                // jump (the recorded host input) when D2RUST's own jump agrees
+                // jump (the recorded host input) when D2Gamma's own jump agrees
                 // on x; a different x is left to show in the cursor row.
                 if let (Some(at), Some(s)) = (warp, schedule.as_deref()) {
                     if let Some((_, &(x, y))) = s.pointer.range(tick + 1..).next() {
@@ -2180,7 +2252,7 @@ fn world_view_frame(
                             ui.queue.0.push(UiEvent::CursorMoved(p));
                             ui.cursor = Some(FramePos::Inside(p));
                         } else {
-                            warn!("cursor jump: D2RUST x {} vs recorded {x}", at.x);
+                            warn!("cursor jump: D2Gamma x {} vs recorded {x}", at.x);
                         }
                     }
                 }
@@ -2239,12 +2311,12 @@ fn world_view_frame(
                     &|id| strings.get_id(id).map(<[u16]>::to_vec),
                     &|font, t| fonts.as_ref().and_then(|f| f.width_a(font, t)),
                 );
-                frame.splice_frame_space(0, draws);
+                frame.splice_frame_space(0, draws, Carry::Screen);
             }
-            if let (true, Some(art)) = (draw, &ui.art) {
+            if let (true, Some(art)) = (fresh, &ui.art) {
                 art.ensure(&frame.draws, &mut state.assets)?;
             }
-            if let (true, Some(text)) = (draw, &ui.text) {
+            if let (true, Some(text)) = (fresh, &ui.text) {
                 text.ensure(&frame.draws, &mut state.assets)?;
             }
             let mouse = match ui.cursor {
@@ -2262,7 +2334,8 @@ fn world_view_frame(
             // scripted and scheduled runs keep both in the frame, unless
             // the run's shots draw the window cursor (`--shot-cursor`).
             let window_cursor = !ui.scripted || in_shots.is_some();
-            if let (true, true, None, Some(art)) = (draw, window_cursor, schedule.as_ref(), &ui.art)
+            if let (true, true, None, Some(art)) =
+                (fresh, window_cursor, schedule.as_ref(), &ui.art)
             {
                 let item_drawn = ui.original.as_ref().is_some_and(|o| o.cursor_item_drawn());
                 ui.hw_cursor = super::hw_cursor::take_cursor(
@@ -2274,7 +2347,21 @@ fn world_view_frame(
                     ui_mouse,
                     item_drawn,
                 );
-                frame.in_ui_space.truncate(frame.draws.len());
+                frame.trim();
+            }
+            // The last drawn frame's camera: what is on screen, but for the
+            // way the picture has moved since.
+            let seen_cam = *state.camera.read().unwrap_or_else(|e| e.into_inner());
+            // Between ticks every pass picks what is under the pointer now,
+            // before its clicks.
+            if let (Some(shown), true) = (on_screen, state.preview) {
+                state.pick_tick = bridge.0.world().server_ticks;
+                state.rect_hover = pick_point(hover_pointer(ui, mouse), &ui.root)
+                    .zip(state.drawn_pick.as_ref())
+                    .and_then(|(m, drawn)| {
+                        drawn.pick(bridge.0.world(), shown, m, state.rect_hover)
+                    });
+                state.prev_hover = state.rect_hover;
             }
             // The hover pick runs once per client update, drawn or not, and
             // the press pumped before the next update reads that pick. A pass that does not draw takes its tick's update and then
@@ -2283,8 +2370,7 @@ fn world_view_frame(
             let tick = bridge.0.world().server_ticks;
             if state.preview && !draw && tick != state.pick_tick {
                 state.pick_tick = tick;
-                let last_cam = *state.camera.read().unwrap_or_else(|e| e.into_inner());
-                state.rect_hover = match (pick_point(hover_pointer(ui, mouse), &ui.root), last_cam)
+                state.rect_hover = match (pick_point(hover_pointer(ui, mouse), &ui.root), seen_cam)
                 {
                     (Some(m), Some(c)) => tick_pick(
                         bridge.0.world(),
@@ -2301,10 +2387,19 @@ fn world_view_frame(
                 state.prev_hover = state.rect_hover;
             }
             let space = crate::ui::ui_space::current();
+            let size = crate::rules::camera::FrameSize::play();
+            let open_mode = ui
+                .original
+                .as_ref()
+                .map_or(crate::rules::camera::OpenMode::NONE, |o| o.open_mode());
+            let own = walk
+                .as_deref()
+                .and_then(|w| w.pump_position())
+                .or_else(|| bridge.0.world().local_position());
             let view = crate::bridge::click::ClickView {
-                size: crate::rules::camera::FrameSize::play(),
+                size,
                 ui: space,
-                open_mode: ui.original.as_ref().map_or(0, |o| o.open_mode().get()),
+                open_mode: open_mode.get(),
                 // The right panels end 40 px above the bottom of the UI's
                 // frame, the skill bar's limit 49 px; both in frame rows.
                 right_panel_bottom: space.y_to_frame(space.ui.play_height()),
@@ -2314,8 +2409,13 @@ fn world_view_frame(
                 // The preview's hover pick.
                 pick: state.preview,
                 // The pick inverts the frame's shaken camera (the anchor
-                // decided on a drawn tick).
-                shake: click_anchor.map_or((0, 0), |a| a.shake),
+                // decided on a drawn tick), or the picture on screen.
+                shake: match (on_screen, seen_cam, own) {
+                    (Some(s), Some(c), Some(own)) => {
+                        click_shake(&c, s.world.into(), size, open_mode, own)
+                    }
+                    _ => click_anchor.map_or((0, 0), |a| a.shake),
+                },
                 // A press sees the hover the previous pass drew.
                 prev_hover: state.preview.then_some(state.prev_hover),
                 local_mode: walk.as_deref().and_then(|w| w.predict.mode()),
@@ -2356,10 +2456,9 @@ fn world_view_frame(
             // read it; the
             // click's `prev_hover` (above) is the pick of the tick before.
             // A pass that does not draw picked before its clicks (above).
-            if draw && state.preview {
+            if draw && state.preview && on_screen.is_none() {
                 state.pick_tick = bridge.0.world().server_ticks;
-                let last_cam = *state.camera.read().unwrap_or_else(|e| e.into_inner());
-                state.rect_hover = match (hover_mouse, last_cam.or(cam)) {
+                state.rect_hover = match (hover_mouse, seen_cam.or(cam)) {
                     (Some(m), Some(c)) => tick_pick(
                         bridge.0.world(),
                         &*state,
@@ -2375,6 +2474,9 @@ fn world_view_frame(
                 state.prev_hover = state.rect_hover;
             }
             let label_hover = state.rect_hover;
+            if let Some(o) = ui.original.as_mut() {
+                o.note_hovered_unit(bridge.0.world(), label_hover);
+            }
             state
                 .feed
                 .set_hover(label_hover.filter(|_| over && state.preview && cam.is_some()));
@@ -2403,6 +2505,14 @@ fn world_view_frame(
                     ui.strings.as_ref(),
                     &env,
                 );
+                let over_unit =
+                    label_hover.filter(|&k| state.monster_labels.over_unit(bridge.0.world(), k));
+                let carry = match (over_unit, labels.is_empty()) {
+                    (Some(k), _) => Carry::Unit(k),
+                    // The name at the top of the screen.
+                    (None, false) => Carry::Screen,
+                    (None, true) => Carry::World,
+                };
                 // A hovered object's label, the same pop-up.
                 labels.extend(state.object_labels.draw(
                     bridge.0.world(),
@@ -2417,10 +2527,10 @@ fn world_view_frame(
                 if ui.original.as_ref().is_some_and(|o| o.popup_taken()) {
                     labels.clear();
                 }
-                if let (true, Some(art)) = (draw, &ui.art) {
+                if let (true, Some(art)) = (fresh, &ui.art) {
                     art.ensure(&labels, &mut state.assets)?;
                 }
-                if let (true, Some(text)) = (draw, &ui.text) {
+                if let (true, Some(text)) = (fresh, &ui.text) {
                     text.ensure(&labels, &mut state.assets)?;
                 }
                 // The label draws just before the cursor, the last draw of
@@ -2429,13 +2539,26 @@ fn world_view_frame(
                     frame.draws.last(),
                     Some(crate::ui::UiDraw::Image(_))
                 )));
-                frame.splice_frame_space(at, labels);
+                frame.splice_frame_space(at, labels, carry);
             }
             // Show Items (ui 0x0D) names every ground item;
             // the label under the pointer takes the pick-up click.
             // A pointer over a panel hovers no label under it either.
+            // What is on screen is the last drawn frame, moved; the labels
+            // are laid out under this pass's camera.
+            let (on_label, on_item) = match (on_screen, seen_cam, cam) {
+                (Some(s), Some(seen), Some(cam)) => (
+                    (
+                        seen.unit.x - cam.unit.x - s.world.x,
+                        seen.unit.y - cam.unit.y - s.world.y,
+                    ),
+                    (-s.world.x, -s.world.y),
+                ),
+                _ => ((0, 0), (0, 0)),
+            };
+            state.ground_items.set_aim(on_label, on_item);
             let label_at = if hover_mouse.is_some() {
-                hover_at
+                (hover_at.0 + on_label.0, hover_at.1 + on_label.1)
             } else {
                 (i32::MIN, i32::MIN)
             };
@@ -2451,22 +2574,27 @@ fn world_view_frame(
             let item_labels = labels.as_ref().map(|l| l.draws.clone()).unwrap_or_default();
             state.ground_items.set_labels(labels);
             if !item_labels.is_empty() {
-                if let (true, Some(art)) = (draw, &ui.art) {
+                if let (true, Some(art)) = (fresh, &ui.art) {
                     art.ensure(&item_labels, &mut state.assets)?;
                 }
-                if let (true, Some(text)) = (draw, &ui.text) {
+                if let (true, Some(text)) = (fresh, &ui.text) {
                     text.ensure(&item_labels, &mut state.assets)?;
                 }
                 let at = frame.draws.len().saturating_sub(usize::from(matches!(
                     frame.draws.last(),
                     Some(crate::ui::UiDraw::Image(_))
                 )));
-                frame.splice_frame_space(at, item_labels);
+                frame.splice_frame_space(at, item_labels, Carry::World);
             }
-            let unhandled =
-                state
-                    .corpse_clicks
-                    .take_clicks(&mut bridge.0, cam.as_ref(), &frame.unhandled)?;
+            let corpse_cam = on_screen
+                .zip(seen_cam)
+                .map(|(s, c)| c.slid(s.world.into()))
+                .or(cam);
+            let unhandled = state.corpse_clicks.take_clicks(
+                &mut bridge.0,
+                corpse_cam.as_ref(),
+                &frame.unhandled,
+            )?;
             let unhandled = state.ground_items.take_clicks(&mut bridge.0, &unhandled)?;
             // The belt keys read Shift (feed the hireling) and ui 9 (the
             // Esc menu).
@@ -2631,6 +2759,9 @@ fn world_view_frame(
     // of both draw on one client seed, so their order decides both.
     sounds.client_update(&bridge, walk.as_deref(), schedule.as_deref())?;
     if !draw {
+        if let (true, Some(f), Some(g)) = (fresh, ui_frame.take(), gpu.as_deref_mut()) {
+            ui_layer.refresh(f, state.rules.as_ref(), &state.assets, &mut g.atlas)?;
+        }
         // A new tick whose draw waits for the GPU still is a client
         // update: the weather steps. When the bridge waits for
         // the draws (`DrawnTick`), the pass that draws this tick runs its
@@ -2684,6 +2815,7 @@ fn world_view_frame(
         .as_ref()
         .map(|f| f.in_ui_space.clone())
         .unwrap_or_default();
+    state.feed.set_no_digests(dump.is_none());
     state.feed.prepare(bridge.0.world(), &mut state.assets)?;
     // The drawn frame's pass over the client's kept light list, held by
     // the model between frames. A check run lights the frame with the
@@ -2723,18 +2855,34 @@ fn world_view_frame(
     // instead of skipping a unit whose COF is not loaded yet (the
     // character vanished for a tick on its first move).
     if let Some(art) = unit_art.as_deref() {
-        for line in art.0.ensure(bridge.0.world(), &mut state.assets) {
+        for line in art
+            .0
+            .ensure_local_if_changed(bridge.0.world(), &mut state.assets)
+        {
             warn!("{line}");
         }
     }
-    let built = build_frame_placed(
+    let blends = super::smooth::enabled() && smooth.blends() && gpu.is_some() && scene.is_none();
+    let built = build_frame_and_margin_with(
         bridge.0.world(),
         draws,
         state.rules.as_ref(),
         state.feed.as_mut(),
         &state.assets,
         placed,
+        blends.then_some(super::smooth::SNAP_PX),
+        &state.margin_worker,
     );
+    let (built, mut wide) = match built {
+        Ok((frame, wide)) => (
+            Ok(frame),
+            wide.unwrap_or_else(|e| {
+                warn_once!("world view: the picture does not move between ticks: {e}");
+                None
+            }),
+        ),
+        Err(e) => (Err(e), None),
+    };
     // The draw-order fill's Y sort persists in the client's room lists,
     // on every frame the fill ran, the frames whose image is not built
     // included.
@@ -2792,6 +2940,29 @@ fn world_view_frame(
         .mod_effects
         .add_particles(bridge.0.world(), &mut state.assets, &mut frame)
         .map_err(anyhow::Error::msg)?;
+    if let Some(wide) = wide.as_mut() {
+        let world = bridge.0.world();
+        state.ground_items.add_to_wide(world, &state.assets, wide);
+        state
+            .missiles
+            .add_to_wide(world, state.feed.as_ref(), &state.assets, wide);
+        state
+            .mod_effects
+            .add_to_wide(world, &mut state.assets, wide)
+            .map_err(anyhow::Error::msg)?;
+    }
+    state.drawn_pick = wide
+        .as_ref()
+        .and_then(|w| w.camera.map(|c| (w, c)))
+        .map(|(w, c)| {
+            let player = anchor.map(|a| {
+                let p = a.player.client();
+                (p.x, p.y)
+            });
+            super::unit_assets::DccBlocks::unasked(|| {
+                PickSet::from_wide(bridge.0.world(), state, w, c, player)
+            })
+        });
     // The level background of pass 1 (the first thing drawn).
     if let (Some(v), Some((_, mode)), Some(at)) = (state.background_view.as_mut(), placed, anchor) {
         for m in v.add_to_frame(
@@ -2885,7 +3056,7 @@ fn world_view_frame(
         // Every requested tick this frame reaches is dumped from it. A tick
         // the recorded run drew more than once is the paused loop (the Esc menu
         // stops the client updates): its compared draw is the last one, with
-        // the menu open, so D2RUST dumps once the menu is.
+        // the menu open, so D2Gamma dumps once the menu is.
         let menu_open = ui
             .as_ref()
             .and_then(|u| u.original.as_ref())
@@ -3035,25 +3206,45 @@ fn world_view_frame(
     match gpu {
         Some(mut g) => {
             let g = &mut *g;
-            g.atlas.ensure_for(&state.assets.frames, &frame.items)?;
-            if g.atlas.version() != g.held {
-                g.held = g.atlas.version();
-                g.pages = Arc::new(g.atlas.share_pages(&g.pages));
+            let movers: Vec<UnitKey> = [Some(&frame), wide.as_ref()]
+                .into_iter()
+                .flatten()
+                .flat_map(|f| f.movers.values().copied())
+                .collect();
+            let screen = crate::scene::Rect::world_clip();
+            let mut wide = wide.map(|w| {
+                super::unit_motion::wide_items(w, &frame.items, &state.assets.frames, screen)
+            });
+            let ids = frame
+                .items
+                .iter()
+                .chain(wide.iter().flatten().map(|(i, _)| i))
+                .map(|i| i.frame);
+            if let Err(e) = g.atlas.ensure_for_ids(&state.assets.frames, ids) {
+                if wide.take().is_none() {
+                    return Err(e.into());
+                }
+                warn_once!("world view: no room to draw this world between ticks: {e}");
+                g.atlas.ensure_for(&state.assets.frames, &frame.items)?;
             }
-            let (mut packed, plan) =
-                g.atlas
-                    .pack_cycle(&state.cycle, blank_screen, &frame, &state.assets)?;
-            // The UI and the local player stay fixed on screen while the
-            // camera blends between ticks (`super::smooth`).
-            let local = bridge.0.world().local_player.map(|k| k.guid);
-            packed.set_layers(|i| super::native_ui::item_layer(&frame.items[i], local));
+            let (atlas, pages_version) = g.hand_over();
+            let shared_maps = g.shared_maps(&state.assets.maps);
+            let (mut packed, plan) = g.atlas.pack_cycle_for(
+                &state.cycle,
+                blank_screen,
+                &frame,
+                &state.assets,
+                Some(shared_maps),
+                base_after.is_none(),
+            )?;
+            packed.set_ui(|i| super::native_ui::is_ui(&frame.items[i]));
             // The UI at the output resolution when the frame is shown
             // enlarged, or at 1x under a post effect (`super::native_ui`).
             let presentation = windows
                 .single()
                 .ok()
                 .and_then(|w| crate::ui::edge::presentation(w).ok());
-            let ui_job = match presentation
+            let native_ui = presentation
                 .as_ref()
                 .filter(|_| scene.is_none())
                 .and_then(|p| {
@@ -3065,7 +3256,8 @@ fn world_view_frame(
                         &place,
                     );
                     Some((place, targets))
-                }) {
+                });
+            let ui_job = match &native_ui {
                 Some((place, targets)) => {
                     packed.params.native_ui = 1;
                     Some(super::native_ui::ui_job(
@@ -3073,10 +3265,10 @@ fn world_view_frame(
                         &packed,
                         &state.assets,
                         g.atlas.slots(),
-                        place,
+                        *place,
                         &mut g.ui_tables,
                         super::ui_art::current(),
-                        &targets,
+                        targets,
                         crate::ui::ui_space::current(),
                         &ui_space_draws,
                     )?)
@@ -3085,36 +3277,47 @@ fn world_view_frame(
             };
             g.seq += 1;
             g.pending = Some((g.seq, plan));
+            g.pending_size = Some(view_size);
             let packed = Arc::new(packed);
             // Kept for the display frames until the next tick: its units
             // move between ticks (`super::unit_motion`).
+            ui_layer.set(
+                &frame.items,
+                draws,
+                ui_frame
+                    .as_ref()
+                    .map(|f| f.carry.clone())
+                    .unwrap_or_default(),
+                ui_space_draws,
+            );
             commands.insert_resource(super::unit_motion::TickFrame {
                 tick,
                 seq: g.seq,
-                pages_version: g.held,
-                seen: super::unit_motion::seen_of(
-                    bridge.0.world(),
-                    state.feed.as_ref(),
-                    &frame.movers,
-                ),
-                movers: std::mem::take(&mut frame.movers),
+                atlas_restarts: g.atlas.restarts(),
+                seen: super::unit_motion::seen_of(bridge.0.world(), state.feed.as_ref(), movers),
                 items: Arc::new(std::mem::take(&mut frame.items)),
                 packed: packed.clone(),
+                wide: wide.map(Arc::new),
+                local: bridge.0.world().local_player,
+                tiles: placed.map_or(screen, |(c, _)| c.tile_clip()),
+                frame: screen,
+                ui: native_ui,
             });
             commands.insert_resource(ComposeJob {
                 seq: g.seq,
                 frame: bridge_frame,
                 packed,
-                pages: g.pages.clone(),
-                pages_version: g.held,
+                atlas,
+                pages_version,
                 palette: Arc::new(state.assets.palette.clone()),
                 base_after,
+                want_indices: !chain,
                 sync_readback: !chain,
                 target: image,
-                layers: layers.as_ref().map(|l| l.targets()),
                 ui: ui_job,
             });
         }
+        None if no_picture.is_some() => {}
         None => {
             let rgba = compose_cycle_cpu(&mut state.cycle, blank_screen, &frame, &state.assets)?;
             let mut image = images
@@ -3326,13 +3529,20 @@ mod click_sound_tests {
 mod schedule_tests {
     use super::FrameSchedule;
 
+    /// A schedule recorded at the game's rate: `GAME` stands for it.
+    fn recorded(text: &str) -> String {
+        text.replace("GAME", &d2_sim::tick::TickRate::GAME.hz().to_string())
+    }
+
     #[test]
     fn the_ready_column_parses_by_class_and_mode() {
-        let text = "# frame-schedule 1\n# tick_rate 60\n# cursor_last 0\n# cursor_idle 40\n\
+        let text = &recorded(
+            "# frame-schedule 1\n# tick_rate GAME\n# cursor_last 0\n# cursor_idle 40\n\
                     tick\tnow\tquality\tcursor_x\tcursor_y\tcursor_idle\tready\n\
                     2\t40\t2\t320\t240\t40\t147:6,152:901f\n\
                     3\t80\t2\t320\t240\t40\tnone\n\
-                    4\t120\t2\t320\t240\t40\t-\n";
+                    4\t120\t2\t320\t240\t40\t-\n",
+        );
         let s = FrameSchedule::parse(text).unwrap();
         let r = &s.ready[&2];
         assert!(r.ready(147, 1) && r.ready(147, 2) && !r.ready(147, 0));
@@ -3346,8 +3556,10 @@ mod schedule_tests {
 
     #[test]
     fn a_tick_drawn_twice_keeps_both_clocks() {
-        let text = "# frame-schedule 1\n# tick_rate 60\n# cursor_last 0\n# cursor_idle 10\n\
-                    tick\tnow\n22\t100\n22\t120\n23\t150\n24\t-\n";
+        let text = &recorded(
+            "# frame-schedule 1\n# tick_rate GAME\n# cursor_last 0\n# cursor_idle 10\n\
+                    tick\tnow\n22\t100\n22\t120\n23\t150\n24\t-\n",
+        );
         let s = FrameSchedule::parse(text).unwrap();
         assert_eq!(s.first_now(22), Some(100));
         assert_eq!(s.extra_draws(22), &[Some(120)][..]);
@@ -3358,8 +3570,10 @@ mod schedule_tests {
 
     #[test]
     fn a_recorded_schedule_parses_and_a_missing_clock_fails_loudly() {
-        let text = "# frame-schedule 1\n# tick_rate 60\n# cursor_last 0\n# cursor_idle 6402500\n\
-                    tick\tnow\n3\t6403156\n5\t6403281\n6\t-\n";
+        let text = &recorded(
+            "# frame-schedule 1\n# tick_rate GAME\n# cursor_last 0\n# cursor_idle 6402500\n\
+                    tick\tnow\n3\t6403156\n5\t6403281\n6\t-\n",
+        );
         let s = FrameSchedule::parse(text).unwrap();
         assert_eq!((s.cursor_last, s.cursor_idle), (0, 6_402_500));
         assert!(s.drawn(3) && !s.drawn(4) && s.drawn(5) && s.drawn(6));
@@ -3383,17 +3597,16 @@ mod schedule_tests {
             (q.quality.get(&3), q.quality.get(&5), q.quality.get(&6)),
             (Some(&2), Some(&0), None)
         );
-        assert!(
-            FrameSchedule::parse(&text.replace("# frame-schedule 1\n# tick_rate 60\n", ""))
-                .is_err()
-        );
+        assert!(FrameSchedule::parse(&text.replace("# frame-schedule 1\n", "")).is_err());
         assert!(FrameSchedule::parse(&text.replace("# cursor_idle 6402500\n", "")).is_err());
     }
 
     #[test]
     fn script_steps_reach_the_pass_after_the_draw_of_their_tick() {
-        let text = "# frame-schedule 1\n# tick_rate 60\n# cursor_last 0\n# cursor_idle 0\n\
-                    tick\tnow\n39\t1\n41\t2\n";
+        let text = &recorded(
+            "# frame-schedule 1\n# tick_rate GAME\n# cursor_last 0\n# cursor_idle 0\n\
+                    tick\tnow\n39\t1\n41\t2\n",
+        );
         let s = FrameSchedule::parse(text).unwrap();
         // `frame 40` waits for tick 39: drawn at 39, so the steps come in
         // the pass of tick 40 and the draw of 41 is the first to see them
@@ -3406,8 +3619,10 @@ mod schedule_tests {
     #[test]
     fn a_drawn_tick_before_an_undrawn_one_gets_an_input_only_pass_for_due_steps() {
         use super::super::input_script::{parse, InputScript};
-        let text = "# frame-schedule 1\n# tick_rate 60\n# cursor_last 0\n# cursor_idle 0\n\
-                    tick\tnow\n39\t1\n41\t2\n";
+        let text = &recorded(
+            "# frame-schedule 1\n# tick_rate GAME\n# cursor_last 0\n# cursor_idle 0\n\
+                    tick\tnow\n39\t1\n41\t2\n",
+        );
         let s = FrameSchedule::parse(text).unwrap();
         let script = InputScript::new(parse("frame 40; click 600 300").unwrap());
         // 39 drawn, 40 not, `frame 40` due at 39: an input-only pass
@@ -3419,8 +3634,10 @@ mod schedule_tests {
         assert!(!super::input_only_after(40, Some(&s), &script));
         assert!(!super::input_only_after(39, None, &script));
         // consecutive drawn ticks: still a pass at 39
-        let t2 = "# frame-schedule 1\n# tick_rate 60\n# cursor_last 0\n# cursor_idle 0\n\
-                  tick\tnow\n39\t1\n40\t2\n";
+        let t2 = &recorded(
+            "# frame-schedule 1\n# tick_rate GAME\n# cursor_last 0\n# cursor_idle 0\n\
+                  tick\tnow\n39\t1\n40\t2\n",
+        );
         let s2 = FrameSchedule::parse(t2).unwrap();
         assert!(super::input_only_after(39, Some(&s2), &script));
     }
@@ -3435,5 +3652,365 @@ mod cursor_jump_tests {
     fn the_jump_move_misses_the_top_border() {
         assert_eq!(cursor_jump_move(Point::new(590, 10)), Point::new(590, 7));
         assert_eq!(cursor_jump_move(Point::new(120, 240)), Point::new(120, 237));
+    }
+}
+
+#[cfg(test)]
+mod effect_output_tests {
+    use super::*;
+    use crate::bridge::objects::{ObjFx, ObjUnit};
+    use crate::bridge::output::{Consumer, Output, ShrineFxKind, SkillTarget, StatePhase, ROWS};
+    use crate::bridge::world::{ClientUnit, UnitKey, MONSTER, OBJECT, PLAYER};
+
+    fn sample_effect_output(variant: &str) -> Output {
+        let p = UnitKey::new(PLAYER, 1);
+        let m = UnitKey::new(MONSTER, 2);
+        let o = UnitKey::new(OBJECT, 3);
+        match variant {
+            "SkillEvent" => Output::SkillEvent {
+                unit: p,
+                skill: 44,
+                level: 1,
+                target: SkillTarget::Unit(m),
+                w: 0,
+            },
+            "SkillDo" => Output::SkillDo {
+                unit: p,
+                target: Some(m),
+                skill: 57,
+                level: 1,
+                x: 0,
+                y: 0,
+                v: 0,
+            },
+            "ShrineFx" => Output::ShrineFx {
+                kind: ShrineFxKind::OnMode,
+                code: 1,
+                object: o,
+                player: Some(p),
+                overlays: [-1, -1],
+                mode: 0,
+            },
+            "UnitOverlay" => Output::UnitOverlay {
+                unit: p,
+                overlay: 5,
+                mode: 2,
+                sound: 0,
+            },
+            "UmodFx" => Output::UmodFx {
+                unit: m,
+                umods: [0; 9],
+                flag8: false,
+            },
+            "ClientMissile" => Output::ClientMissile {
+                owner: Some(p),
+                class: 1,
+                f07: 5000,
+                f0b: 5000,
+                f0f: 5005,
+                f13: 5005,
+                f17: 10,
+                source: p,
+                f1e: 0,
+                f1f: 1,
+            },
+            "CommonCof" => Output::CommonCof { act: 0 },
+            "MonsterPreload" => Output::MonsterPreload { class: 1 },
+            "SkillEndFx" => Output::SkillEndFx {
+                unit: p,
+                skill: 107,
+                srvdofunc: 67,
+            },
+            "StateFx" => Output::StateFx {
+                unit: p,
+                state: 1,
+                phase: StatePhase::On,
+                was_set: false,
+                dead: false,
+                hook: 0,
+                values: [0, 0],
+            },
+            "ObjectFx" => Output::ObjectFx(ObjFx::OverlayCreate {
+                unit: ObjUnit {
+                    key: o,
+                    client_only: false,
+                },
+                overlay: 10,
+                kind: 3,
+            }),
+            other => panic!("unhandled Consumer::Effects variant in ROWS: {other}"),
+        }
+    }
+
+    struct NullLink;
+    impl crate::bridge::link::ServerLink for NullLink {
+        fn protocol_version(&self) -> u32 {
+            d2_proto::PROTOCOL_VERSION
+        }
+        fn tick_rate(&self) -> d2_sim::tick::TickRate {
+            d2_sim::tick::TickRate::BASE
+        }
+        fn send(
+            &mut self,
+            _: crate::bridge::link::SendQueue,
+            _: &[u8],
+        ) -> Result<crate::bridge::link::Sent, crate::bridge::link::LinkError> {
+            Ok(crate::bridge::link::Sent::Queued)
+        }
+        fn pump(&mut self) -> Result<crate::bridge::link::Pumped, crate::bridge::link::LinkError> {
+            Ok(crate::bridge::link::Pumped::default())
+        }
+        fn receive(&mut self) -> Vec<Vec<u8>> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn every_effects_output_in_rows_is_consumed() {
+        let mut bridge = Bridge::new(NullLink).unwrap();
+        let mut missiles = super::super::missiles::Missiles::default();
+        let effect_rows: Vec<_> = ROWS
+            .iter()
+            .filter(|r| r.consumer == Consumer::Effects)
+            .collect();
+        assert!(!effect_rows.is_empty());
+        for row in effect_rows {
+            let sample = sample_effect_output(row.variant);
+            let (by_bridge, _) = bridge.apply_effect_output(&sample).unwrap();
+            let by_missiles = missiles.effect_output(1, &sample);
+            assert!(
+                by_bridge || by_missiles,
+                "Consumer::Effects variant `{}` is not consumed by Bridge or Missiles",
+                row.variant
+            );
+        }
+    }
+
+    #[test]
+    fn deliver_with_runs_skill_event_and_collects_sounds_and_overlays() {
+        use crate::bridge::client_missiles::ClientMissileRow;
+        use crate::bridge::world::{ClientTables, SkillRow};
+        let mut b = Bridge::new(NullLink).unwrap();
+        let p = UnitKey::new(PLAYER, 1);
+        let m = UnitKey::new(MONSTER, 2);
+        let mut pu = ClientUnit::new(p);
+        pu.position = Some((5000, 5000));
+        let mut mu = ClientUnit::new(m);
+        mu.position = Some((5006, 5002));
+        b.world_mut().units.insert(p, pu);
+        b.world_mut().units.insert(m, mu);
+        let mut skills = vec![SkillRow::default(); 60];
+        skills[44] = SkillRow {
+            cltdofunc: 25,
+            cltmissile: -1,
+            cltmissile_abc: [1, -1, -1],
+            cltcalc1: u32::MAX,
+            itemcastsound: 77,
+            itemcastoverlay: 42,
+            dosound: 88,
+            ..SkillRow::default()
+        };
+        b.set_tables(ClientTables {
+            skills,
+            missiles: vec![
+                ClientMissileRow::default(),
+                ClientMissileRow {
+                    vel: 8,
+                    range: 10,
+                    anim_len: 10,
+                    ..ClientMissileRow::default()
+                },
+            ],
+            ..ClientTables::default()
+        });
+        let outs = vec![Output::SkillEvent {
+            unit: p,
+            skill: 44,
+            level: 1,
+            target: SkillTarget::Unit(m),
+            w: 1,
+        }];
+        let reqs = deliver_with(&mut b, &outs, None, false, None).unwrap();
+        assert_eq!(b.world().objclient.missiles.len(), 64);
+        let hits = b.take_hit_overlays();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].id, 42);
+        assert!(reqs.contains(&SoundRequest::UnitRequest { id: 77, unit: p }));
+        assert!(reqs.contains(&SoundRequest::UnitRequest { id: 88, unit: p }));
+    }
+
+    #[test]
+    fn opening_cocoon_or_rat_nest_spawns_critters_and_requests_no_bogus_sounds() {
+        use crate::bridge::objects::{object_update, ObjClientRow, ObjUnit};
+        use crate::bridge::world::{ClientTables, MonsterClass, OBJECT};
+
+        for (parm7, expected_class) in [(0xFFu32, 339u32), (1u32, 151u32)] {
+            let mut b = Bridge::new(NullLink).unwrap();
+            let obj_key = UnitKey::new(OBJECT, 42);
+            let mut obj = ClientUnit::new(obj_key);
+            obj.class = 0;
+            obj.mode = 1;
+            obj.frame = 256;
+            obj.position = Some((500, 500));
+            obj.seed = Some((0x1234_5678, 666));
+            b.world_mut().units.insert(obj_key, obj);
+
+            let mut monsters = vec![None; 340];
+            monsters[151] = Some(MonsterClass {
+                size_x: 1,
+                ..MonsterClass::default()
+            });
+            monsters[339] = Some(MonsterClass {
+                size_x: 1,
+                ..MonsterClass::default()
+            });
+            b.set_tables(ClientTables {
+                monsters,
+                ..ClientTables::default()
+            });
+            let row = ObjClientRow {
+                mode_ok: [1; 8],
+                frame_delta: [256; 8],
+                frame_cnt: [512; 8],
+                parm7,
+                ..ObjClientRow::default()
+            };
+            let mut obj_inputs = crate::bridge::world::ModelInputs::default();
+            obj_inputs.objclient.rows = vec![row];
+
+            let unit = ObjUnit {
+                key: obj_key,
+                client_only: false,
+            };
+            let mut outs = Vec::new();
+            object_update(b.world_mut(), &obj_inputs, unit, &mut outs).unwrap();
+            let reqs = deliver_with(&mut b, &outs, None, false, None).unwrap();
+
+            let spawned: Vec<_> = b
+                .world()
+                .objclient
+                .set_c
+                .values()
+                .filter(|u| u.key.unit_type == MONSTER && u.class == expected_class)
+                .collect();
+            assert_eq!(
+                spawned.len(),
+                4,
+                "expected 4 critters of class {expected_class} for parm7={parm7}"
+            );
+            assert!(
+                !reqs
+                    .iter()
+                    .any(|r| matches!(r, SoundRequest::UnitRequest { id: 151 | 339, .. })),
+                "must never dispatch critter class IDs 151/339 as sound requests, got {reqs:?}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod gpu_chain_tests {
+    use std::sync::atomic::Ordering;
+
+    use super::*;
+
+    #[test]
+    fn live_chain_prefers_gpu_base_over_readback_and_resets_on_size_change() {
+        let mut cycle = FrameCycle::new(800, 600).unwrap();
+        let plan = cycle.plan(true);
+        let mut gpu = WorldViewGpu::new().unwrap();
+        gpu.pending = Some((1, plan));
+        gpu.pending_size = Some((800, 600));
+
+        let composed = NodeComposed::default();
+        composed.0.store(1, Ordering::Release);
+        let indices = NodeIndices::default();
+        *indices.0.lock().unwrap() = Some((1, vec![7; 800 * 600]));
+
+        let (draw, base_after) = resolve_pending_gpu(
+            &mut gpu,
+            &mut cycle,
+            Some(&indices),
+            Some(&composed),
+            true,
+            (800, 600),
+            true,
+        )
+        .unwrap();
+        assert_eq!((draw, base_after), (true, Some(1)));
+        assert!(gpu.pending.is_none());
+        assert!(indices.take(1).is_none());
+        assert_eq!(cycle.pixels()[0], 0);
+
+        gpu.pending = Some((2, plan));
+        gpu.pending_size = Some((800, 600));
+        composed.0.store(2, Ordering::Release);
+        let (draw, base_after) = resolve_pending_gpu(
+            &mut gpu,
+            &mut cycle,
+            None,
+            Some(&composed),
+            true,
+            (640, 480),
+            true,
+        )
+        .unwrap();
+        assert_eq!((draw, base_after), (true, None));
+    }
+
+    #[test]
+    fn non_chain_commits_readback_and_live_stall_falls_back_to_cpu_base() {
+        let mut cycle = FrameCycle::new(800, 600).unwrap();
+        let plan = cycle.plan(true);
+        let mut gpu = WorldViewGpu::new().unwrap();
+        gpu.pending = Some((1, plan));
+        gpu.pending_size = Some((800, 600));
+
+        let composed = NodeComposed::default();
+        composed.0.store(1, Ordering::Release);
+        let indices = NodeIndices::default();
+        assert_eq!(
+            resolve_pending_gpu(
+                &mut gpu,
+                &mut cycle,
+                Some(&indices),
+                Some(&composed),
+                false,
+                (800, 600),
+                true,
+            )
+            .unwrap(),
+            (false, None)
+        );
+        *indices.0.lock().unwrap() = Some((1, vec![9; 800 * 600]));
+        assert_eq!(
+            resolve_pending_gpu(
+                &mut gpu,
+                &mut cycle,
+                Some(&indices),
+                Some(&composed),
+                false,
+                (800, 600),
+                true,
+            )
+            .unwrap(),
+            (true, None)
+        );
+        assert_eq!(cycle.pixels()[0], 9);
+
+        gpu.pending = Some((2, plan));
+        gpu.pending_size = Some((800, 600));
+        for _ in 0..NODE_STALL_PASSES - 1 {
+            assert_eq!(
+                resolve_pending_gpu(&mut gpu, &mut cycle, None, None, true, (800, 600), true)
+                    .unwrap(),
+                (false, None)
+            );
+        }
+        assert_eq!(
+            resolve_pending_gpu(&mut gpu, &mut cycle, None, None, true, (800, 600), true).unwrap(),
+            (true, None)
+        );
+        assert!(gpu.pending.is_none());
     }
 }

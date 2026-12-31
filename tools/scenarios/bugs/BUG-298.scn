@@ -1,0 +1,44 @@
+scenario 2
+tick_rate 25
+# BUG-298: Akara's respec resets class skills and base stats, refunds points, and clears the offer.
+name bug-298-akara-respec
+seed 1234
+end 200
+char class 4
+char level 80
+char area 0 1
+char skill 126 10
+char skill 127 5
+at 0 dev god on
+at 0 dev quest 1 1 on
+at 1 msg AddStatPoint stat=0 repeat=49
+at 2 msg AddStatPoint stat=1 repeat=19
+at 3 msg AddStatPoint stat=2 repeat=29
+at 4 msg AddStatPoint stat=3 repeat=39
+at 6 poke goto unit 1:148
+at 70 msg InteractWithEntity type=1 id=@1:148
+at 74 key-if 32 client.dialog_lines != null
+at 78 key-if 32 client.dialog_lines != null
+at 82 key-if 32 client.dialog_lines != null
+at 86 key-if 32 client.dialog_lines != null
+at 90 key-if 32 client.dialog_lines != null
+at 94 key-if 32 client.dialog_lines != null
+at 98 key-if 32 client.dialog_lines != null
+at 102 key-if 32 client.dialog_lines != null
+at 106 key-if 32 client.dialog_lines != null
+at 110 key-if 32 client.dialog_lines != null
+at 114 key-if 32 client.dialog_lines != null
+at 118 key-if 32 client.dialog_lines != null
+at 135 check server.units.0.str == 80
+at 135 check server.units.0.ene == 30
+at 135 check server.units.0.dex == 50
+at 135 check server.units.0.vit == 65
+at 140 msg EntityAction action=0 npc=@1:148 item=0
+at 190 check server.units.0.str == 30
+at 190 check server.units.0.ene == 10
+at 190 check server.units.0.dex == 20
+at 190 check server.units.0.vit == 25
+at 190 check quest(41, 0) == true
+at 190 check quest(41, 1) == false
+at 190 check received(0x21) >= 2
+at 190 check received(0x2C) >= 1

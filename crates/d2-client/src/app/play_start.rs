@@ -5,7 +5,7 @@
 //! game window opens, so a bad folder or a taken name stops there. No game
 //! logic.
 //!
-//! `// D2RUST's own, unverified` (decision D3: the CLI shortcuts are stand-ins).
+//! `// D2Gamma's own, unverified` (decision D3: the CLI shortcuts are stand-ins).
 
 use std::path::{Path, PathBuf};
 
@@ -85,7 +85,7 @@ pub fn resolve_with(
     // A shared stash move a stopped game cut short is finished before a
     // character file of the folder is read.
     if let Some(dir) = save_path.as_deref().and_then(Path::parent) {
-        for fault in super::shared_stash::recover_folder(dir, super::shared_stash::D2RUST) {
+        for fault in super::shared_stash::recover_folder(dir, super::shared_stash::D2GAMMA) {
             bevy::log::warn!("{fault}");
         }
     }

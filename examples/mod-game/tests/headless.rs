@@ -14,7 +14,7 @@ use mod_game_example::{
 };
 
 #[test]
-fn the_example_adds_one_skill_body_past_d2rusts_table() {
+fn the_example_adds_one_skill_body_past_d2gammas_table() {
     let rules = ExampleRules::default();
     assert_eq!(rules.name(), NAME);
     let skills = rules.skills().expect("skill bodies");
@@ -94,7 +94,7 @@ fn the_example_game_runs_under_its_own_rules() {
     let dir = std::env::var_os("D2_GAME_DIR").expect("D2_GAME_DIR");
     let data = GameData::open_with(&GameSource::Archives(dir.into()), rules().data_rules())
         .expect("the install loads");
-    let saves_dir = std::env::temp_dir().join(format!("d2rust-mod-game-{}", std::process::id()));
+    let saves_dir = std::env::temp_dir().join(format!("d2gamma-mod-game-{}", std::process::id()));
     let b = builder(data.clone(), saves_dir.clone());
     assert_eq!(b.saves.folder, saves_dir);
     let clock = StepClock::default();

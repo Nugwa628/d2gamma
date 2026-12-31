@@ -379,7 +379,7 @@ fn lightning_fan_records_and_data() {
 
 #[test]
 fn lightning_step_zero_or_less_creates_no_further_missile() {
-    // Edge case 1 (D2RUST decision): only the i = 0 missile the base game
+    // Edge case 1 (D2Gamma decision): only the i = 0 missile the base game
     // makes first, then the loop stops (`tests3.rs` checks the fault).
     let t = royal_tabs();
     let (mut f, u) = world();
@@ -2269,7 +2269,7 @@ fn lightning_ring_survives_a_failed_creation() {
     let (mut f, u) = world();
     f.tpos.insert(u, (40, 50));
     f.no_missiles = true;
-    // The base game reads M without a null test (fatal); D2RUST skips the
+    // The base game reads M without a null test (fatal); D2Gamma skips the
     // data write.
     assert_eq!(
         b4_more::lightning(&mut f, &lightning_tabs(2, 32, 32), u, 1, 1, true),

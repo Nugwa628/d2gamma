@@ -179,7 +179,7 @@ impl<'a> DescUnits<'a> {
     }
 
     /// The weapon in use: the weapon at body location 4 (right
-    /// arm), else 5. D2RUST's own, unverified: the weapon-switch slot is not
+    /// arm), else 5. D2Gamma's own, unverified: the weapon-switch slot is not
     /// told apart.
     pub fn weapon_in_use(&self) -> Option<UnitKey> {
         [4u8, 5]

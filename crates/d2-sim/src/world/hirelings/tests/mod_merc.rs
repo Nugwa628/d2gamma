@@ -2,7 +2,7 @@
 //! ([`crate::world::npc::NpcProvider::merc_exp`],
 //! [`crate::world::npc::NpcProvider::merc_growth`]), with a synthetic
 //! provider: level L needs L·1000 experience and gives strength 10·L and
-//! skill 8 at level L. A provider without them leaves D2RUST's.
+//! skill 8 at level L. A provider without them leaves D2Gamma's.
 
 use std::sync::Arc;
 
@@ -104,7 +104,7 @@ fn a_mod_grows_its_hireling() {
     assert_eq!(s.w.base(m, stat::NEXTEXP), 7000);
     assert_eq!(s.w.base(m, stat::EXPERIENCE), 6000);
     assert_eq!(s.w.base(m, stat::STRENGTH), 60);
-    assert_eq!(s.w.base(m, stat::MAXHP), 0, "D2RUST's growth did not run");
+    assert_eq!(s.w.base(m, stat::MAXHP), 0, "D2Gamma's growth did not run");
     assert_eq!(s.w.unit(m).skills.get(&8), Some(&6));
     // The mod's thresholds: 6000 + 2·1000 = 8000 is level 8's.
     add_experience(&mut s.w, &s.t, &s.st, s.player, m, 6, 1000).unwrap();
@@ -125,7 +125,7 @@ fn the_engines_hireling_growth_is_unchanged() {
         (format!("{:?}", s.w.units), s.w.sent.clone(), restored)
     };
     let own = run(Ruleset::Original);
-    assert!(own.0.contains("skills: {8: "), "D2RUST's Inner Sight");
+    assert!(own.0.contains("skills: {8: "), "D2Gamma's Inner Sight");
     assert_eq!(run(modded(Bare)), own);
     assert_eq!(
         run(crate::rules::global::GlobalRules::default().into_ruleset()),

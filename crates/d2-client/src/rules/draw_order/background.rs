@@ -48,7 +48,7 @@ pub const SUMMIT_DRAW_MODE: u8 = 5;
 pub const CLOUD_LIGHT: u32 = 0xDDDD_DDDD;
 pub const CLOUD_DRAW_MODE: u8 = 3;
 
-/// Whether pass 8 runs: it has no content in D2RUST.
+/// Whether pass 8 runs: it has no content in D2Gamma.
 pub const PASS8_RUNS: bool = false;
 
 /// Errors of the background pass: an input the frame lacks or a question

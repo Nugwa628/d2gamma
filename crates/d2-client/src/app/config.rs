@@ -39,7 +39,7 @@ use crate::rules::camera::FrameSize;
 /// - 7: adds `[video] animation_frames` (`original` or `smooth`, smooth by
 ///   default).
 /// - 8: adds `[video] hd_text` again, as HD Text: all text drawn from
-///   D2RUST's shipped outline font (off by default:
+///   D2Gamma's shipped outline font (off by default:
 ///   `world_view::ui_art::hd_fonts`).
 /// - 9: drops `[video] resolution`: every player sees the one 1280 × 720
 ///   view ([`FrameSize::PLAY`]). An older file's `resolution` is read and
@@ -821,8 +821,8 @@ pub enum ConfigError {
     Settings(String),
 }
 
-/// The config folder: the parent of the save folder (the player's D2RUST
-/// folder for the default `...\D2RUST\saves`), else the save folder itself.
+/// The config folder: the parent of the save folder (the player's D2Gamma
+/// folder for the default `...\D2Gamma\saves`), else the save folder itself.
 pub fn config_dir(save_dir: &Path) -> PathBuf {
     save_dir
         .parent()
@@ -1937,7 +1937,7 @@ mod tests {
     }
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("d2rust-config-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("d2gamma-config-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }
@@ -2721,9 +2721,12 @@ mod tests {
     // there is none.
     #[test]
     fn controls_dir_is_the_configure_controls_folder() {
-        let spec = Path::new("/cfg/D2RUST/controls.toml");
-        let fallback = Path::new("/docs/D2RUST");
-        assert_eq!(controls_dir(Some(spec), fallback), Path::new("/cfg/D2RUST"));
+        let spec = Path::new("/cfg/D2Gamma/controls.toml");
+        let fallback = Path::new("/docs/D2Gamma");
+        assert_eq!(
+            controls_dir(Some(spec), fallback),
+            Path::new("/cfg/D2Gamma")
+        );
         assert_eq!(controls_path(&controls_dir(Some(spec), fallback)), spec);
         assert_eq!(controls_dir(None, fallback), fallback);
     }
@@ -2748,8 +2751,8 @@ mod tests {
     #[test]
     fn config_dir_is_beside_the_saves() {
         assert_eq!(
-            config_dir(Path::new("/h/Documents/D2RUST/saves")),
-            PathBuf::from("/h/Documents/D2RUST")
+            config_dir(Path::new("/h/Documents/D2Gamma/saves")),
+            PathBuf::from("/h/Documents/D2Gamma")
         );
         assert_eq!(config_dir(Path::new("saves")), PathBuf::from("saves"));
     }

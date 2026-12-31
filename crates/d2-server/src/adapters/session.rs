@@ -688,7 +688,7 @@ pub fn enter_game<D: ActionEvents, W: GolemWorld>(
         // The cast ends with the item equipped on the golem.
         let faults = s.world.place_golem_item(&mut s.game, &mut s.events, player);
         // A fault leaves the golem without its item; the load's report has
-        // no line for it (D2RUST's own).
+        // no line for it (D2Gamma's own).
         let _ = faults;
     }
     // The join step after the player's allocation: neutral mode start, then

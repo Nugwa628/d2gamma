@@ -370,7 +370,7 @@ mod tests {
     fn a_shot_makes_its_folder() {
         use bevy::asset::RenderAssetUsages;
         use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-        let root = std::env::temp_dir().join(format!("d2rust-shot-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("d2gamma-shot-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let image = Image::new_fill(
             Extent3d {

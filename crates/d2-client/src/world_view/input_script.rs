@@ -243,7 +243,7 @@ pub fn headless_key_action(bindings: &Bindings, vk: u32) -> Result<Action, Strin
         other => Err(format!(
             "key 0x{vk:02X} ({}): not applied headless ({}); headless keys: 1-4 (belt), \
              R (run lock), W (weapon swap), NumPad 0-7 (speech), the panel toggles, Esc (game menu), \
-             F1-F8 (skill hotkeys); chat and held modifiers are not (use `input D2RUST` with \
+             F1-F8 (skill hotkeys); chat and held modifiers are not (use `input D2Gamma` with \
              `play`, or a C->S `send` line)",
             key.name(),
             other.map_or("bound to nothing", |a| a.name())
@@ -965,7 +965,7 @@ impl InputScript {
         true
     }
 
-    /// The run's last step ends the pause (a closing Esc): D2RUST's pass
+    /// The run's last step ends the pause (a closing Esc): D2Gamma's pass
     /// runs its game tick before its input, so that step comes a pass
     /// early and the first tick after the menu is the pass right after
     /// the menu closes.

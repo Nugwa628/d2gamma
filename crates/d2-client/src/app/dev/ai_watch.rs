@@ -1,4 +1,4 @@
-// D2RUST's own: dev tools.
+// D2Gamma's own: dev tools.
 //! The monster AI overlay's reading of the game (`aiview`): where the
 //! monsters that run a mod's behaviour graph stand in it, nearest to the
 //! player first, with the transition they last made and the phase they are

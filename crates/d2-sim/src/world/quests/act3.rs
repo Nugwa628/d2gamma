@@ -39,7 +39,9 @@ pub use q4::{
 pub use q5::{
     council_preset, durance_open, orb_init, orb_operate, stairs_r_init, weapon_in_use, HandItem,
 };
-pub use q6::{bridge_event, bridge_init, durance_warp, hellgate_init, natalya_init};
+pub use q6::{
+    bridge_event, bridge_init, durance_warp, hellgate_init, hellgate_operate, natalya_init,
+};
 pub use q7::{wanderer_init, wanderer_minions, wanderer_target};
 
 use super::{

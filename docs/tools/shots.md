@@ -2,9 +2,10 @@
 
 Q6 uses the existing T5 hidden-window renderer and T6 fixed display clock. No
 visible windows, OS input, or uploads are used. Reference PNGs and reports stay
-outside the repository, by default in `target/golden/` (`--root` changes it).
+outside the repository: `E:/work/artifacts/golden/` on the build machine, `/cache/golden/`
+on the CI server. Every heavy build goes through the build machine's shared queue.
 
-Build the two small tools with `cargo build -p img-diff`.
+Build the two small tools with `cargo build -p img-diff` (through that queue).
 They do not link the client. Both return 0 for pass, 1 for a picture violation,
 and 2 for invalid input or an operational failure.
 
@@ -12,7 +13,7 @@ and 2 for invalid input or an operational failure.
 
 ```powershell
 py -3 tools/ci/shots.py capture tools/scenarios/pictures --sha HEAD --bin PATH/TO/D2Gamma-Game.exe
-py -3 tools/ci/shots.py compare BASE_SHA HEAD_SHA --out artifacts/report --img-diff PATH/TO/img-diff.exe --img-check PATH/TO/img-check.exe
+py -3 tools/ci/shots.py compare BASE_SHA HEAD_SHA --out E:/work/artifacts/my-lane/report --img-diff PATH/TO/img-diff.exe --img-check PATH/TO/img-check.exe
 ```
 
 `--bin` is optional once Q1's `tools/ci/bincache.py` is available: `get SHA`
@@ -31,9 +32,9 @@ than silently dropping unsupported repro setup or checks. An example lives at
 ```json
 {
   "name": "town-walk",
-  "tick_rate": 60,
-  "args": ["--new", "sorceress", "Picture", "--seed", "7", "--input", "frame 72; click 700 300"],
-  "ticks": [144, 147],
+  "tick_rate": 25,
+  "args": ["--new", "sorceress", "Picture", "--seed", "7", "--input", "frame 30; click 700 300"],
+  "ticks": [60, 62],
   "phases": [0, 0.25, 0.5, 0.75],
   "size": "1280x720"
 }
@@ -52,7 +53,7 @@ flags, clock, shot destination, and end condition. A phase list always starts
 at zero and increases by at least 1 ms of the tick at `tick_rate` (1–1000 Hz;
 legacy manifests default to 25 Hz). Phase milliseconds use `1000 / tick_rate`.
 Raw input schedules and capture ticks must be authored for the selected binary's
-game rate; the checked-in manifest is retimed to 60 Hz. Ticks are positive,
+game rate; the checked-in manifests are written for 25 Hz. Ticks are positive,
 unique and sorted. Defaults: ticks 60/120, phases 0/.25/.5/.75, size 1280x720.
 
 T5 selects one shot phase per game process, so capture runs each phase
@@ -93,7 +94,7 @@ is embedded in the repository or uploaded to a service.
 
 ```powershell
 img-check.exe frame.png
-img-check.exe artifacts/golden/SHA/town-walk/frames.json --tol 2 --jump 8 --missing 255,0,255 --out verdict.json
+img-check.exe E:/work/artifacts/golden/SHA/town-walk/frames.json --tol 2 --jump 8 --missing 255,0,255 --out verdict.json
 img-check.exe frame.png --ui ui-ids.json
 ```
 
@@ -156,7 +157,8 @@ img-check.exe text.png --text-base base.png --world X,Y,W,H
   The verdict's `metrics` holds both factors.
 
 The checks read images and metadata only. They never modify game state or
-auto-fix violations.
+auto-fix violations. Found game bugs remain **Unverified** until owner review.
 
 Run Python tests with `py -3 -m unittest discover -s tools/ci -p test_shots.py`;
-run the synthetic image rules with `cargo nextest run -p img-diff`.
+run the synthetic image rules with `cargo nextest run -p img-diff` through the
+CI wait and shared build queue.

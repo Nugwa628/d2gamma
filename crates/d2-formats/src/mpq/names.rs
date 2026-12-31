@@ -136,7 +136,7 @@ mod tests {
                 bytes[32] = compression::SPARSE;
             }
             let path = std::env::temp_dir()
-                .join(format!("d2rust-names-{}-{name}.mpq", std::process::id()));
+                .join(format!("d2gamma-names-{}-{name}.mpq", std::process::id()));
             std::fs::write(&path, bytes).unwrap();
             let a = Archive::open(&path).unwrap();
             #[cfg(unix)]

@@ -201,7 +201,7 @@ impl TickInput {
 /// What the sample pins ask of the sample cache on a level change: lock the walk and
 /// run footstep groups of these materials (`Material 1`, `Material 2`)
 /// after clearing the locks of groups 2,720–2,876. Cache only:
-/// no observable effect in D2RUST.
+/// no observable effect in D2Gamma.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SamplePins {
     pub materials: [i32; 2],

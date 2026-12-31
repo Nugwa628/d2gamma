@@ -18,7 +18,7 @@
 //! - nothing else from the monster in between or after (the room
 //!   clean-up clears unit flag 0x1 each tick).
 //!
-//! Fixture answers for seams D2RUST does not implement yet (each says so where it is
+//! Fixture answers for seams D2Gamma does not implement yet (each says so where it is
 //! answered): the death start's body (it sets mode DT, as a start
 //! function sets its mode), the COF name and the animation rate (the
 //! death record "BEDTHTH", 24 frames, speed 256, added to this test's

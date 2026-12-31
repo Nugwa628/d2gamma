@@ -1,13 +1,13 @@
 //! The client-side overrides a mod game installs (`docs/plans/mods/seams.md`
 //! MS14): [`ClientMods`].
 //!
-//! Each mod is its own game, built on the D2RUST crates (see
+//! Each mod is its own game, built on the D2Gamma crates (see
 //! `d2_sim::rules`). The simulation's overrides travel in the game's
 //! `Ruleset`; what a mod game changes in how the client *shows* the game
 //! (extra HUD text, extra lines on an item's hover tip, …) is registered
 //! here instead. The registry is a Bevy resource the mod game's binary
 //! inserts into its app before the UI is added (`app::ui::add_original_ui`
-//! reads it); the D2RUST exe never inserts one, and an empty registry is
+//! reads it); the D2Gamma exe never inserts one, and an empty registry is
 //! the same as none.
 //!
 //! Rules every hook follows:
@@ -18,8 +18,8 @@
 //!   mod stash panel ([`stash`]): its inputs go to the mod game's server
 //!   as mod messages, and the server decides.
 //! - **No change without a hook.** With no hook registered the client
-//!   draws exactly what D2RUST draws: no extra panel is added and no extra
-//!   work is done, so D2RUST's frames and frame hashes are untouched.
+//!   draws exactly what D2Gamma draws: no extra panel is added and no extra
+//!   work is done, so D2Gamma's frames and frame hashes are untouched.
 //! - **Order.** Hooks of one kind run in the order they were registered,
 //!   each seeing the output of the ones before it.
 //!
@@ -138,7 +138,7 @@ impl fmt::Debug for ClientMods {
 }
 
 impl ClientMods {
-    /// A registry with no hooks: the client as D2RUST draws it.
+    /// A registry with no hooks: the client as D2Gamma draws it.
     pub fn new() -> ClientMods {
         ClientMods::default()
     }
@@ -225,7 +225,7 @@ impl ClientMods {
         !self.name_filters.is_empty()
     }
 
-    /// Runs every label filter over `label`, the label of `item` as D2RUST
+    /// Runs every label filter over `label`, the label of `item` as D2Gamma
     /// made it, with the client's model of the game. A filter that hides
     /// the label ends the run.
     pub fn filter_item_name(&self, world: &ClientWorld, item: &ItemBits, label: &mut ItemLabel) {
@@ -255,7 +255,7 @@ impl ClientMods {
 
     /// Puts the mod game's own panel on the game's stash ([`stash`]): it
     /// draws over the stash panel and takes the panel's input, in place of
-    /// D2RUST's shared stash parts. A second call replaces the first.
+    /// D2Gamma's shared stash parts. A second call replaces the first.
     pub fn with_stash_panel(
         mut self,
         factory: impl stash::StashPanelFactory + 'static,
@@ -322,7 +322,7 @@ impl ClientMods {
         out
     }
 
-    /// Runs every item tip hook over `lines`, the tip of `item` as D2RUST
+    /// Runs every item tip hook over `lines`, the tip of `item` as D2Gamma
     /// built it (top line first).
     pub fn item_lines(&self, item: &ItemBits, lines: &mut Vec<TipLine>) {
         for hook in &self.item_lines {
@@ -368,7 +368,7 @@ pub trait HudLines: Send + Sync {
 
 /// A hook over an item's hover tip (MS14a): the box drawn when the
 /// pointer is over an item in a panel (inventory, stash, cube, store).
-/// Called with the item's decoded bits and the tip's lines as D2RUST
+/// Called with the item's decoded bits and the tip's lines as D2Gamma
 /// built them, top line first; the hook may add, change or remove lines.
 pub trait ItemLines: Send + Sync {
     fn lines(&self, item: &ItemBits, lines: &mut Vec<TipLine>);
@@ -411,7 +411,7 @@ pub trait PanelFactory: Send + Sync {
 /// A ground item's name label as the Show Items labels draw it (MS14b).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ItemLabel {
-    /// UTF-16 text, as D2RUST names the item.
+    /// UTF-16 text, as D2Gamma names the item.
     pub text: Vec<u16>,
     /// Text colour index (`ui::item_tip::color`).
     pub color: u16,
@@ -422,7 +422,7 @@ pub struct ItemLabel {
 /// A filter over ground item labels (MS14b): renames, recolours or hides
 /// an item's label. Called with the client's model of the game (the local
 /// player's stats and level, the difficulty), the item's decoded bits and
-/// the label as D2RUST made it.
+/// the label as D2Gamma made it.
 pub trait ItemNameFilter: Send + Sync {
     fn filter(&self, world: &ClientWorld, item: &ItemBits, label: &mut ItemLabel);
 }

@@ -1,4 +1,4 @@
-// D2RUST's own: the FPS counter.
+// D2Gamma's own: the FPS counter.
 //! The FPS counter (Interface, `[hud] fps_counter`): frames per second and
 //! the mean frame time, e.g. "60 FPS - 16.7 ms", in the window's top-left
 //! corner, drawn at the window's resolution over everything the game

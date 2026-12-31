@@ -1,5 +1,5 @@
 //! Mod messages through the bridge: a mod game's wire sends C→S envelopes
-//! and hands S→C envelopes to its hook; D2RUST's own wire refuses both.
+//! and hands S→C envelopes to its hook; D2Gamma's own wire refuses both.
 
 use std::sync::{Arc, Mutex};
 
@@ -84,8 +84,8 @@ fn a_mod_hook_sends_and_receives_envelopes() {
         [(SendQueue::Game, vec![CLIENT_ID, 3, 0, 1, 2, 3])]
     );
 
-    // A chunk with a D2RUST message between two envelopes: the envelopes'
-    // payloads reach the hook in order, the D2RUST message its handler.
+    // A chunk with a D2Gamma message between two envelopes: the envelopes'
+    // payloads reach the hook in order, the D2Gamma message its handler.
     let chunk = [SERVER_ID, 1, 0, 9, 0x1A, 0x07, SERVER_ID, 0, 0];
     let report = b.receive_chunk(&chunk).unwrap();
     assert_eq!(report.messages, 3);
@@ -101,7 +101,7 @@ fn a_mod_hook_sends_and_receives_envelopes() {
 }
 
 #[test]
-fn d2rusts_own_wire_refuses_envelopes_both_ways() {
+fn d2gammas_own_wire_refuses_envelopes_both_ways() {
     let link = Link::default();
     let mut b = Bridge::new(link.clone()).unwrap();
     assert_eq!(b.wire(), Wire::Original);

@@ -328,7 +328,7 @@ pub fn generate(
 
 /// The generator and its settings; part of every pack identity, so a changed
 /// generator makes every baked pack stale.
-pub const GENERATOR_SETTINGS: &str = "D2RUST-animation-generator-v2:packv2:linear-srgb:motion8-coarse4+2-sample1024-mse.35-distance.00001:shape.45:ramp.02:palette.04:ramps-signatures:64,128,192";
+pub const GENERATOR_SETTINGS: &str = "D2GAMMA-animation-generator-v2:packv2:linear-srgb:motion8-coarse4+2-sample1024-mse.35-distance.00001:shape.45:ramp.02:palette.04:ramps-signatures:64,128,192";
 
 /// The pack identity of `inputs`: source pictures, palette, ramps and
 /// [`GENERATOR_SETTINGS`]. A pack file is named by it.

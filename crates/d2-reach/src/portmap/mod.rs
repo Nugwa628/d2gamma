@@ -39,7 +39,7 @@ use crate::{ReachInfo, ReachMethod};
 pub const DEFAULT_LEASE_S: u32 = 1200;
 
 /// The mapping's description in the router's table.
-pub const DESCRIPTION: &str = "D2RUST game server";
+pub const DESCRIPTION: &str = "D2Gamma game server";
 
 /// The SSDP multicast address UPnP devices answer on.
 pub const SSDP_ADDR: &str = "239.255.255.250:1900";

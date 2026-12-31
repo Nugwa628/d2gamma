@@ -12,7 +12,7 @@ use super::MissileData;
 /// Units, stats and states. Provider: the units/stats session.
 pub trait MissileUnits {
     /// The rules the game runs under: a mod game's server-do and
-    /// server-hit bodies come from them. Default: D2RUST's own.
+    /// server-hit bodies come from them. Default: D2Gamma's own.
     fn rules(&self) -> &crate::rules::Ruleset {
         &crate::rules::ORIGINAL
     }
@@ -431,7 +431,7 @@ pub trait MissileBodies {
         y: i32,
     ) {
     }
-    /// Refresh the room.
+    /// Ends the hold a quest put on the room: it may go inactive again.
     fn refresh_room(&mut self, game: &mut Game, room: RoomId) {}
     /// The line test reports a hit.
     fn line_hits(
@@ -604,7 +604,7 @@ pub trait MissileBodies {
     fn unit_mode(&self, unit: UnitId) -> i32 {
         0
     }
-    fn set_unit_mode(&mut self, unit: UnitId, mode: i32) {}
+    fn set_unit_mode(&mut self, game: &mut Game, unit: UnitId, mode: i32) {}
     /// The objects record's `FrameCnt1` of the object's class
     /// `None` without a record.
     fn object_frame_cnt1(&self, unit: UnitId) -> Option<i32> {
@@ -668,6 +668,7 @@ pub trait MissileBodies {
     fn rabies_poison(
         &mut self,
         game: &mut Game,
+        store: &mut super::MissileStore,
         owner: UnitId,
         unit: UnitId,
         t: i32,
@@ -687,8 +688,8 @@ pub trait MissileBodies {
     // ---- Mod game bodies --------------
     //
     // What a mod game's server-do and server-hit bodies
-    // ([`super::provider::MissileProvider`]) call beyond D2RUST's own
-    // bodies. D2RUST's bodies never call these.
+    // ([`super::provider::MissileProvider`]) call beyond D2Gamma's own
+    // bodies. D2Gamma's bodies never call these.
 
     /// [`Self::spawn_monster`] that answers the monster made; `None` when
     /// nothing was placed.

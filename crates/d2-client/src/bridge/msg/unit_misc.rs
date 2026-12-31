@@ -170,7 +170,7 @@ pub fn player_corpse_assign(w: &mut ClientWorld, msg: &Message<'_>) -> Result<()
     // Measured (client state of a recorded death on the moor):
     // at the 0x74 of frame 47 the worn cap and
     // short sword (GUIDs 1, 2) leave the base game's S and the inventory potion
-    // (3) stays, the same in D2RUST.
+    // (3) stays, the same in D2Gamma.
     let body: Vec<UnitKey> = w
         .units
         .values()

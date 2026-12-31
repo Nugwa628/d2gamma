@@ -167,7 +167,7 @@ fn f13_f14_class_skill_lines() {
 }
 
 // The layer splits as skill = layer >> 6, level = layer & 0x3F. Replaces
-// the old `each_descfunc_gives_its_line` cases, which asserted D2RUST's own
+// the old `each_descfunc_gives_its_line` cases, which asserted D2Gamma's own
 // English shapes.
 #[test]
 fn f15_f24_split_the_layer_skill_high_level_low() {

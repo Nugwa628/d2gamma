@@ -10,10 +10,17 @@ import offscreen
 import pacing
 
 
+TICK_RATE = 60
+
+
+def analyse(perf, cap):
+    return pacing.analyse(perf, cap, tick_rate=TICK_RATE)
+
+
 def report(intervals_ms, ticks_per_frame=None, render_ms=2.0, work_ms=2.0, flags=1):
     """A `perf 2` report with the given frame intervals, ticks spread by time."""
     frames, ticks, render, t = [], [], [], 1_000_000
-    tick_ms = 1000 / 60
+    tick_ms = 1000 / TICK_RATE
     next_tick = t
     for i, iv in enumerate(intervals_ms):
         us = int(iv * 1000)
@@ -38,41 +45,41 @@ def rules(result):
 class Pacing(unittest.TestCase):
     def test_a_held_limit_passes(self):
         rnd = random.Random(1)
-        r = pacing.analyse(report([16.667 + rnd.uniform(-0.2, 0.2) for _ in range(600)]), 60)
+        r = analyse(report([16.667 + rnd.uniform(-0.2, 0.2) for _ in range(600)]), 60)
         self.assertEqual(rules(r), [], r["violations"])
         self.assertTrue(r["metrics"]["cap_reachable"])
 
     def test_a_limit_that_does_not_limit(self):
-        r = pacing.analyse(report([8.0] * 900), 60)
+        r = analyse(report([8.0] * 900), 60)
         self.assertIn("cap-exceeded", rules(r))
         self.assertGreater(r["violations"][0]["fps"], 100)
 
     def test_a_missed_limit_with_headroom(self):
-        r = pacing.analyse(report([25.0] * 400), 60)
+        r = analyse(report([25.0] * 400), 60)
         self.assertIn("cap-missed", rules(r))
 
     def test_a_slow_machine_is_unreachable_not_missed(self):
-        r = pacing.analyse(report([40.0] * 300, render_ms=38.0), 60)
+        r = analyse(report([40.0] * 300, render_ms=38.0), 60)
         self.assertFalse(r["metrics"]["cap_reachable"])
         self.assertNotIn("cap-missed", rules(r))
 
     def test_jitter(self):
-        r = pacing.analyse(report([10.0, 23.333] * 300), 60)
+        r = analyse(report([10.0, 23.333] * 300), 60)
         self.assertIn("jitter", rules(r))
 
     def test_stall(self):
         iv = [16.667] * 600
         iv[400] = 180.0
-        r = pacing.analyse(report(iv), 60)
+        r = analyse(report(iv), 60)
         self.assertEqual(rules(r), ["stall"])
         self.assertEqual(r["violations"][0]["worst"][0]["ms"], 180.0)
 
     def test_skipped_ticks(self):
         # 60 fps, but every other frame runs three ticks and the next none.
-        r = pacing.analyse(report([16.667] * 600, ticks_per_frame=lambda i: 3 if i % 2 else 0), 60)
+        r = analyse(report([16.667] * 600, ticks_per_frame=lambda i: 3 if i % 2 else 0), 60)
         self.assertIn("skipped-ticks", rules(r))
         # 30 fps with two ticks a frame is what that rate needs.
-        r = pacing.analyse(report([33.333] * 300, ticks_per_frame=lambda i: 2), 30)
+        r = analyse(report([33.333] * 300, ticks_per_frame=lambda i: 2), 30)
         self.assertNotIn("skipped-ticks", rules(r))
 
     def test_smooth_costs_more(self):
@@ -85,7 +92,7 @@ class Pacing(unittest.TestCase):
                                                {"limit": 60, "mode": "smooth", "analysis": good}]), [])
 
     def test_too_short(self):
-        self.assertIn("error", pacing.analyse(report([16.0] * 5), 60))
+        self.assertIn("error", analyse(report([16.0] * 5), 60))
 
 
 class Animgen(unittest.TestCase):

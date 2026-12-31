@@ -348,6 +348,24 @@ impl<X: WorldPending> InitHost for WorldHost<'_, X> {
     fn has_state_in_group(&self, unit: UnitId, group: u8) -> bool {
         self.v.stats.has_group(unit, usize::from(group))
     }
+    fn monster_teardown(&mut self, unit: UnitId, free_inventory: bool) {
+        self.v.h.combat_lists.remove(&unit);
+        if free_inventory {
+            let class = self.v.units.get(unit).map_or(0, |r| r.class);
+            let mut sim = Sim {
+                game: &mut *self.game,
+                units: &mut *self.v.units,
+                stats: &mut *self.v.stats,
+                data: self.v.data,
+            };
+            crate::wiring::economy::free_monster_inventory(&mut *self.v.h, &mut sim, unit, class);
+        }
+        self.w.minions.remove(&unit);
+        self.w.owners.remove(&unit);
+        if let Some(ai) = self.v.h.ai.as_mut() {
+            ai.remove(unit);
+        }
+    }
     fn set_mode(&mut self, unit: UnitId, mode: u32) {
         self.umod_set_mode(unit, mode);
     }
@@ -466,10 +484,10 @@ impl<X: WorldPending> InitHost for WorldHost<'_, X> {
         self.v.h.x.remove_pet(owner, pet);
     }
     fn is_undead(&self, unit: UnitId) -> bool {
-        self.v.h.x.umod_is_undead(unit)
+        self.umod_is_undead(unit)
     }
     fn missile_range(&self, class: i32) -> Option<i32> {
-        self.v.h.x.umod_missile_range(class)
+        self.umod_missile_range(class)
     }
     fn set_uber_death(&mut self, slot: usize) -> bool {
         self.v.h.x.umod_set_uber_death(slot)
@@ -617,7 +635,7 @@ impl<X: WorldPending> InitHost for WorldHost<'_, X> {
         self.v.h.x.steal_belt_item(unit, target);
     }
     fn spawn_near(&mut self, unit: UnitId, class: u32, mode: u32, spread: i32, flags: u32) {
-        self.v.h.x.spawn_near(unit, class, mode, spread, flags);
+        self.umod_spawn_near(unit, class, mode, spread, flags);
     }
     fn footprint_occupied(&mut self, unit: UnitId) -> bool {
         self.umod_footprint_occupied(unit)
@@ -641,16 +659,23 @@ impl<X: WorldPending> InitHost for WorldHost<'_, X> {
         }
     }
     fn ai_param0(&mut self, unit: UnitId) -> i32 {
-        self.v.h.x.ai_param0(unit)
+        self.v
+            .h
+            .ai
+            .as_ref()
+            .and_then(|ai| ai.control(unit))
+            .map_or(0, |c| c.params[0])
     }
     fn set_ai_param0(&mut self, unit: UnitId, v: i32) {
-        self.v.h.x.set_ai_param0(unit, v);
+        if let Some(c) = self.v.h.ai.as_mut().and_then(|ai| ai.control_mut(unit)) {
+            c.params[0] = v;
+        }
     }
     fn can_raise(&mut self, unit: UnitId) -> bool {
-        self.v.h.x.can_raise(unit)
+        self.umod_can_raise(unit)
     }
     fn ai_use_skill(&mut self, unit: UnitId, mode: u32, skill: u16) {
-        self.v.h.x.ai_use_skill(unit, mode, skill);
+        self.umod_ai_use_skill(unit, mode, skill);
     }
     fn give_skill(&mut self, unit: UnitId, skill: u16, level: i32, _mode: Option<u8>) {
         self.v
@@ -661,7 +686,7 @@ impl<X: WorldPending> InitHost for WorldHost<'_, X> {
             .insert(i32::from(skill), level);
     }
     fn skill_level(&mut self, unit: UnitId, skill: u16) -> Option<i32> {
-        self.v.h.x.skill_level(unit, skill)
+        self.umod_skill_level(unit, skill)
     }
     /// The life percent as the AI reads it ([`crate::monsters::ai::AiUnits`]).
     fn life_percent(&self, unit: UnitId) -> i32 {

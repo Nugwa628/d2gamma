@@ -1,7 +1,7 @@
 //! Saving the played character (stitch-save): a save joins the synthetic
 //! single-player game, the game's live values are written back by
 //! `app::save`, and the written file loads again as the same character.
-//! Preview behaviour is D2RUST's own, unverified (rule 10).
+//! Preview behaviour is D2Gamma's own, unverified (rule 10).
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -229,7 +229,7 @@ fn a_second_save_keeps_a_backup() {
 }
 
 /// `--new`: a fresh character is written to `<name>.d2s` and loads again.
-// D2RUST's own, unverified
+// D2Gamma's own, unverified
 #[test]
 #[ignore = "real data: needs D2_GAME_DIR (tools/realdata-gate.sh)"]
 fn a_new_character_is_written_to_its_own_file() {
@@ -251,7 +251,7 @@ fn a_new_character_is_written_to_its_own_file() {
     assert!(save::save_path(None, Some("Conan"), Some(&dir), None).is_err());
 }
 
-// D2RUST's own, unverified
+// D2Gamma's own, unverified
 #[test]
 fn paths_follow_the_flags() {
     use std::path::Path;
@@ -271,7 +271,7 @@ fn paths_follow_the_flags() {
 }
 
 /// The live values lay over the loaded ones: stats, quests, level.
-// D2RUST's own, unverified
+// D2Gamma's own, unverified
 #[test]
 fn live_values_overlay_the_base() {
     let base = synthetic_save();
@@ -301,7 +301,7 @@ fn live_values_overlay_the_base() {
 /// The waypoints of the loaded save are the played character's, and the
 /// written file holds them again (q-save-full; fails when the load leaves
 /// them unapplied and a new record is saved instead).
-// D2RUST's own, unverified
+// D2Gamma's own, unverified
 #[test]
 #[ignore = "real data: needs D2_GAME_DIR (tools/realdata-gate.sh)"]
 fn waypoints_round_trip_through_the_save() {
@@ -342,7 +342,7 @@ fn waypoints_round_trip_through_the_save() {
 
 /// The live items, skill levels and waypoints replace the base's;
 /// `None` (no inventory model, no skill rows) keeps the base's.
-// D2RUST's own, unverified
+// D2Gamma's own, unverified
 #[test]
 fn extra_values_overlay_the_body() {
     use d2_client::app::save_full::{apply_extra, Extra};

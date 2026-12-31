@@ -45,7 +45,7 @@ pub trait MessageSizes {
 }
 
 /// Dispatch result code. The host ignores it;
-/// D2RUST keeps it as a diagnostic only.
+/// D2Gamma keeps it as a diagnostic only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ResultCode {
@@ -283,7 +283,7 @@ pub trait SessionHandler {
 /// a player's stored hostile time, 0 for a fresh player, so on any real
 /// host they pass from the first frame (scenario `sys-town-portal-tome`
 /// enters a tome
-/// portal at frame 70, 2.8 s after the join). D2RUST's own: one hour of
+/// portal at frame 70, 2.8 s after the join). D2Gamma's own: one hour of
 /// uptime, added only where the host hands the tick to the game
 /// (`Host::frame_with`), so the tick driver, the drain and the client's
 /// clock are unchanged.

@@ -160,11 +160,6 @@ pub struct SimGame<D = Unspecified, W = NoWorld> {
     /// queued (the handler only prepends a record to the room's delete
     /// list); the next tick sends them before its item messages.
     pub(crate) deferred_room_deletes: Vec<(ClientId, Vec<u8>)>,
-    /// The host calls the quest rules raised (game end, save pass),
-    /// drained from the world after each tick's steps, in call order.
-    /// Running them is the session layer's (client removal, the save): it
-    /// takes them with [`SimGame::take_host_requests`].
-    pub host_requests: Vec<HostRequest>,
     /// The hot-key slots of each client (16 slots of 8 bytes;
     /// written by C→S 0x51; read by the join's S→C 0x7B).
     hotkeys: BTreeMap<ClientId, [HotKey; HOTKEY_SLOTS]>,
@@ -179,7 +174,7 @@ pub struct SimGame<D = Unspecified, W = NoWorld> {
     /// order (the leave's go to the session faults).
     pub save_faults: Vec<(ClientId, SaveFault)>,
     /// The rules the game runs under. A mod game's rules take its mod
-    /// messages ([`Intents::mod_message`]); D2RUST's own take none.
+    /// messages ([`Intents::mod_message`]); D2Gamma's own take none.
     pub rules: Ruleset,
 }
 
@@ -237,7 +232,6 @@ impl<D: EventDispatch, W> SimGame<D, W> {
             deferred_room_deletes: Vec::new(),
             switch_events: Vec::new(),
             announced_ground: std::collections::BTreeSet::new(),
-            host_requests: Vec::new(),
             hotkeys: BTreeMap::new(),
             session: None,
             storage: None,
@@ -278,10 +272,13 @@ impl<D: EventDispatch, W> SimGame<D, W> {
         Some(r)
     }
 
-    /// The quests' host requests drained so far ([`SimGame::host_requests`]),
-    /// in call order, for the session layer to run.
-    pub fn take_host_requests(&mut self) -> Vec<HostRequest> {
-        std::mem::take(&mut self.host_requests)
+    /// [`Self::save_characters`] inside a tick: what failed goes to [`Self::save_faults`].
+    fn save_in_tick(&mut self) {
+        for (c, r) in self.save_characters() {
+            if let Err(e) = r {
+                self.save_faults.push((c, e));
+            }
+        }
     }
 
     /// Runs C→S 0x67 / 0x6B through `flow` from now on.
@@ -834,9 +831,8 @@ impl<D: EventDispatch + TickHooks, W: WorldHost<D>> Tick for SimGame<D, W> {
     /// DRLG and population steps run; a
     /// dispatch without them keeps the defaults), with the 8192-frame
     /// character save between them, then the host's
-    /// [`WorldHost::after_tick`]; the quests' host requests are drained
-    /// into [`SimGame::host_requests`] (after the frame's quest step, in
-    /// call order). What the host's seams
+    /// [`WorldHost::after_tick`]; the quests' save pass then runs, and their
+    /// game end after the tick's messages. What the host's seams
     /// sent during the tick ([`WorldHost::take_sent`]) is queued to the
     /// receivers' clients in send order (a player without a client
     /// receives nothing); a queueing failure is recorded in
@@ -850,15 +846,33 @@ impl<D: EventDispatch + TickHooks, W: WorldHost<D>> Tick for SimGame<D, W> {
         }
         self.world
             .run_tick_through_timers(&mut self.game, &mut self.events);
+        // Run step-4 skill item-use and telekinesis pickup marks before step 5's client pass.
+        let mut pre_sent = Vec::new();
+        for (unit, bytes) in self.world.take_sent(&mut self.events) {
+            if bytes.len() == 6 && bytes[0] == d2_sim::wiring::interaction::skill_use::USE_ITEM_MARK
+            {
+                let guid = u32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
+                handlers::items::moves::use_item_marked_into(
+                    self,
+                    &mut pre_sent,
+                    unit,
+                    guid,
+                    bytes[5],
+                );
+            } else if bytes.len() == 5
+                && bytes[0] == d2_sim::wiring::interaction::skill_use::AUTO_PICKUP_MARK
+            {
+                let guid = u32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
+                handlers::items::moves::auto_pickup_marked_into(self, &mut pre_sent, unit, guid);
+            } else {
+                pre_sent.push((unit, bytes));
+            }
+        }
         // Step 5's head: at frame % 8192 = 0 every client's character is
         // saved before the per-client loop, so the file holds the state
         // after steps 0-4. No heartbeat drop is modelled.
         if d2_sim::tick::is_due(self.game.frame, d2_sim::tick::period::CHARACTER_SAVE) {
-            for (c, r) in self.save_characters() {
-                if let Err(e) = r {
-                    self.save_faults.push((c, e));
-                }
-            }
+            self.save_in_tick();
         }
         self.world
             .run_tick_from_client_pass(&mut self.game, &mut self.events);
@@ -906,9 +920,15 @@ impl<D: EventDispatch + TickHooks, W: WorldHost<D>> Tick for SimGame<D, W> {
                 }
             }
         }
-        let requests = self.world.take_host_requests();
-        self.host_requests.extend(requests);
-        let sent = self.world.take_sent(&mut self.events);
+        let mut end_game = false;
+        for request in self.world.take_host_requests() {
+            match request {
+                HostRequest::SavePass => self.save_in_tick(),
+                HostRequest::EndGame => end_game = true,
+            }
+        }
+        pre_sent.extend(self.world.take_sent(&mut self.events));
+        let sent = pre_sent;
         for (c, bytes) in std::mem::take(&mut self.deferred_room_deletes) {
             // The room's own removal already sends the notice for a unit
             // the tick unlinks (a freed ground scroll): one per client.
@@ -941,7 +961,13 @@ impl<D: EventDispatch + TickHooks, W: WorldHost<D>> Tick for SimGame<D, W> {
         }
         if let Some(mut flow) = self.session.take() {
             flow.finish_views(self, out);
+            if end_game {
+                flow.end_game(self, out);
+            }
             self.session = Some(flow);
+            if end_game {
+                self.world.session_work(&mut self.game, &mut self.events);
+            }
         }
     }
 
@@ -1023,6 +1049,30 @@ impl<D: EventDispatch, W: WorldHost<D>> SimGame<D, W> {
         {
             let guid = u32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
             handlers::items::moves::exhaust_stack_marked(self, unit, guid);
+            return;
+        }
+        if bytes.len() == 6 && bytes[0] == d2_sim::wiring::interaction::skill_use::USE_ITEM_MARK {
+            let guid = u32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
+            handlers::items::moves::use_item_marked(self, out, unit, guid, bytes[5]);
+            return;
+        }
+        if bytes.len() == 5 && bytes[0] == d2_sim::wiring::interaction::skill_use::AUTO_PICKUP_MARK
+        {
+            let guid = u32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
+            handlers::items::moves::auto_pickup_marked(self, out, unit, guid);
+            return;
+        }
+        if bytes.len() == 5 && bytes[0] == d2_sim::wiring::action::ATTACK_CLEANUP_MARK {
+            handlers::items::moves::attack_cleanup_marked(self, unit);
+            return;
+        }
+        if bytes.len() == 5 && bytes[0] == d2_sim::wiring::action::WEAPON_CLEANUP_MARK {
+            handlers::items::moves::weapon_cleanup_marked(self, unit);
+            return;
+        }
+        if bytes.len() == 5 && bytes[0] == d2_sim::wiring::action::ITEM_REPLENISH_MARK {
+            let guid = u32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
+            handlers::items::moves::item_replenish_marked(self, guid);
             return;
         }
         // A key a locked chest or door took: used up from the player's

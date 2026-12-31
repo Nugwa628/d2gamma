@@ -19,7 +19,7 @@ const H: u32 = 24;
 
 /// A fresh, empty directory for one test.
 fn tmp(test: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("d2rust-capture-{}-{test}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("d2gamma-capture-{}-{test}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

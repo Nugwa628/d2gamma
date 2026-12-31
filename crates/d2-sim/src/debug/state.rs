@@ -6,9 +6,9 @@
 //! [`UnitSystem`]) through shared references only: no RNG step, no GUID,
 //! no list or record change. Running it or not gives the same game.
 //!
-//! Where each snapshot value lives in D2RUST:
+//! Where each snapshot value lives in D2Gamma:
 //!
-//! | Key | D2RUST home |
+//! | Key | D2Gamma home |
 //! |---|---|
 //! | `ut`, `g` | [`crate::units::UnitLists`] (the five hash lists and the tile list) |
 //! | `cl`, `m`, `act`, `s` | [`crate::units::record::UnitRecord`] `class`, `mode`, `act`, `seed` |
@@ -61,8 +61,8 @@ pub const HOST_FIELDS: [&str; 1] = ["q"];
 /// fractions, target and direction, and the level of the path's room.
 pub const PATH_FIELDS: [&str; 8] = ["x", "y", "xf", "yf", "tx", "ty", "d", "lv"];
 
-/// The keys D2RUST never fills, with why (header `gaps`, one line each).
-pub const D2RUST_GAPS: [(&str, &str); 0] = [];
+/// The keys D2Gamma never fills, with why (header `gaps`, one line each).
+pub const D2GAMMA_GAPS: [(&str, &str); 0] = [];
 
 /// The dynamic path words the single-player client copy of a unit takes beyond
 /// the snapshot's keys: point index and count, and the point list. Not a
@@ -377,7 +377,7 @@ fn string_array<S: AsRef<str>>(items: &[S]) -> String {
 /// present, after `gaps`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Header {
-    /// `orig` or `D2RUST`.
+    /// `orig` or `D2Gamma`.
     pub side: String,
     /// `<name version>`.
     pub tool: String,
@@ -430,8 +430,8 @@ pub fn footer_line<S: AsRef<str>>(snaps: u64, notes: &[S]) -> String {
     )
 }
 
-/// The header `fields` and `gaps` of a D2RUST game: every snapshot key but the
-/// [`D2RUST_GAPS`]; without the path provider ([`ActionHooks::paths`]
+/// The header `fields` and `gaps` of a D2Gamma game: every snapshot key but the
+/// [`D2GAMMA_GAPS`]; without the path provider ([`ActionHooks::paths`]
 /// `None`) every unit reads as path 0, so [`PATH_FIELDS`] go to the gaps
 /// as well.
 pub fn coverage<X>(sys: &UnitSystem<ActionHooks<X>>) -> (Vec<String>, Vec<String>) {
@@ -439,7 +439,7 @@ pub fn coverage<X>(sys: &UnitSystem<ActionHooks<X>>) -> (Vec<String>, Vec<String
     let mut fields = Vec::new();
     let mut gaps: Vec<String> = Vec::new();
     for k in FIELDS {
-        if D2RUST_GAPS.iter().any(|(g, _)| *g == k) {
+        if D2GAMMA_GAPS.iter().any(|(g, _)| *g == k) {
             continue;
         }
         if no_paths && PATH_FIELDS.contains(&k) {
@@ -453,7 +453,7 @@ pub fn coverage<X>(sys: &UnitSystem<ActionHooks<X>>) -> (Vec<String>, Vec<String
             PATH_FIELDS.join(", ")
         ));
     }
-    gaps.extend(D2RUST_GAPS.iter().map(|(_, why)| (*why).to_owned()));
+    gaps.extend(D2GAMMA_GAPS.iter().map(|(_, why)| (*why).to_owned()));
     (fields, gaps)
 }
 

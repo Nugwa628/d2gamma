@@ -1,4 +1,4 @@
-//! Checks D2RUST stat, unit, vitals and skill-level APIs against the
+//! Checks D2Gamma stat, unit, vitals and skill-level APIs against the
 //! player's `.bin` tables in `D2_GAME_DIR`, loaded through `bin::load`,
 //! `fixup::read_animdata` and `fixup::apply`. All tests are `#[ignore]`.
 //!

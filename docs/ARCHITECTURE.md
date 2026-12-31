@@ -51,7 +51,7 @@ and which transport carries the messages:
  └──────────────────────────────────────────────────────────────────┘
 
  ONLINE: the game exe built with its `online` feature
- ┌──── D2Gamma-Game ─────┐ control stream   ┌──── d2rust-realm (Linux) ──────┐
+ ┌──── D2Gamma-Game ─────┐ control stream   ┌──── d2gamma-realm (Linux) ─────┐
  │ d2-online Session     ├────── QUIC ─────►│ main server, runs no games:    │
  │  login, characters,   │ (stays open in   │ accounts, characters (.d2rc),  │
  │  lobby, chat, ladder, │  the game)       │ lobby, chat, ladder, upgrades, │
@@ -63,7 +63,7 @@ and which transport carries the messages:
  │                       │                    the game's    │ (pinned certs)
  │                       │ game stream +      saves         │
  │ bridge remote link    │ join ticket      ┌───────────────▼────────────────┐
- │  (paced frames)       ├────── QUIC ─────►│ d2rust-node (Linux, Windows)   │
+ │  (paced frames)       ├────── QUIC ─────►│ d2gamma-node (Linux, Windows)  │
  └───────────────────────┘                  │ game server: d2-games runs     │
                                             │ each game on its own thread    │
                                             │ (d2-server host + d2-sim),     │
@@ -107,8 +107,8 @@ Multiplayer (the two server programs and their parts):
 
 | Crate | What it is |
 |---|---|
-| `d2rust-realm` | The main server (Linux): sessions, accounts, lobby, chat, ladder, the market and shared stash, the game-server list and links, upgrades. Runs no games. |
-| `d2rust-node` | A game server (Linux and Windows), as a library (`d2rust_node::main(NodeGame)`) and D2Gamma's binary over it: runs games only and links out to its main server. A mod game's game server is the same library with its own `NodeGame`. |
+| `d2gamma-realm` | The main server (Linux): sessions, accounts, lobby, chat, ladder, the market and shared stash, the game-server list and links, upgrades. Runs no games. |
+| `d2gamma-node` | A game server (Linux and Windows), as a library (`d2gamma_node::main(NodeGame)`) and D2Gamma's binary over it: runs games only and links out to its main server. A mod game's game server is the same library with its own `NodeGame`. |
 | `d2-games` | Running games for a game server: each game on its own thread at the server tick, its seats and its saves (handed to a `SaveSink`). |
 | `d2-link` | The game-server link both programs share: control stream, record and journal streams, the version match, a game server's bundle. |
 | `d2-tickets` | Join tickets: the main server signs a seat, the game server checks it once. |
@@ -118,7 +118,7 @@ Multiplayer (the two server programs and their parts):
 | `d2-item-registry` | Realm item IDs: blocks granted per game, every saved ID checked, duplicates found. |
 | `d2-save-checks` | Every save a game server returns is decoded and checked against the realm's game rules before it is stored. |
 | `d2-journal` | A game's journal (inputs and checkpoints), its recorder on the game server, and the replay audit. |
-| `d2-audit` | The audit queue, findings, rollbacks and the determinism watch; used by the `d2rust-audit` tool. |
+| `d2-audit` | The audit queue, findings, rollbacks and the determinism watch; used by the `d2gamma-audit` tool. |
 | `d2-limits` | Rate limits (token buckets per account, address and game server; a per-address gate before the QUIC handshake). |
 | `d2-reach`, `d2-host-control` | Reachability (port mapping, outside check, hole punching) and the client side of hosting a game server on a player's PC. Libraries only: no program uses them until player hosting is designed. |
 
@@ -126,9 +126,9 @@ Tests and tools: `test-fixtures` (synthetic game data built at test time),
 `mp-test` (multiplayer scenario bots, `mp-load`), `examples/mod-game` (the
 example mod game), and under `tools/`: `d2-convert` (install → native
 folder), `data-tool`, `mpq-tool`, `d2s-tool`, `img-diff`, `depcheck`
-(enforces the dependency rules), `report-service`, `d2rust-audit`.
+(enforces the dependency rules), `report-service`, `d2gamma-audit`.
 
-The launcher is its own program, in its own repository. It
+The launcher (`WyrdGames/D2Gamma-Launcher`) is its own repository. It
 installs and updates the game, writes `servers.toml` next to the exe for
 online play from its signed manifest, and starts the game with
 `play --game-dir <dir>`; it reads the exe's `version.json` and
@@ -139,11 +139,11 @@ online play from its signed manifest, and starts the game with
 **d2-sim**
 - Input: the previous state + a list of player intents for this tick.
 - Output: new state + a list of events (sound, visual effect, chat, etc.).
-- Fixed 60 Hz logic tick for base play. `TickRate::BASE` remains the 25 Hz
-  unit of table data; speeds and durations convert through the game rate.
-  The host schedules tick n at floor(n * 1000 / hz) ms on its 1 ms base
-  clock, without drift. The client uses the server rate. Never variable
-  timestep.
+- Fixed 25 Hz logic tick (`TickRate::BASE`) for base play, matching table
+  data directly without rate conversion. The host schedules tick n at
+  floor(n * 1000 / hz) ms on its 1 ms base clock, without drift. The client
+  uses the server rate and interpolates camera and motion smoothly between
+  ticks at the display refresh rate. Never variable timestep.
 - Unit update order, RNG draw order and integer math are fixed, so the same
   inputs always give the same game.
 - Can be run headless by tests, the servers and tools.
@@ -211,7 +211,7 @@ online play from its signed manifest, and starts the game with
   `Ruleset::Mod(ModRules)` and the providers in `d2-sim`, `ClientMods` for
   presentation and the mod's own screens in `d2-client`, its messages in
   the `d2-proto` mod envelope (C→S 0x71, S→C 0xB5, only on a mod game's
-  wire), and its game server through `NodeGame` in `d2rust-node`. Every
+  wire), and its game server through `NodeGame` in `d2gamma-node`. Every
   seam falls back to D2Gamma's own rules when the mod has no answer.
 
 ## Persistence

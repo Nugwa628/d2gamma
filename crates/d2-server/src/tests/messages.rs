@@ -604,7 +604,7 @@ fn delivery_asserts() {
 
 /// A state's stack count (wide state op 3) travels the mod wire: queued for
 /// the client, split off the buffer by its size rule and put on the game
-/// list. D2RUST's own wire has no such message and refuses it.
+/// list. D2Gamma's own wire has no such message and refuses it.
 #[test]
 fn a_stack_count_reaches_the_client_on_the_mod_wire_only() {
     use d2_proto::envelope::Wire;

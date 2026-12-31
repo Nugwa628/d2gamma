@@ -65,7 +65,7 @@ pub const QUEST_SLOTS: usize = 42;
 pub struct LoadContext {
     /// The game's difficulty (0 Normal, 1 Nightmare, 2 Hell).
     pub difficulty: u8,
-    /// The save's map seed applies (a game of type 3; every D2RUST caller
+    /// The save's map seed applies (a game of type 3; every D2Gamma caller
     /// passes false today): a town byte with 0x80 then sets the game's map
     /// seed to the save's.
     pub map_seed_applies: bool,

@@ -10,7 +10,7 @@ use crate::combat::DamageRecord;
 /// Hit result flags set by the missile.
 pub mod result_flag {
     /// TODO: the bit values of the result flags are not
-    /// fixed yet; these are D2RUST-local names for now.
+    /// fixed yet; these are D2Gamma-local names for now.
     pub const HIT: u32 = 1 << 0;
     pub const GETHIT: u32 = 1 << 1;
     pub const SOFTHIT: u32 = 1 << 2;

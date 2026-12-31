@@ -236,7 +236,7 @@ fn facets_leave_out_their_own_filter() {
         Some(Refusal::BadRequest)
     );
     assert_eq!(
-        e.facets(&EconomyKey::new("pd2"), &uniques, NOW)
+        e.facets(&EconomyKey::new("sample-mod"), &uniques, NOW)
             .unwrap_err()
             .refusal(),
         Some(Refusal::EconomyMismatch)

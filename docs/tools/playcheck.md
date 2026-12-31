@@ -13,8 +13,8 @@ python3 tools/playcheck/playcheck.py flicker|hover|text --bin EXE --img-check EX
 python3 tools/playcheck/playcheck.py selftest
 ```
 
-`--bin` is a `D2Gamma-Game` executable (`tools/ci/bincache.py get SHA`, or your
-own build). `--game-dir` defaults to `D2_GAME_DIR`. `--out` must be a
+`--bin` is a `D2Gamma-Game` executable (`tools/ci/bincache.py get SHA`, or the
+lane's own build). `--game-dir` defaults to `D2_GAME_DIR`. `--out` must be a
 new folder; it gets one subfolder per run (command, stdout, logs, user
 folder, perf report) and `verdict.json` (`pass`, `violations` with the
 measured values, per-run metrics). Exit 0 pass, 1 a rule broke, 2 bad
@@ -24,8 +24,8 @@ data (planted faults) and needs no game.
 ## How a run is isolated
 
 Each run is `play --new CLASS NAME --offscreen --no-sound --size WxH
---frames N` with its own `D2RUST_HOME` (saves, settings, caches) and
-`D2RUST_LOG_DIR` in its run folder, so nothing touches Documents or another
+--frames N` with its own `D2GAMMA_HOME` (saves, settings, caches) and
+`D2GAMMA_LOG_DIR` in its run folder, so nothing touches Documents or another
 run, and several runs can go at once (`--jobs`). Settings are a
 `settings.toml` written into that folder before the start (`[video]` keys:
 `vsync`, `frame_limit`, `animation_frames`, `text_mode`, ...). On Linux
@@ -34,9 +34,10 @@ picture comes from the machine's Vulkan adapter (llvmpipe on the CI
 server). On Windows `--offscreen` hides the window itself. No real mouse,
 no focus, no network.
 
-On a Linux build machine run it with a release build: `python3
-tools/playcheck/playcheck.py pacing --bin
-$CARGO_TARGET_DIR/release/D2Gamma-Game --out out/pacing`.
+On the CI server run it through `scratch/remote.sh` with the lane's release
+build: `sh remote.sh python3 tools/playcheck/playcheck.py pacing --bin
+$CARGO_TARGET_DIR/release/D2Gamma-Game --out out/pacing`, then `remote.sh
+--fetch out/pacing/verdict.json`.
 
 ## pacing: the frame limit, even frames, no stalls, no skipped ticks
 

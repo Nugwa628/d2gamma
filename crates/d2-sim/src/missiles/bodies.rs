@@ -184,7 +184,7 @@ pub fn srv_do_7<W: MissileWorld + ?Sized>(game: &mut Game, cx: &mut Ctx<'_, W>, 
 pub fn srv_do_8<W: MissileWorld + ?Sized>(game: &mut Game, cx: &mut Ctx<'_, W>, m: UnitId) -> i32 {
     let Some(row) = cx.row_of(m).cloned() else {
         // A null record is read (class ids are always
-        // valid): D2RUST keeps the missile.
+        // valid): D2Gamma keeps the missile.
         return 1;
     };
     let (_, level) = skill_level(cx, m);

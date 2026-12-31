@@ -1,4 +1,4 @@
-// D2RUST's own: the market window's Offers tab.
+// D2Gamma's own: the market window's Offers tab.
 //! Offers (mock 3): the offers others made on the player's listings, with
 //! Accept, Counter... and Decline, and the offers the player made, with
 //! their state, Accept (a counter) and Withdraw. A row shows the listing,

@@ -1,7 +1,7 @@
 //! The skill host seams a mod game's skill bodies get on the wired skill
 //! view: a tiny mod game answers a do slot past the tables with a body
 //! that calls a seam, and the test checks the seam reached the engine's
-//! own code and the body used its answer. Under D2RUST's own rules no mod
+//! own code and the body used its answer. Under D2Gamma's own rules no mod
 //! body runs. The fixture is the skill use tests' (two 8×8 preset rooms,
 //! streamed).
 
@@ -661,7 +661,7 @@ fn timed_buff_replaces_callbacks_and_expiry_unregisters_them() {
 #[test]
 fn engine_body_runs_the_engine_slot_not_the_mod() {
     let (mut fx, p, _, _) = fx();
-    // Slot 53 has no D2RUST body: it goes to the host, as the core sends
+    // Slot 53 has no D2Gamma body: it goes to the host, as the core sends
     // it; the mod's slot 200 is past the table.
     let r = run(&mut fx, p, |w, u| {
         let past = w.engine_body(SkillFn::Do, MOD_DO, u, 0, 1);
@@ -835,7 +835,7 @@ fn a_mod_respec_replaces_the_skill_reset() {
     let (mut fx, p, _, _) = fx();
     give_skill(&mut fx, p);
     fx.set(p, &[(5, 2)]);
-    // D2RUST's own rules: not answered, nothing changed.
+    // D2Gamma's own rules: not answered, nothing changed.
     assert!(!ask_respec(&mut fx, p));
     assert!(fx.sim.sys.hooks.skill_lists[&p].has(0));
     fx.sim.sys.hooks.rules = Ruleset::Mod(Arc::new(RespecMod));
@@ -964,13 +964,13 @@ fn a_mod_answers_the_form_test() {
     let s = [OTHER_STATE, 7, NO_STATE];
     let seen = seen::<FormSeen>();
     let rules = |a| Ruleset::Mod(Arc::new(FormMod(a, seen.clone())));
-    // The mod refuses what D2RUST's rule passes ...
+    // The mod refuses what D2Gamma's rule passes ...
     let st = form_use_state(3, s, &[FORM_STATE, OTHER_STATE], rules(Some(false)));
     assert_eq!(st, UseState::Shape);
     // ... passes what it refuses ...
     let st = form_use_state(0, s, &[FORM_STATE], rules(Some(true)));
     assert_eq!(st, UseState::Usable);
-    // ... and no answer keeps D2RUST's rule.
+    // ... and no answer keeps D2Gamma's rule.
     let st = form_use_state(0, s, &[FORM_STATE], rules(None));
     assert_eq!(st, UseState::Shape);
     let seen = seen.lock().unwrap();

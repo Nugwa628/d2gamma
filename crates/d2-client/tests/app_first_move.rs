@@ -1,4 +1,4 @@
-// D2RUST's own: the local player on its first move.
+// D2Gamma's own: the local player on its first move.
 //! A freshly loaded character's first click on the floor: the click puts
 //! the local player in the walk (or run) mode inside the frame pass, after
 //! that pass loaded the unit art. The walk's COF and component files must

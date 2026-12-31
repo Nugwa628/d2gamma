@@ -4,7 +4,7 @@ pub use crate::skills::use_::bodies::init_cb as missile_init;
 pub use crate::skills::use_::bodies::MissileRequest;
 use crate::units::UnitId;
 
-/// What a skill body does with missiles: create them as D2RUST's own
+/// What a skill body does with missiles: create them as D2Gamma's own
 /// bodies do, and test the spot one would land on.
 pub trait HostMissiles {
     /// The explicit missile row is loaded.

@@ -1,4 +1,4 @@
-// D2RUST's own: mod-kit tooling.
+// D2Gamma's own: mod-kit tooling.
 //! `d2-client ai-closeness`: how close a mod's data copy of an AI comes to
 //! the Rust body it was lifted from. For each class and each seed the test
 //! arena ([`super::ai_arena`]) runs the monster twice, once on D2Gamma's own

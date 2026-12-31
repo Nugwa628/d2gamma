@@ -422,7 +422,7 @@ pub trait WaypointWorld {
     /// No default, so no world runs at the base rate by accident.
     fn tick_rate(&self) -> crate::tick::TickRate;
     /// Whether `level` is a town of the game (the arrival tile of a travel
-    /// there, [`travel_tile`]). Default: D2RUST's act towns.
+    /// there, [`travel_tile`]). Default: D2Gamma's act towns.
     fn town_level(&self, level: u32) -> bool {
         is_town(level)
     }

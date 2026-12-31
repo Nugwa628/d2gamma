@@ -30,7 +30,7 @@ use crate::{client_runtime, io_err, provider, server, ConnectError, Identity, Se
 use crate::{TrustCheck, SERVER_NAME};
 
 /// The application protocol of a ping.
-pub const PING_ALPN: &[u8] = b"d2rust-ping/1";
+pub const PING_ALPN: &[u8] = b"d2gamma-ping/1";
 /// The most pings a server answers for one address in [`PING_WINDOW`].
 pub const PING_LIMIT: usize = 10;
 pub const PING_WINDOW: Duration = Duration::from_secs(10);

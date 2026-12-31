@@ -16,7 +16,7 @@ fn me() -> ClientInfo {
     ClientInfo {
         mod_identity: None,
         protocol: 2,
-        game: "d2rust".into(),
+        game: "d2gamma".into(),
         build: "0.1.2.0".into(),
         tick_rate: 60,
     }
@@ -26,7 +26,7 @@ fn info() -> ServerInfo {
     ServerInfo {
         mod_identity: None,
         protocol: 2,
-        game: "d2rust".into(),
+        game: "d2gamma".into(),
         build: "0.1.2.0".into(),
         tick_rate: 60,
     }
@@ -100,7 +100,7 @@ impl Server {
         ServerSpec {
             id: "t1".into(),
             name: "Test".into(),
-            game: "d2rust".into(),
+            game: "d2gamma".into(),
             address: self.quic.local_addr().unwrap().to_string(),
             trust: ServerTrust::Pinned(fingerprint(&self.cert)),
             version: "0.1.2.0".into(),
@@ -319,7 +319,7 @@ fn a_bot_can_say_another_hello_to_be_refused() {
         hello: Some(ClientHello {
             mod_identity: None,
             protocol: 2,
-            game: "d2rust".into(),
+            game: "d2gamma".into(),
             build: "0.1.2.0".into(),
             tick_rate: 25,
             resume: None,

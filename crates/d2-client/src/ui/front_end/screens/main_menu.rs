@@ -36,15 +36,15 @@ pub const WIDE2: &str = r"FrontEnd\WideButtonBlank02";
 pub const LOGO_LEFT: &str = r"FrontEnd\D2logoBlackLeft";
 pub const LOGO_RIGHT: &str = r"FrontEnd\D2logoBlackRight";
 /// The game data version shown by owner request (the one allowed 1.14d
-/// text): the install the D2RUST build runs.
+/// text): the install the D2Gamma build runs.
 pub const GAME_DATA_VERSION: &str = "v 1.14d";
 /// The version line's box: frame x, bottom edge, width and height
-/// (unchanged, so the D2RUST line sits where the version line did).
+/// (unchanged, so the D2Gamma line sits where the version line did).
 pub const VERSION_X: i32 = 0;
 pub const VERSION_Y: i32 = 599;
 pub const VERSION_W: u16 = 200;
 pub const VERSION_H: u16 = 40;
-/// The game data line's own box, directly below the D2RUST line.
+/// The game data line's own box, directly below the D2Gamma line.
 pub const GAME_DATA_VERSION_Y: i32 = 599;
 pub const GAME_DATA_VERSION_H: u16 = 20;
 /// Font16 (descriptor 0x115, record).
@@ -68,13 +68,13 @@ pub fn data_version_text() -> String {
 /// Button string ids.
 pub const STR_SINGLE_PLAYER: u32 = 5106;
 pub const STR_BATTLE_NET: u32 = 5107;
-/// The online button's label (D2RUST's own; with the `online` feature it
+/// The online button's label (D2Gamma's own; with the `online` feature it
 /// replaces string 5107).
 pub const ONLINE_LABEL: &str = "ONLINE";
 pub const STR_OTHER_MULTIPLAYER: u32 = 5108;
 pub const STR_EXIT: u32 = 5109;
 pub const STR_CREDITS: u32 = 5110;
-/// The Display Options button: D2RUST's own, a wide button like Single
+/// The Display Options button: D2Gamma's own, a wide button like Single
 /// Player and Exit Game. Its label is written in capitals as the other
 /// buttons' labels are. It sits centred in the gap between Other
 /// Multiplayer (bottom edge 433) and Credits (top edge 503): 18 px above
@@ -113,7 +113,7 @@ fn button(
 }
 
 /// Frame to draw for a resting, pressed or disabled button (r3 art): the same
-/// rule the host applies. // D2RUST's own, unverified: disabled buttons draw
+/// rule the host applies. // D2Gamma's own, unverified: disabled buttons draw
 /// the up frames (the cels have no third state).
 pub fn button_frame(c: &Control, tile: u32, pressed: bool) -> u32 {
     let tiles = crate::ui::front_end::control::button_tiles(c.w, c.h);
@@ -184,7 +184,7 @@ impl Screen for MainMenu {
             .with_hotkey(vk::ESC),
             {
                 // r4: (0, 599) 200 × 40, flags 2 (centred), colour 0. The
-                // D2RUST build version keeps the line's font and size.
+                // D2Gamma build version keeps the line's font and size.
                 Control::new(
                     ControlKind::Text,
                     VERSION_X,
@@ -195,7 +195,7 @@ impl Screen for MainMenu {
                 .with_font(VERSION_FONT, 2)
                 .with_text(version_text(), 0)
             },
-            // The game data version, directly below the D2RUST line and in
+            // The game data version, directly below the D2Gamma line and in
             // the smaller font (its own text control: rows of one control
             // share a font).
             Control::new(
@@ -213,7 +213,7 @@ impl Screen for MainMenu {
             let sp = controls.remove(3);
             controls.insert(5, sp);
         }
-        // D2RUST's own Display Options button, created after the other
+        // D2Gamma's own Display Options button, created after the other
         // buttons and before the two version lines (which stay the last
         // draws). It opens the Options pages the game's Esc menu shows, on
         // the Video page.

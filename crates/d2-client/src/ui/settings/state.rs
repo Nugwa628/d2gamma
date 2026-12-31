@@ -1,4 +1,4 @@
-// D2RUST's own: the settings menu's state and input rules.
+// D2Gamma's own: the settings menu's state and input rules.
 //! What the settings menu shows and how input changes it, with no drawing:
 //! the open category (or the search results), the selected and hovered
 //! row, the open drop-down, the search text and the settings being edited.

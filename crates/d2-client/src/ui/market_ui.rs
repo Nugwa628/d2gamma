@@ -1,4 +1,4 @@
-// D2RUST's own: the market window in the play UI.
+// D2Gamma's own: the market window in the play UI.
 //! The market window ([`crate::ui::market`]) installed in the play UI: a
 //! panel open for good that draws and takes input only while the window
 //! is shown, above the game's panels; and the stash panel's Market button

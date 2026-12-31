@@ -7,7 +7,7 @@ use std::fmt;
 /// split inside it. Goods never move between two different keys.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct EconomyKey {
-    /// The mod realm (`d2rust` for vanilla, `pd2`, ...); one database per
+    /// The mod realm (`d2gamma` for vanilla, `sample-mod`, ...); one database per
     /// mod.
     pub mod_id: String,
     pub hardcore: bool,

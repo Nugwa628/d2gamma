@@ -229,7 +229,7 @@ fn pre_steps_and_one_byte_unit_ids_change_nothing() {
     assert_eq!(m.w, before);
     assert_eq!(m.log.dropped.values().sum::<u64>(), 5);
     // The largest unit-handler message (0x68, 21 bytes) fits a 26-byte
-    // slot; D2RUST queues whole messages.
+    // slot; D2Gamma queues whole messages.
     assert_eq!(
         d2_proto::transport::server_message(0x68).unwrap().size,
         d2_proto::schema::SizeRule::Fixed(21)
@@ -601,18 +601,8 @@ fn join_level_comes_from_the_room_of_the_0x15_placement() {
     let mut m = Model::default();
     m.inputs.tables.levels = levels();
     let feed = ModelFeed {
-        inner: NoFeed,
         levels: Some(levels()),
-        ui_open_mode: None,
-        map: None,
-        preview: None,
-        local_at: None,
-        local_push: false,
-        unit_tables: None,
-        motion_offsets: Default::default(),
-        motion_shadow_offsets: Default::default(),
-        weather: None,
-        client_seed: Default::default(),
+        ..ModelFeed::<NoFeed>::default()
     };
     m.recv(&assign_player(0, 0)).hex("0b 00 01 00 00 00");
     // 0x03 seq 142: palette act 0; u16@6 (town level 1) is not the level.

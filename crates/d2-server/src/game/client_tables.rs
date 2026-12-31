@@ -92,6 +92,45 @@ pub fn client_monster_labels(data: &GameData) -> Vec<rows::MonsterLabelRow> {
         .collect()
 }
 
+/// Unique and superunique monster name string-id tables for `world_view::monster_label`.
+pub fn client_unique_names(data: &GameData) -> rows::UniqueNameTables {
+    let GameData::Live(d) = data;
+    let superuniques = d
+        .tables
+        .rows::<d2_data::tables::Superuniques>()
+        .unwrap_or_default()
+        .iter()
+        .map(|r| r.name)
+        .collect();
+    let prefixes = d
+        .tables
+        .rows::<d2_data::tables::Uniqueprefix>()
+        .unwrap_or_default()
+        .iter()
+        .map(|r| r.name)
+        .collect();
+    let suffixes = d
+        .tables
+        .rows::<d2_data::tables::Uniquesuffix>()
+        .unwrap_or_default()
+        .iter()
+        .map(|r| r.name)
+        .collect();
+    let appellations = d
+        .tables
+        .rows::<d2_data::tables::Uniqueappellation>()
+        .unwrap_or_default()
+        .iter()
+        .map(|r| r.name)
+        .collect();
+    rows::UniqueNameTables {
+        superuniques,
+        prefixes,
+        suffixes,
+        appellations,
+    }
+}
+
 /// The `Levels.txt` fields the client reads (`Pal`, `Act`, `BlankScreen`;
 /// `SoundEnv`), one row per level id, from the
 /// game's `levels` table, with the `leveldefs` ambient.
@@ -383,7 +422,10 @@ pub fn client_unit_rows(archives: &dyn TableFiles) -> Result<UnitRows, BuildErro
             c.base_id = m.baseid;
             c.code = m.code;
             c.spl_end_death = m.splenddeath == 1;
+            c.death_class =
+                (c.spl_end_death && usize::from(m.minion1) < monstats.len()).then_some(m.minion1);
             c.spl_client_end = m.splclientend != 0;
+            c.aip1 = [m.aip1, m.aip1_n, m.aip1_h];
             if let Some(x) = monstats2_rows.get(link as usize) {
                 c.light = x.light;
                 c.light_rgb = (x.light_r, x.light_g, x.light_b);
@@ -555,6 +597,7 @@ pub fn client_unit_rows(archives: &dyn TableFiles) -> Result<UnitRows, BuildErro
             pgsv: s.pgsv,
             pgsv_overlay: s.pgsvoverlay as i16,
             stat: s.stat as i16,
+            cltactivefunc: s.cltactivefunc,
         })
         .collect();
     // The monster sequences: the slots of the fixed-up
@@ -632,6 +675,19 @@ pub fn skill_row(s: &Skills) -> SkillRow {
             s.cltmissileb as i16,
             s.cltmissilec as i16,
         ],
+        cltmissiled: s.cltmissiled as i16,
+        cltprgfunc: [
+            s.cltprgfunc1 as i16,
+            s.cltprgfunc2 as i16,
+            s.cltprgfunc3 as i16,
+        ],
+        prgstack: s.prgstack,
+        prgoverlay: s.prgoverlay as i16,
+        prgsound: s.prgsound as i16,
+        itemclteffect: s.itemclteffect as i16,
+        itemcastsound: s.itemcastsound as i16,
+        itemcastoverlay: s.itemcastoverlay as i16,
+        itemcltcheckstart: s.itemcltcheckstart,
         castoverlay: s.castoverlay as i16,
         dosound: s.dosound as i16,
         dosound_a: s.dosound_a as i16,

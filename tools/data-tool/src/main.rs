@@ -487,7 +487,7 @@ struct Group {
     examples: Vec<(usize, usize, Vec<u8>, Vec<u8>)>,
 }
 
-/// Bytes where D2RUST and the dump differ, by (pending, field label).
+/// Bytes where D2Gamma and the dump differ, by (pending, field label).
 #[derive(Default)]
 struct TableDiff {
     groups: BTreeMap<(bool, String), Group>,
@@ -556,12 +556,12 @@ fn u32s(v: impl IntoIterator<Item = u32>) -> Vec<u8> {
     v.into_iter().flat_map(|x| x.to_le_bytes()).collect()
 }
 
-/// A pointer word in D2RUST form: a record index, or `u32::MAX` for none.
+/// A pointer word in D2Gamma form: a record index, or `u32::MAX` for none.
 fn ptr(v: Option<u32>) -> u32 {
     v.unwrap_or(u32::MAX)
 }
 
-/// The D2RUST counterpart of dumped map `name`, with the
+/// The D2Gamma counterpart of dumped map `name`, with the
 /// table its pointer words point into and which u32 words are pointers.
 type PointerWords = (&'static str, fn(usize) -> bool);
 fn our_map(name: &str, f: &FixedSet) -> Option<(Vec<u8>, Option<PointerWords>)> {
@@ -656,7 +656,7 @@ fn pointers_to_indices(
     Ok(())
 }
 
-/// Maps D2RUST builds, compared with the dumped ones; the rest are listed.
+/// Maps D2Gamma builds, compared with the dumped ones; the rest are listed.
 fn compare_maps(
     dir: &Path,
     fixed: &FixedSet,
@@ -667,7 +667,7 @@ fn compare_maps(
     for (name, e) in manifest.iter().filter(|(_, e)| e.kind == "map") {
         let mut data = std::fs::read(dir.join(format!("map-{name}.bin"))).unwrap_or_default();
         let result = match our_map(name, fixed) {
-            None => "no D2RUST counterpart".to_string(),
+            None => "no D2Gamma counterpart".to_string(),
             Some((o, pointers)) => {
                 if let Some(p) = pointers {
                     pointers_to_indices(&mut data, p, manifest)?;
@@ -682,7 +682,7 @@ fn compare_maps(
                             let w = &o[at..o.len().min(at + 8)];
                             let g = &data[at..data.len().min(at + 8)];
                             format!(
-                                "DIFFERS at byte {at}: D2RUST [{}] game [{}] ({} vs {} bytes)",
+                                "DIFFERS at byte {at}: D2Gamma [{}] game [{}] ({} vs {} bytes)",
                                 hex(w),
                                 hex(g),
                                 o.len(),
@@ -690,7 +690,11 @@ fn compare_maps(
                             )
                         }
                         None => {
-                            format!("DIFFERS in length: D2RUST {}, game {}", o.len(), data.len())
+                            format!(
+                                "DIFFERS in length: D2Gamma {}, game {}",
+                                o.len(),
+                                data.len()
+                            )
                         }
                     }
                 }
@@ -721,7 +725,7 @@ fn dump_compare(dir: &Path, game: &Path) -> Result<()> {
     println!("pointer fields excluded: {}", ptrs.join(", "));
     println!(
         "\n  {:<18} {:>6} {:>7} {:>7} {:>6}  result",
-        "table", "count", "game d", "D2RUST d", "ptr d"
+        "table", "count", "game d", "D2Gamma d", "ptr d"
     );
     let (mut identical, mut pending_only, mut bad) = (0, 0, 0);
     for (t, shipped) in fixed.tables.iter().zip(&data.tables) {
@@ -739,7 +743,7 @@ fn dump_compare(dir: &Path, game: &Path) -> Result<()> {
         }
         if e.count != t.count || e.size != t.record_size {
             println!(
-                "  {:<18} MISMATCH: dump {} x {}, D2RUST {} x {}",
+                "  {:<18} MISMATCH: dump {} x {}, D2Gamma {} x {}",
                 t.name, e.count, e.size, t.count, t.record_size
             );
             bad += 1;
@@ -792,7 +796,7 @@ fn dump_compare(dir: &Path, game: &Path) -> Result<()> {
             );
             for (r, o, ours, game) in &g.examples {
                 println!(
-                    "        record {r} +{o:#X}: D2RUST [{}] game [{}]",
+                    "        record {r} +{o:#X}: D2Gamma [{}] game [{}]",
                     hex(ours),
                     hex(game)
                 );
@@ -806,7 +810,7 @@ fn dump_compare(dir: &Path, game: &Path) -> Result<()> {
         if maps_ok { "identical" } else { "DIFFER" }
     );
     println!(
-        "(game d / D2RUST d: bytes the game's / D2RUST's fix-ups changed from the shipped .bin; \
+        "(game d / D2Gamma d: bytes the game's / D2Gamma's fix-ups changed from the shipped .bin; \
          ptr d: pointer-field bytes, excluded)"
     );
     if bad > 0 || !maps_ok {

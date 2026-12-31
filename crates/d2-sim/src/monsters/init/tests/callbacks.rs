@@ -308,7 +308,7 @@ impl InitHost for Cb {
         self.udead.contains(&unit)
     }
     fn missile_range(&self, class: i32) -> Option<i32> {
-        (class == 348).then_some(21)
+        (class == 347).then_some(400)
     }
     fn set_uber_death(&mut self, slot: usize) -> bool {
         self.uber[slot] = true;
@@ -954,15 +954,13 @@ fn questcomplete_calls() {
     f.set_mode_of(u, 0);
     let mut s = f.seed_of(u);
     f.run(u, None, 1);
-    // Purge (35, 40, max(21 − 100, 100) = 100, 0): flags 0x583 around
-    // Radament, Radament excluded.
+    // Purge (35, 40, max(400 - 100, 100) = 300, 0): flags 0x583 around Radament.
     let Call::Find(near, q) = f.calls[0] else {
         panic!("{:?}", f.calls)
     };
     assert_eq!((near, q.flags, q.r, q.exclude), (u, 0x583, 35, Some(u)));
-    // Only the evil non-clone monster: event 7 at F + 40 + rnd(60) on
-    // Radament's seed, then umod 21.
-    let at = f.game.frame + 40 + s.roll(60) as i32;
+    // Only the evil non-clone monster: event 7 at F + 40 + rnd(260) on Radament's seed.
+    let at = f.game.frame + 40 + s.roll(260) as i32;
     assert_eq!(f.seed_of(u), s);
     assert!(f.timers(m).contains(&(EVENT_UMOD as u8, at)));
     assert!(f.timers(good).is_empty() && f.timers(clone).is_empty());

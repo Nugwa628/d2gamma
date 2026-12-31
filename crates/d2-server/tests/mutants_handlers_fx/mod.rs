@@ -47,9 +47,7 @@ use d2_sim::world::cube::{
     CUBE_PAGE,
 };
 use d2_sim::world::npc::{self, class, ImbueMods, InvEntry, ItemFacts, NpcControl};
-use d2_sim::world::quests::{
-    PlayerQuests, QuestChain, QuestControl, QuestTables, TextList, UnitKind,
-};
+use d2_sim::world::quests::{PlayerQuests, QuestControl, QuestTables, TextList, UnitKind};
 use d2_sim::world::vendors::price::Bonus;
 use d2_sim::world::vendors::{
     NpcPrices, Transaction, TypeRec, VendorItem, VendorTables, NO_CODE, XXX,
@@ -308,8 +306,6 @@ impl HirelingRest for Rest {
         None
     }
     fn free_unit(&mut self, _: UnitId) {}
-    fn queue_room_removal(&mut self, _: UnitId) {}
-    fn death_event(&mut self, _: UnitId) {}
     fn dismiss(&mut self, _: UnitId) {}
     fn warp_to(&mut self, _: UnitId, _: UnitId) {}
     fn level_events(&mut self, _: UnitId, _: UnitId) {}
@@ -426,9 +422,6 @@ impl QuestRest for Rest {
         0
     }
     fn set_player_byte_4c(&mut self, _: UnitId, _: u8) {}
-    fn quest_chain(&mut self, _: UnitId) -> Option<&mut QuestChain> {
-        None
-    }
     fn unit_act(&self, _: UnitId) -> Option<u8> {
         Some(0)
     }

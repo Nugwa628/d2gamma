@@ -976,7 +976,7 @@ fn route_mismatches(text: &str) -> Result<Vec<(String, u32)>, TsvError> {
             (o, a) if o.starts_with("world/quests") && a != 0 => Some(Route::Quest),
             ("world/waypoints.md", a) if a != 0 => Some(Route::Waypoint),
             ("todo", a) if a != 0 => Some(Route::NotCovered),
-            (o, a) if o.starts_with('§') && a != 0 => Some(Route::Here),
+            (o, a) if (o == "objects" || o.starts_with('§')) && a != 0 => Some(Route::Here),
             _ => None,
         };
         let n = u8::try_from(index).unwrap_or(u8::MAX);

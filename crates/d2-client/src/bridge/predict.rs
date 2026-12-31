@@ -38,7 +38,7 @@
 //! written to the model; the prediction only feeds the view and the
 //! click's screen → world conversion ([`Predict::position`]).
 //!
-//! D2RUST's own, unverified. PROVISIONAL: the client path step
+//! D2Gamma's own, unverified. PROVISIONAL: the client path step
 //! (`ClientPath`'s module doc), the
 //! straight-line fallback, the
 //! snap rule, the tick step and the facing (the client turns) are
@@ -74,7 +74,7 @@ pub fn facing(from: (u32, u32), to: (u32, u32)) -> Option<u8> {
         return None;
     }
     let tables = path_tables()?;
-    // D2RUST's own, unverified: takes the 32-bit `127 × l`, which
+    // D2Gamma's own, unverified: takes the 32-bit `127 × l`, which
     // wraps past about 258 sub-tiles and then indexes the `tan` table out
     // of range; the base game only aims at near path points, but the model
     // can hold a position from before a level change. Far points are
@@ -1160,7 +1160,7 @@ mod tests {
 
     /// The drawn mode of a predicted walk: the town walk 6 when the client
     /// path's mode request made it one (a recorded walk: the base game draws
-    /// `soshlittwhth`, D2RUST drew mode 2 `wl`); a run stays 3 in town
+    /// `soshlittwhth`, D2Gamma drew mode 2 `wl`); a run stays 3 in town
     /// (finding 3).
     #[test]
     fn a_walk_in_town_is_drawn_in_the_town_walk_mode() {

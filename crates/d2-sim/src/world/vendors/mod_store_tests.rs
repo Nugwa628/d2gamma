@@ -2,7 +2,7 @@
 //! provider: class 527 is the mod's NPC (it sells from column 11, gambles,
 //! hires and repairs), Akara repairs, Charsi no longer repairs and keeps
 //! her store, and class 601 names a column past the item tables' columns.
-//! Every other class stays D2RUST's.
+//! Every other class stays D2Gamma's.
 
 use std::sync::Arc;
 
@@ -34,12 +34,12 @@ impl StoreProvider for TestStores {
             }),
             class::AKARA => Some(StoreRoles {
                 repairs: true,
-                ..StoreRoles::d2rust(class)
+                ..StoreRoles::d2gamma(class)
             }),
             class::CHARSI => Some(StoreRoles {
                 repairs: false,
                 no_refresh: true,
-                ..StoreRoles::d2rust(class)
+                ..StoreRoles::d2gamma(class)
             }),
             BAD_COLUMN => Some(StoreRoles {
                 column: Some(COLUMNS + 23),
@@ -98,7 +98,7 @@ fn mod_tables() -> VendorTables {
 #[test]
 fn a_mod_npc_gets_a_store_column() {
     let t = mod_tables();
-    // D2RUST: column 11 is never built and class 527 has no store.
+    // D2Gamma: column 11 is never built and class 527 has no store.
     let g = GlobalLists::build(&t);
     assert!(g.columns[11].items.is_empty());
     let r = VendorRecord::new(MOD_NPC, 0, true, &g);
@@ -115,7 +115,7 @@ fn a_mod_npc_gets_a_store_column() {
     assert_eq!(StoreRoles::of(&rules, BAD_COLUMN).column, None);
     let r = VendorRecord::new_for(&rules, BAD_COLUMN, 0, true, &g);
     assert!(r.items.is_empty());
-    // D2RUST's classes keep D2RUST's columns.
+    // D2Gamma's classes keep D2Gamma's columns.
     let gh = VendorRecord::new_for(&rules, class::GHEED, 0, true, &g);
     assert_eq!(gh, VendorRecord::new(class::GHEED, 0, true, &g));
 }

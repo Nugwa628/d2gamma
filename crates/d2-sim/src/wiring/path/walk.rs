@@ -712,7 +712,7 @@ impl<X: Pending> PathWorld for PathCtx<'_, X> {
                 .unit_error(crate::units::modes::UnitError::Game(e.into()));
         }
     }
-    /// Room list insert (D2RUST's insert also queues the
+    /// Room list insert (D2Gamma's insert also queues the
     /// unit for the room's update list in the same step).
     fn room_list_insert(&mut self, unit: UnitId, room: RoomId) {
         if let Err(e) = self.game.lists.room_insert(unit, room) {
@@ -803,9 +803,9 @@ impl<X: Pending> WalkUnits for PathCtx<'_, X> {
     fn stat(&self, unit: UnitId, stat: u16) -> i32 {
         self.v.stat(unit, stat)
     }
-    /// The item's stat ([`Pending::item_stat`], layer 0).
+    /// The unit's total stat for movement/stamina calculations (e.g. stat 96 FRW).
     fn item_stat(&self, unit: UnitId, stat: u16) -> i32 {
-        self.v.h.x.item_stat(unit, stat, 0)
+        self.v.stats.unit_total(unit, stat, 0)
     }
     /// Base stat add.
     fn add_base_stat(&mut self, unit: UnitId, stat: u16, delta: i32) {
@@ -941,6 +941,67 @@ impl<X: Pending> WalkUnits for PathCtx<'_, X> {
             r.flags |= bit;
         }
     }
+    fn state13_step(&mut self, unit: UnitId) {
+        use crate::missiles::{create_missile, param_flags as pf, Ctx, MissileParams};
+        let moved = self
+            .v
+            .h
+            .paths
+            .as_ref()
+            .and_then(|p| p.dynamic(unit))
+            .is_some_and(|d| d.flags & crate::path::record::flags::MOVED != 0);
+        if !moved {
+            return;
+        }
+        let Some(list) = self.v.state_list(unit, 13) else {
+            return;
+        };
+        let skill = self.v.stats.base(list, 350, 0);
+        if skill <= 0 {
+            return;
+        }
+        let mut level = self.v.stats.base(list, 351, 0);
+        if level < 0 {
+            level = 1;
+        }
+        let tables = self.v.h.tables.clone();
+        let Some(r) = tables.skills.skill(skill) else {
+            return;
+        };
+        let missile_id = i32::from(r.srvmissilea as i16);
+        if !(0..tables.missiles.len() as i32).contains(&missile_id) {
+            return;
+        }
+        let Some(room) = self.game.lists.unit(unit).and_then(|e| e.room()) else {
+            return;
+        };
+        if self.v.h.drlg.in_town(self.game, room) {
+            return;
+        }
+        let (x, y) = self.v.h.path_position(unit);
+        let Some(mut store) = self.v.h.missiles.take() else {
+            return;
+        };
+        let p = MissileParams {
+            flags: pf::POSITION | pf::TARGET_ABSOLUTE,
+            owner: Some(unit),
+            class: missile_id,
+            x,
+            y,
+            skill,
+            level,
+            ..MissileParams::default()
+        };
+        {
+            let mut cx = Ctx {
+                tables: &tables.missiles,
+                store: &mut store,
+                world: &mut self.v,
+            };
+            let _ = create_missile(self.game, &mut cx, &p);
+        }
+        self.v.h.missiles = Some(store);
+    }
     /// Room change: the monster's AI vision record (the room memo the AI scan
     /// uses) := none.
     fn clear_ai_room_memo(&mut self, unit: UnitId) {
@@ -1000,5 +1061,73 @@ impl<X: Pending> PathMotion for PathCtx<'_, X> {
         };
         let t = self.tables();
         Walk { t: &t, c: self }.reset(unit, path);
+    }
+}
+
+#[cfg(test)]
+mod e2_tests {
+    use std::sync::Arc;
+
+    use crate::path::walk::seams::WalkUnits;
+    use crate::skills::fake::{blank, skill_rec, skill_tables};
+    use crate::units::UnitType;
+    use crate::wiring::action::tests::Fx;
+    use d2_data::tables::Missiles;
+
+    #[test]
+    fn gap_11_item_stat_reads_unit_total_frw() {
+        let mut fx = Fx::new();
+        let a = fx.a;
+        let p = fx.spawn(UnitType::Player, 0, a, 10, 10);
+        fx.stats(p, &[(96, 100)]);
+        let frw = fx.sim.with(&mut fx.game, |g, v| {
+            let ctx = super::PathCtx::of(v, g);
+            WalkUnits::item_stat(&ctx, p, 96)
+        });
+        assert_eq!(frw, 100, "PathCtx::item_stat must return unit FRW stat 96");
+    }
+
+    #[test]
+    fn world_02_state13_blaze_spawns_fire_missile_on_step() {
+        let mut fx = Fx::new();
+        fx.sim.hooks().enable_paths().expect("paths");
+        let mut tables = (*fx.sim.sys.hooks.tables).clone();
+        let s0 = skill_rec();
+        let mut blaze = skill_rec();
+        blaze.srvmissilea = 0;
+        tables.skills = skill_tables(vec![s0, blaze]);
+        let mut m0 = blank::<Missiles>();
+        m0.range = 20;
+        tables.missiles = vec![m0];
+        fx.sim.sys.hooks.tables = Arc::new(tables);
+        fx.sim.sys.hooks.missiles = Some(crate::missiles::MissileStore::default());
+
+        let a = fx.a;
+        let p = fx.spawn(UnitType::Player, 0, a, 10, 10);
+        fx.sim.with(&mut fx.game, |_, v| {
+            let l = v.create_state_list(p, 13, None, 100).unwrap();
+            v.set_list_stat(l, 350, 1);
+            v.set_list_stat(l, 351, 5);
+            v.set_state(p, 13, true);
+        });
+        if let Some(dp) = fx
+            .sim
+            .sys
+            .hooks
+            .paths
+            .as_mut()
+            .and_then(|ps| ps.dynamic_mut(p))
+        {
+            dp.flags |= crate::path::record::flags::MOVED;
+        }
+        fx.sim.with(&mut fx.game, |g, v| {
+            let mut ctx = super::PathCtx::of(v, g);
+            WalkUnits::state13_step(&mut ctx, p);
+        });
+        let count = fx.game.lists.units_of_type(UnitType::Missile).len();
+        assert!(
+            count > 0,
+            "PathCtx::state13_step must spawn Blaze fire missile outside town"
+        );
     }
 }

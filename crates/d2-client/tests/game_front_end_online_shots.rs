@@ -184,7 +184,7 @@ fn front_on_install_cover(
     let servers = vec![ServerEntry {
         id: "eu1".into(),
         name: "D2Gamma".into(),
-        address: "realm.example:6112".into(),
+        address: "203.0.113.10:6112".into(),
     }];
     let (a, handle) = front_on_install_link(Box::new(server.clone()), servers, chat, cover);
     (a, server, handle)
@@ -467,7 +467,7 @@ fn game_server_choice_on_the_install() {
 
 /// The SERVER drop-down on a real main server with two game servers (n1,
 /// n2: tools/mp-test/online-smoke.sh starts them and passes
-/// `D2RUST_SMOKE_ADDR`/`D2RUST_SMOKE_CERT`), at 800x600 and 2160p: a new
+/// `D2GAMMA_SMOKE_ADDR`/`D2GAMMA_SMOKE_CERT`), at 800x600 and 2160p: a new
 /// account's create form (Automatic), the drop-down open with the realm's
 /// own list, then n2 chosen.
 #[cfg(feature = "online")]
@@ -478,13 +478,13 @@ fn real_realm_server_drop_down_on_the_install() {
     use d2_client::ui::front_end::screens::online::net_link::{entries, NetLink};
     use d2_online::{parse_fingerprint, ServerTrust};
     let out = shots_dir();
-    let address = std::env::var("D2RUST_SMOKE_ADDR").expect("D2RUST_SMOKE_ADDR");
-    let cert = std::env::var("D2RUST_SMOKE_CERT").expect("D2RUST_SMOKE_CERT");
+    let address = std::env::var("D2GAMMA_SMOKE_ADDR").expect("D2GAMMA_SMOKE_ADDR");
+    let cert = std::env::var("D2GAMMA_SMOKE_CERT").expect("D2GAMMA_SMOKE_CERT");
     let list = ServerList {
         servers: vec![app_online::ServerEntry {
             id: "smoke".into(),
             name: "Smoke".into(),
-            game: "d2rust".into(),
+            game: "d2gamma".into(),
             address,
             trust: ServerTrust::Pinned(parse_fingerprint(&cert).expect("the certificate")),
             version: d2_client::launch::VERSION.into(),

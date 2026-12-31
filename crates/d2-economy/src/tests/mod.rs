@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 use crate::*;
 
-pub(crate) const MOD: &str = "d2rust";
+pub(crate) const MOD: &str = "d2gamma";
 
 /// The test realm's settings: four stackables, and the market on.
 pub(crate) fn config() -> EconomyConfig {

@@ -386,6 +386,79 @@ mod tests {
         }
     }
 
+    /// The ticks the animation of `mode` takes at the game's rate, with
+    /// `bonus` percent from items and an attack rate of `rate` percent. The
+    /// end event comes on the tick after the last of them.
+    fn ticks(mode: u32, frames: i32, rate: i32, bonus: i32) -> i32 {
+        use crate::tick::{events::event, TickRate};
+        use crate::units::anim::{schedule_at, Events, Form};
+        let mut i = base();
+        (i.m, i.attackrate) = (mode, rate);
+        i.item[if mode == 10 { E_CAST } else { E_ATTACK }] = bonus;
+        let events = Events::Record {
+            byte_0f: 0,
+            events: &[0; crate::units::record::ANIM_EVENTS],
+        };
+        let form = Form::Main { bonus: 0 };
+        let s = schedule_at(TickRate::GAME, form, 0, speed(&i), frames << 8, 0, events);
+        let s = s.unwrap().unwrap();
+        let end = s.events.iter().find(|e| e.event == event::END_ANIM);
+        end.unwrap().expire - 1
+    }
+
+    /// Every bonus at which an action gets a tick shorter, and its ticks from
+    /// there: casts and attacks of three classes each.
+    #[test]
+    fn cast_and_attack_breakpoints() {
+        type Steps = &'static [(i32, i32)];
+        let sorceress: Steps = &[
+            (0, 13),
+            (9, 12),
+            (20, 11),
+            (37, 10),
+            (63, 9),
+            (105, 8),
+            (200, 7),
+        ];
+        let paladin: Steps = &[
+            (0, 15),
+            (9, 14),
+            (18, 13),
+            (30, 12),
+            (48, 11),
+            (75, 10),
+            (125, 9),
+        ];
+        let bow: Steps = &[(0, 12), (8, 11), (22, 10), (42, 9), (75, 8), (142, 7)];
+        let sword: Steps = &[(0, 13), (7, 12), (18, 11), (35, 10), (60, 9), (109, 8)];
+        let axe: Steps = &[
+            (0, 17),
+            (4, 16),
+            (10, 15),
+            (20, 14),
+            (34, 13),
+            (54, 12),
+            (83, 11),
+            (138, 10),
+        ];
+        for (name, mode, frames, rate, steps) in [
+            ("sorceress cast", 10, 14, 100, sorceress),
+            ("paladin and necromancer cast", 10, 16, 100, paladin),
+            ("amazon, hunter's bow", 7, 14, 110, bow),
+            ("paladin, long sword", 7, 15, 110, sword),
+            ("barbarian, great axe", 7, 19, 110, axe),
+        ] {
+            let mut found = vec![(0, ticks(mode, frames, rate, 0))];
+            for bonus in 1..=200 {
+                let t = ticks(mode, frames, rate, bonus);
+                if t != found[found.len() - 1].1 {
+                    found.push((bonus, t));
+                }
+            }
+            assert_eq!(found, steps, "{name}");
+        }
+    }
+
     #[test]
     fn formulas_d_and_diminished() {
         assert_eq!(d(256, 100), 256);

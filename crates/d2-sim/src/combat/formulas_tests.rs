@@ -1,5 +1,5 @@
 //! A mod game's formula hooks (MS3) on the combat formulas: each hook
-//! answers first, `None` keeps D2RUST's formula, and D2RUST's games are
+//! answers first, `None` keeps D2Gamma's formula, and D2Gamma's games are
 //! unchanged.
 
 use std::sync::Arc;
@@ -128,7 +128,7 @@ fn duel(f: &mut Fake) -> (usize, usize) {
 #[test]
 fn hit_chance_hook() {
     let (s, c) = (st(), ct());
-    // D2RUST: chance 83, so a draw of 85 misses.
+    // D2Gamma: chance 83, so a draw of 85 misses.
     let mut f = world(Ruleset::Original);
     let (a, d) = duel(&mut f);
     f.units[a].seed = seed_giving(85);
@@ -184,7 +184,7 @@ fn avoid_chance_hook() {
     f.units[d].seed = seed_giving(29);
     assert_eq!(dodge(&mut f, a, d, false), BlockResult::None);
     assert_eq!(f.units[d].seed, seed_giving(29));
-    // Avoid keeps D2RUST's 40.
+    // Avoid keeps D2Gamma's 40.
     f.units[d].seed = seed_giving(39);
     assert_eq!(dodge(&mut f, a, d, true), BlockResult::Avoid);
     // Evade 100.
@@ -211,7 +211,7 @@ fn fire_after(rules: Ruleset, res: i32, difficulty: usize) -> i32 {
 
 #[test]
 fn resist_hooks() {
-    // D2RUST: capped at 75; the test tables' hell penalty is -100.
+    // D2Gamma: capped at 75; the test tables' hell penalty is -100.
     assert_eq!(fire_after(Ruleset::Original, 85, 0), 250);
     assert_eq!(fire_after(Ruleset::Original, 85, 2), 1150);
     // The mod: cap 90, penalty -10 per difficulty.

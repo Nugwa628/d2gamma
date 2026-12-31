@@ -2,7 +2,7 @@
 //!
 //! [`Dt1::parse`] takes the bytes of a `.dt1` file (floor, wall and roof tiles from
 //! the player's game data) and returns each tile's header fields with its blocks
-//! decoded to palette indices. Map rendering in D2RUST places tiles from DS1 map
+//! decoded to palette indices. Map rendering in D2Gamma places tiles from DS1 map
 //! presets using these libraries.
 
 use crate::cursor::{invalid, Cursor, FormatError};

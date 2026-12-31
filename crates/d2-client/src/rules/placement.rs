@@ -1,6 +1,6 @@
 //! What a draw at (X, Y) covers: cel placement for both orientations,
 //! the rasterizer's row clipping, DT1 blocks, and the
-//! D2RUST mapping onto `IndexFrame` offsets and the `DrawItem` top-left.
+//! D2Gamma mapping onto `IndexFrame` offsets and the `DrawItem` top-left.
 //! Integer math only.
 //!
 //! A cel is a picture with an offset (`xoff`, `yoff`) from the point it is drawn at.
@@ -193,7 +193,7 @@ pub fn place_cel(cel: &Cel, x: i32, y: i32, frame: Rect) -> Placed {
     }
 }
 
-/// [`place_cel`] for a D2RUST frame: a DC6 frame as its cel by
+/// [`place_cel`] for a D2Gamma frame: a DC6 frame as its cel by
 /// [`FrameAnchor`]; a DCC box or DT1 image at `(X + x_off, Y + y_off)`
 /// clipped to the frame (a DCC frame is a bottom-up cel; DT1 blocks
 /// clip per pixel).

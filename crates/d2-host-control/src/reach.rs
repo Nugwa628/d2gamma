@@ -194,7 +194,7 @@ impl ReachView {
 /// client knows about the host's reachability. It holds no account
 /// secret: no token, no password, no account name.
 pub fn support_details(ready: Option<&Ready>, report: Option<&ReachReport>) -> String {
-    let mut s = String::from("D2RUST hosting details\n");
+    let mut s = String::from("D2Gamma hosting details\n");
     match ready {
         Some(r) => {
             let _ = writeln!(s, "game server: {}", r.node);

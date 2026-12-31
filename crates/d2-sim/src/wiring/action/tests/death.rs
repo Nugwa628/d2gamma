@@ -1363,3 +1363,46 @@ fn player_attack_starts_at_the_frame_bonus() {
         assert_eq!(f, frame, "class {class} mode {mode}");
     }
 }
+
+/// Direct `monster_set_mode` to a non-skill mode (DT as on hireling owner
+/// death, or GH as on knockback) clears any active skill so client updates
+/// announce the new mode rather than a stale cast.
+#[test]
+fn non_skill_monster_mode_clears_active_skill() {
+    for mode in [
+        modes::monster_mode::DT,
+        modes::monster_mode::NU,
+        modes::monster_mode::GH,
+        modes::monster_mode::DD,
+    ] {
+        let mut fx = Fx::new();
+        let (_, m) = kill_setup(&mut fx);
+        fx.sim
+            .hooks()
+            .x
+            .names
+            .insert((UnitType::Monster, modes::monster_mode::GH), *DEATH);
+        let mut list = crate::skills::list::SkillList::default();
+        list.entries.push(crate::skills::list::ListEntry {
+            skill: 36,
+            base: 1,
+            owner: -1,
+            ..Default::default()
+        });
+        list.current = Some(0);
+        fx.sim.sys.hooks.skill_lists.insert(m, list);
+        assert!(fx.sim.sys.hooks.used_skill_of(m).is_some());
+        let s = &mut fx.sim.sys;
+        let mut sim = Sim {
+            game: &mut fx.game,
+            units: &mut s.units,
+            stats: &mut s.stats,
+            data: &s.data,
+        };
+        modes::monster_set_mode(&mut sim, &mut s.hooks, m, mode).unwrap();
+        assert!(
+            fx.sim.sys.hooks.used_skill_of(m).is_none(),
+            "mode {mode} must clear active skill"
+        );
+    }
+}

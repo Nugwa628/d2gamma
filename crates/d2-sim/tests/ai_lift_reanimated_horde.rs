@@ -1,4 +1,4 @@
-// D2RUST's own: mod-kit tooling.
+// D2Gamma's own: mod-kit tooling.
 //! The lifted ReanimatedHorde AI (`templates/ai-lift-reanimated-horde`) is a mod folder whose `ai.toml` reads and holds the graph of AI row
 //! 114.
 

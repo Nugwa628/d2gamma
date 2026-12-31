@@ -41,7 +41,7 @@ operate	39	0x00599DF0	HoradricCubeChest	1	world/quests.md
 operate	40	0x00599C10	HoradricScrollChest	1	world/quests.md
 operate	41	0x00599CF0	StaffOfKingsChest	1	world/quests.md
 operate	42	0x0059B970	SanctuaryTome	1	world/quests.md
-operate	43	0x00584D00	DurielPortal	2	world/quests.md
+operate	43	0x00584D00	DurielPortal	2	objects
 operate	44	0x005B84E0	SewerStairs	1	world/quests.md
 operate	45	0x005B8530	SewerLever	1	world/quests.md
 operate	46	0x00584750	HellGatePortal	2	world/quests.md

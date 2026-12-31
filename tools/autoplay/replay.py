@@ -7,7 +7,7 @@ events only) and checks the state at each milestone.
     python3 tools/autoplay/replay.py --all
     python3 tools/autoplay/replay.py --selftest
 
-Route format `autoplay-route 1 tick_rate=60`: `#` comments; `host ARGS` (extra
+Route format `autoplay-route 1 tick_rate=N` (N: the game's rate): `#` comments; `host ARGS` (extra
 autoplay-host options, e.g. `--new amazon Name --seed 1234`, or `--front
 --seed 1234` to start on the main menu); `save D2S-TOOL-NEW-ARGS` (the
 character, made with `d2s-tool new`: with `--front` it is written into the
@@ -39,8 +39,11 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dev"))
+from game_rate import GAME_HZ  # noqa: E402
+
 FORMAT = "autoplay-route 1"
-HEADER = FORMAT + " tick_rate=60"
+HEADER = f"{FORMAT} tick_rate={GAME_HZ}"
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROUTES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "routes")
 
@@ -53,7 +56,7 @@ def parse(text, name="<route>"):
     """(host args, save args or None, steps); a step is (line no, text)."""
     lines = text.splitlines()
     if not lines or lines[0].strip() != HEADER:
-        raise RouteError(f"{name}: recording rate missing or not 60 Hz (legacy routes are 25 Hz); re-record with '{HEADER}'")
+        raise RouteError(f"{name}: recording rate missing or not {GAME_HZ} Hz (a route without one is 25 Hz); re-record with '{HEADER}'")
     host, save, steps = [], None, []
     for no, raw in enumerate(lines[1:], 2):
         t = raw.strip()
@@ -143,10 +146,10 @@ def replay(path, game_dir, work, res=None):
     rel = os.path.join(REPO, "target", os.environ.get("AUTOPLAY_PROFILE", "release"))
     env = dict(os.environ, **({"D2_GAME_DIR": game_dir} if game_dir else {}))
     # Keep logs and startup user-folder migration inside this run by default.
-    env["D2RUST_LOG_DIR"] = os.path.abspath(
-        env.get("D2RUST_LOG_DIR") or os.path.join(work, os.path.splitext(name)[0], "logs"))
-    env["D2RUST_HOME"] = os.path.abspath(
-        env.get("D2RUST_HOME") or env.get("D2RS_HOME") or os.path.join(work, "user"))
+    env["D2GAMMA_LOG_DIR"] = os.path.abspath(
+        env.get("D2GAMMA_LOG_DIR") or os.path.join(work, os.path.splitext(name)[0], "logs"))
+    env["D2GAMMA_HOME"] = os.path.abspath(
+        env.get("D2GAMMA_HOME") or env.get("D2RS_HOME") or os.path.join(work, "user"))
     args = list(host_args)
     front = "--front" in host_args
     if front:
@@ -187,8 +190,8 @@ def replay(path, game_dir, work, res=None):
         hello = read() or {}
         if hello.get("k") != "hello":
             raise RouteError("the host did not start")
-        if hello.get("tick_rate") != 60:
-            raise RouteError("host is not 60 Hz; rebuild the client before replay")
+        if hello.get("tick_rate") != GAME_HZ:
+            raise RouteError(f"host is not {GAME_HZ} Hz; rebuild the client before replay")
         for no, t in steps:
             if t.startswith("# milestone "):
                 milestone = t[len("# milestone "):].split(":")[0]
@@ -241,7 +244,7 @@ def selftest():
     st = {"local": 1, "snap": {"units": [{"ut": 0, "g": 1, "lv": 2}]}, "client": {"sent": {"2F": 1}}}
     assert check(st, "check level 2") is None and check(st, "check level 3")
     assert check(st, "check sent 2F >= 1") is None and check(st, "check sent 30 >= 1")
-    for bad in ["autoplay-route 1\n", "autoplay-route 1 tick_rate=25\n", "route 1\n", f"{HEADER}\nfly 1\n", f"{HEADER}\ncheck level\n"]:
+    for bad in ["autoplay-route 1\n", f"{FORMAT} tick_rate={GAME_HZ + 1}\n", "route 1\n", f"{HEADER}\nfly 1\n", f"{HEADER}\ncheck level\n"]:
         try:
             parse(bad)
         except RouteError:
@@ -262,7 +265,7 @@ def selftest():
             continue
         raise AssertionError(bad)
     for line in ("clickunit 1 154", "rclickunit 2 119 0 -8", "interactunit 1 154", "useunit 2 119", "walklevel 2"):
-        assert parse(FORMAT + "\n" + line)[2] == [(2, line)]
+        assert parse(HEADER + "\n" + line)[2] == [(2, line)]
         assert shift_step(line, 134) == line
     st["client"]["npc_menu"] = {"class": 154, "talking": True}
     assert check(st, "check client npc_menu.class == 154") is None
@@ -283,17 +286,17 @@ def selftest():
         route = os.path.join(work, "isolated.route")
         with open(route, "w") as f:
             f.write(HEADER + "\n")
-        for overrides in ({}, {"D2RUST_LOG_DIR": os.path.join(work, "custom-logs"),
-                               "D2RUST_HOME": os.path.join(work, "custom-user")}):
-            host = Mock(stdout=io.StringIO('{"k":"hello","tick_rate":60}\n'), stdin=io.StringIO())
+        for overrides in ({}, {"D2GAMMA_LOG_DIR": os.path.join(work, "custom-logs"),
+                               "D2GAMMA_HOME": os.path.join(work, "custom-user")}):
+            host = Mock(stdout=io.StringIO(json.dumps({"k": "hello", "tick_rate": GAME_HZ}) + "\n"), stdin=io.StringIO())
             with patch.dict(os.environ, overrides, clear=True), patch.object(
                     subprocess, "Popen", return_value=host) as popen:
                 assert replay(route, None, work) == ([], None)
             env = popen.call_args.kwargs["env"]
-            assert env["D2RUST_LOG_DIR"] == overrides.get(
-                "D2RUST_LOG_DIR", os.path.join(work, "isolated", "logs"))
-            assert env["D2RUST_HOME"] == overrides.get(
-                "D2RUST_HOME", os.path.join(work, "user"))
+            assert env["D2GAMMA_LOG_DIR"] == overrides.get(
+                "D2GAMMA_LOG_DIR", os.path.join(work, "isolated", "logs"))
+            assert env["D2GAMMA_HOME"] == overrides.get(
+                "D2GAMMA_HOME", os.path.join(work, "user"))
     print("selftest ok")
     return 0
 

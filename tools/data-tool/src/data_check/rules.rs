@@ -42,7 +42,7 @@ fn sound_path(row: usize, file: &str) -> String {
     format!("data\\{root}\\{kind}\\{file}")
 }
 
-/// The sound ids D2RUST's own audio tables request directly (NPC speech,
+/// The sound ids D2Gamma's own audio tables request directly (NPC speech,
 /// NPC greetings with the three time-of-day lines, object sounds).
 fn table_sound_ids() -> BTreeSet<usize> {
     const TSVS: [(&str, &[&str]); 3] = [
@@ -386,7 +386,7 @@ pub(super) fn report(
                         format!("data\\global\\missiles\\{value}.dc6"),
                     ]
                 } else if name == "sounds.txt" && col == "filename" {
-                    // No audio exists for these rows; D2RUST never plays them.
+                    // No audio exists for these rows; D2Gamma never plays them.
                     if value.eq_ignore_ascii_case("none.wav")
                         || d2_data::sounds::has_no_audio(row as u32)
                     {

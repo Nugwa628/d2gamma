@@ -216,7 +216,13 @@ pub fn zakarum_zealot<W: AiHost + ?Sized>(
         // A monster without a minion owner keeps Q = T, which is not a
         // player: no flight.
         if is_monster(game, tt) {
-            if let Some((0, guid)) = cx.world.owner_record(tt) {
+            let rec = cx
+                .store
+                .control(tt)
+                .and_then(|c| c.minion_owner)
+                .map(|o| (o.ty.index() as i32, o.guid))
+                .or_else(|| cx.world.owner_record(tt));
+            if let Some((0, guid)) = rec {
                 q = game.lists.find_unit(UnitType::Player, guid);
             }
         }

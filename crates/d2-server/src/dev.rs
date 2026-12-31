@@ -1,4 +1,4 @@
-// D2RUST's own: dev tools.
+// D2Gamma's own: dev tools.
 //! The dev command handlers, shared by the game's own window and the
 //! dedicated test server. They are plain functions on a running game
 //! ([`Sim`]), never a Bevy system: the caller runs them on the game's
@@ -293,21 +293,30 @@ impl DevServer {
                 let level = base(s, p, stat::LEVEL).clamp(1, 99) as u8;
                 let ilvl = ilvl.unwrap_or(level);
                 let q = quality_name(*quality);
-                if !*ground {
-                    // No cell fits: the ground (edge case 2).
-                    if give_item(s, p, &code, *quality as u8, ilvl)? {
-                        return Ok(format!("{q} {name} [{code}] ilvl {ilvl} in the inventory"));
+                // Dev unique spawns bypass and preserve the game's one-per-game unique drop table.
+                let saved_uniques = (*quality == Quality::Unique)
+                    .then(|| std::mem::take(&mut s.events.action.sys.hooks.uniques));
+                let res = (|| {
+                    if !*ground {
+                        // No cell fits: the ground (edge case 2).
+                        if give_item(s, p, &code, *quality as u8, ilvl)? {
+                            return Ok(format!("{q} {name} [{code}] ilvl {ilvl} in the inventory"));
+                        }
                     }
+                    let op = PokeOp::Directive(Directive::Item {
+                        code: code.clone(),
+                        x: Coord::X(0),
+                        y: Coord::Y(0),
+                        quality: Some(*quality as u8),
+                        ilvl: Some(ilvl),
+                    });
+                    result(apply_now(s, p, &op))
+                        .map(|_| format!("{q} {name} [{code}] ilvl {ilvl} at your feet"))
+                })();
+                if let Some(uniques) = saved_uniques {
+                    s.events.action.sys.hooks.uniques = uniques;
                 }
-                let op = PokeOp::Directive(Directive::Item {
-                    code: code.clone(),
-                    x: Coord::X(0),
-                    y: Coord::Y(0),
-                    quality: Some(*quality as u8),
-                    ilvl: Some(ilvl),
-                });
-                result(apply_now(s, p, &op))
-                    .map(|_| format!("{q} {name} [{code}] ilvl {ilvl} at your feet"))
+                res
             }
             DevCommand::Identify => identify(s, p),
             DevCommand::Kill(range) => kill(s, p, *range),

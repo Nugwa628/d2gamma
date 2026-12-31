@@ -35,7 +35,7 @@ pub use session::{
     ServerInfo, SessionWelcome,
 };
 
-/// The first bytes of every [`Hello`]: says "a D2RUST connection".
+/// The first bytes of every [`Hello`]: says "a D2Gamma connection".
 pub const MAGIC: [u8; 4] = *b"D2RN";
 
 /// Version of this wire format (framing, handshake and control frames).
@@ -125,8 +125,8 @@ pub struct Welcome {
 /// Why a server turned a client away.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Refusal {
-    /// Not a D2RUST connection, or another wire format version.
-    #[error("not a D2RUST connection of wire version {NET_VERSION}")]
+    /// Not a D2Gamma connection, or another wire format version.
+    #[error("not a D2Gamma connection of wire version {NET_VERSION}")]
     WireVersion,
     /// Another `d2-proto` protocol version.
     #[error("protocol version {client}, server {server}")]

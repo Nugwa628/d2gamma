@@ -7,7 +7,7 @@
 //!
 //! The store is [`ActionHooks::inactive`]: `None` (the default) keeps the
 //! old behaviour (no compress, no restore) for every unit but warp tiles,
-//! which go to [`ActionHooks::fallback_tiles`] (a D2RUST-only path for hosts
+//! which go to [`ActionHooks::fallback_tiles`] (a D2Gamma-only path for hosts
 //! that leave the store off; the game's rule is the store, and the play
 //! host turns the store on at `single_player.rs`, so the path is not
 //! reached in play);
@@ -35,8 +35,6 @@ use crate::units::{RoomId, UnitId, UnitType};
 
 use super::{ActionHooks, ActionSim, Pending, View};
 
-/// State 7 (`playerbody`).
-const STATE_PLAYERBODY: u16 = 7;
 /// Event types cancelled by the store.
 const EVENT_TYPE_1: u8 = 1;
 const EVENT_TYPE_2: u8 = 2;
@@ -54,8 +52,12 @@ const OBJECT_EVENT_2: u32 = 2;
 const GUID_CLASSES: [u32; 3] = [59, 60, 100];
 /// Unit flags set on every unit the allocation creates.
 const PRESET_UNIT_FLAGS: u32 = 0x300_0000;
+/// Unit flag of a monster that drops nothing: kept over the store.
+const UNIT_FLAG_NO_ITEM: u32 = 0x2_0000;
+/// Second flag word bit 0x200, kept over the store.
+const FLAGS2_200: u32 = 0x200;
 /// Unit flag 0x10 a kept unit gets back.
-const UNIT_FLAG_10: u32 = 0x10;
+pub(super) const UNIT_FLAG_10: u32 = 0x10;
 /// The mode a kept player body must be in (otherwise fatal, error 0x156).
 const PLAYER_BODY_MODE: u32 = 0x11;
 /// `objects` `SubClass` bits: shrine, well.
@@ -70,6 +72,12 @@ impl<X> ActionHooks<X> {
 }
 
 impl<X: Pending> View<'_, X> {
+    /// The player unit is a body: it has state 7, or this wiring made it.
+    fn is_body(&self, u: UnitId) -> bool {
+        self.stats.has_state(u, super::death::STATE_PLAYERBODY)
+            || self.h.death.owners.contains_key(&u)
+    }
+
     /// The node key of a room: its act and sub-tile origin.
     fn node_key(&self, game: &Game, room: RoomId) -> Option<(u8, (i32, i32))> {
         use crate::path::CollisionRooms;
@@ -292,7 +300,7 @@ impl<X: Pending> View<'_, X> {
                 class,
                 mode,
                 save,
-                player_body: ty == UnitType::Player && self.h.x.unit_has_state(u, STATE_PLAYERBODY),
+                player_body: ty == UnitType::Player && self.is_body(u),
                 object_no_restore: nr,
                 object_byte78_2: b78,
                 object_restore_virgins: virgins,
@@ -488,6 +496,26 @@ impl<X: Pending> View<'_, X> {
         }
     }
 
+    /// Puts a unit that stands in no room into `room` at (x, y); it is no
+    /// longer marked as kept. `false`: the room refused it.
+    pub(super) fn put_in_room(
+        &mut self,
+        game: &mut Game,
+        room: RoomId,
+        u: UnitId,
+        (x, y): (i32, i32),
+    ) -> bool {
+        if let Err(e) = game.lists.room_insert(u, room) {
+            self.unit_error(crate::game::GameError::from(e).into());
+            return false;
+        }
+        if let Some(r) = self.units.get_mut(u) {
+            r.flags2 &= !ia::FLAGS2_KEPT;
+        }
+        self.path_place(game, u, x, y);
+        true
+    }
+
     /// The existing unit of `ty` and `guid` (a kept unit, detached by its
     /// compress) placed again in `room` at (x, y).
     fn replace_kept(
@@ -500,12 +528,7 @@ impl<X: Pending> View<'_, X> {
         y: i32,
     ) -> Option<UnitId> {
         let u = game.lists.find_unit(ty, guid)?;
-        if let Err(e) = game.lists.room_insert(u, room) {
-            self.unit_error(crate::game::GameError::from(e).into());
-            return None;
-        }
-        self.path_place(game, u, x, y);
-        Some(u)
+        self.put_in_room(game, room, u, (x, y)).then_some(u)
     }
 
     /// The restore of one monster record.
@@ -567,8 +590,8 @@ impl<X: Pending> View<'_, X> {
         // PROVISIONAL: the restore should run the whole
         // boss-mod case again through the creation
         // (chains, umods, unit flags,
-        // states, the Ancients' items); D2RUST re-runs only the `Chain`
-        // states, the Ancients' items); D2RUST re-runs only the `Chain`
+        // states, the Ancients' items); D2Gamma re-runs only the `Chain`
+        // states, the Ancients' items); D2Gamma re-runs only the `Chain`
         // steps here (the barbarian cages' prison door 434 -> chain 32),
         // the rest is `restore_boss_fields`; the remaining steps are not yet
         // re-run on a restore.
@@ -577,6 +600,9 @@ impl<X: Pending> View<'_, X> {
         // creation, before the record's stats below.
         if kind != SpawnKind::Plain {
             self.restore_boss_fields(game, u, rec, kind);
+        }
+        if kind == SpawnKind::Unique && rec.bits & mrec::SUPERUNIQUE != 0 {
+            self.relink_superunique_quest(game, u, rec.superunique);
         }
         // After the spawn: stat 13 comes back from the record; max life (stat 7) and life (stat
         // 6) too when the record is younger than 7,500 frames (0x1D4C, unsigned), else the unit
@@ -600,6 +626,11 @@ impl<X: Pending> View<'_, X> {
         self.restore_home(u, rec);
         // The alignment is set after the umods.
         self.set_alignment(game, u, align);
+        // Whatever was stored once is stored every time from now on.
+        if let Some(r) = self.units.get_mut(u) {
+            r.flags |= rec.unit_flags & UNIT_FLAG_NO_ITEM | PRESET_UNIT_FLAGS;
+            r.flags2 |= rec.flags_ex & FLAGS2_200;
+        }
     }
 
     /// The boss / minion fields of a restored record: the saved umods
@@ -800,6 +831,27 @@ impl<X: Pending> View<'_, X> {
         }
     }
 
+    // Re-attaches quest chains and non-selectable corpse state for restored superuniques.
+    fn relink_superunique_quest(&mut self, game: &mut Game, u: UnitId, hc_idx: u16) {
+        const STATE_CORPSE_NOSELECT: u16 = 118;
+        match hc_idx {
+            6 => {
+                self.set_state(u, STATE_CORPSE_NOSELECT, true);
+                self.quest_link_now(game, u, 5);
+            }
+            26 | 27 | 29 => self.quest_link_now(game, u, 19),
+            36..=38 => self.quest_link_now(game, u, 23),
+            39 => self.quest_link_now(game, u, 4),
+            42 => {
+                self.set_state(u, STATE_CORPSE_NOSELECT, true);
+                self.quest_link_now(game, u, 31);
+            }
+            43..=45 => self.quest_link_now(game, u, 35),
+            60 => self.quest_link_now(game, u, 34),
+            _ => {}
+        }
+    }
+
     /// The restore of one "other" record.
     fn restore_other(&mut self, game: &mut Game, room: RoomId, rec: &OtherRecord) {
         let Some(&ty) = UnitType::ALL.get(usize::from(rec.ty)) else {
@@ -959,7 +1011,7 @@ impl<X: Pending> View<'_, X> {
     /// Tick step 9 for a tile while the inactive store is off
     /// ([`ActionHooks::fallback_tiles`]): the tile's record
     /// stored and the tile freed, as the store does.
-    /// A D2RUST-only path: the game's rule is the store.
+    /// A D2Gamma-only path: the game's rule is the store.
     fn compress_fallback_tile(&mut self, game: &mut Game, room: RoomId, u: UnitId) {
         let Some((act, at)) = self.node_key(game, room) else {
             return;

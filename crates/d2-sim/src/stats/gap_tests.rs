@@ -1099,7 +1099,7 @@ fn free_leaves_parked_children_pointing_at_the_parent() {
 // ---- edge case 4 and stale handles (handoff 7n) ----------------------------------
 
 /// Edge case 4: an expired extended list in the active chain
-/// loops forever in the base game. D2RUST stops the walk there with an error, in
+/// loops forever in the base game. D2Gamma stops the walk there with an error, in
 /// the state the base game spins in: the plain due list met first is
 /// freed (its remove callback runs), the extended one and every list
 /// behind it stay.

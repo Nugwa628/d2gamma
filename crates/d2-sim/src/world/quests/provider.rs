@@ -5,13 +5,13 @@
 //! quest log state) and a sequence function (the walk to the next quest).
 //! Each reaches the record's code through one router in [`super::act1`].
 //! Under a mod game the [`QuestProvider`] answers first for the record's
-//! quest chain; `None` runs D2RUST's code for it, so a mod replaces single
+//! quest chain; `None` runs D2Gamma's code for it, so a mod replaces single
 //! quests (or single events of a quest) and keeps the rest.
 //!
 //! Which events reach a record is the record's callback bits, read from
 //! the quest table rows (a mod game's rows come with its table data). The
 //! quest rows and the flag records are the save format, so there is no
-//! slot count here: a mod's quests reuse D2RUST's chains.
+//! slot count here: a mod's quests reuse D2Gamma's chains.
 //!
 //! Providers get the quest world as `dyn QuestWorld` and must stay
 //! deterministic: no I/O, no clock, no floats in game state, draws only
@@ -30,7 +30,7 @@ pub trait QuestProvider: Send + Sync + Debug {
     /// `ctl.records[i].chain`). `list` is the NPC text list of event 0
     /// (NPC activate); `force` is set when the event reaches an inactive
     /// record. `Some(true)`: handled; `Some(false)`: not handled (the
-    /// world's `unhandled` report runs); `None`: D2RUST's callback runs.
+    /// world's `unhandled` report runs); `None`: D2Gamma's callback runs.
     fn callback(
         &self,
         ctl: &mut QuestControl,
@@ -45,7 +45,7 @@ pub trait QuestProvider: Send + Sync + Debug {
     }
 
     /// The active function of record `i`: whether NPC class `npc_class`
-    /// has quest talk for `player`. `None`: D2RUST's.
+    /// has quest talk for `player`. `None`: D2Gamma's.
     fn active(
         &self,
         ctl: &QuestControl,
@@ -60,7 +60,7 @@ pub trait QuestProvider: Send + Sync + Debug {
 
     /// The status function of record `i` for `player` with flag record
     /// `pf`: `Some(Some(s))` reports quest-log state `s`, `Some(None)`
-    /// reports nothing, `None` runs D2RUST's.
+    /// reports nothing, `None` runs D2Gamma's.
     fn status(
         &self,
         ctl: &QuestControl,
@@ -74,7 +74,7 @@ pub trait QuestProvider: Send + Sync + Debug {
     }
 
     /// The sequence function of quest chain `chain`: `Some(r)` is the
-    /// function's result (true: pass), `None` runs D2RUST's.
+    /// function's result (true: pass), `None` runs D2Gamma's.
     fn sequence(&self, ctl: &mut QuestControl, w: &mut dyn QuestWorld, chain: u8) -> Option<bool> {
         let _ = (ctl, w, chain);
         None
@@ -90,7 +90,7 @@ pub trait QuestProvider: Send + Sync + Debug {
 
     /// Runs the quest-routed operate `op` with the quest control (asked
     /// only for numbers [`QuestProvider::has_object_operate`] claims).
-    /// `true`: it ran; `false`: D2RUST's quest code for the number runs
+    /// `true`: it ran; `false`: D2Gamma's quest code for the number runs
     /// (or the operate is handed back to the host when there is none).
     fn object_operate(&self, ctl: &mut QuestControl, w: &mut dyn QuestWorld, op: &Operate) -> bool {
         let _ = (ctl, w, op);

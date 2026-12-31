@@ -35,8 +35,8 @@ The stack goes to the engine as the layer list `base/`, then each mod folder, ba
 The mod's `name` is the window title and the version line, its `version` the version. Its user files live in
 `Documents\D2Gamma\mods\<id>\`: `saves\`, `settings.toml`, `controls.toml`, `logs\` and the baked animations
 (`cache\`). Nothing is shared with D2Gamma's own saves, and nothing is migrated in. The same folder holds the
-mod's installed files (`mod.toml`, `files\`). With `D2RUST_HOME` set (tests, portable installs) the mod's folder is
-`<D2RUST_HOME>\mods\<id>\`.
+mod's installed files (`mod.toml`, `files\`). With `D2GAMMA_HOME` set (tests, portable installs) the mod's folder is
+`<D2GAMMA_HOME>\mods\<id>\`.
 
 ## The mod's rules
 

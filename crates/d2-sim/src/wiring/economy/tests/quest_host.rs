@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::items::flag;
 use crate::items::moves::Spot;
+use crate::tick::TickHooks;
 use crate::units::{UnitId, UnitType};
 use crate::wiring::action::tests::{Fx, TestPending};
 use crate::wiring::action::ActionHooks;
@@ -446,6 +447,36 @@ fn a_quest_spawn_draws_the_economys_game_seed() {
     assert_ne!(fields.seed, start, "the spawn's step is the economy's");
 }
 
+#[test]
+fn a_quest_spawn_with_keep_flags_is_stored_when_its_room_goes_quiet() {
+    let mut fx = Fx::new();
+    fx.sim.hooks().enable_inactive_store();
+    let a = fx.a;
+    std::sync::Arc::make_mut(&mut fx.sim.sys.hooks.tables)
+        .combat
+        .monstats2[0]
+        .restore = 1;
+    let kept = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+    let plain = fx.spawn(UnitType::Monster, 0, a, 13, 10);
+    fx.sim.sys.units.get_mut(kept).unwrap().flags = 0x10;
+    let guid = fx.sim.sys.units.get(kept).unwrap().guid;
+    let mut rest = Rest::new();
+    host(&mut fx, &mut rest, None, None, |w| {
+        w.or_unit_flags(kept, 0x300_0000)
+    });
+    assert_eq!(fx.sim.sys.units.get(kept).unwrap().flags, 0x300_0010);
+    let mut g = std::mem::take(&mut fx.game);
+    fx.sim.compress_unit(&mut g, kept);
+    fx.sim.compress_unit(&mut g, plain);
+    fx.game = g;
+    let acts = &fx.sim.sys.hooks.inactive.as_ref().unwrap().acts;
+    let stored: Vec<_> = acts[0]
+        .iter()
+        .flat_map(|n| n.monsters.iter().map(|m| m.guid))
+        .collect();
+    assert_eq!(stored, [guid], "only the flagged monster is kept");
+}
+
 // -- Act IV / V seams on the action wiring.
 
 #[test]
@@ -764,4 +795,41 @@ fn den_adapter_reports_generated_monsters_until_the_last_death() {
         w.den_region()
     });
     assert_eq!(counts.0, counts.1);
+}
+
+/// Mephisto's bridge asks for a player close by in its own room only.
+#[test]
+fn a_player_near_an_object_is_found_in_its_room() {
+    let mut fx = Fx::new();
+    let mut rest = Rest::new();
+    let (a, b) = (fx.a, fx.b);
+    let bridge = fx.spawn(UnitType::Object, 0, a, 10, 10);
+    fx.spawn(UnitType::Monster, 0, a, 11, 10);
+    fx.spawn(UnitType::Player, 0, b, 41, 10);
+    let near = |fx: &mut Fx, rest: &mut Rest, dist| {
+        host(fx, rest, None, None, |w| w.player_near_object(bridge, dist))
+    };
+    assert_eq!(near(&mut fx, &mut rest, 100), None, "another room");
+    let p = fx.spawn(UnitType::Player, 0, a, 20, 10);
+    assert_eq!(near(&mut fx, &mut rest, 18), Some(p));
+    assert_eq!(near(&mut fx, &mut rest, 5), None, "too far");
+    fx.assert_clean();
+}
+
+/// Izual's spirit appears in the room that holds the place of his death.
+#[test]
+fn a_room_is_found_by_place_in_the_given_act() {
+    let mut fx = Fx::new();
+    let mut rest = Rest::new();
+    let a = fx.a;
+    let r = fx.sim.sys.hooks.drlg.subtiles(&fx.game, a).unwrap();
+    let act = fx.game.lists.room(a).unwrap().act;
+    let mut at = |act, x, y| {
+        host(&mut fx, &mut rest, None, None, |w| {
+            w.room_in_act_at(act, x, y)
+        })
+    };
+    assert_eq!(at(act, r.x + 1, r.y + 1), Some(a));
+    assert_eq!(at(act, r.x - 1, r.y - 1), None);
+    assert_eq!(at(act + 1, r.x + 1, r.y + 1), None);
 }

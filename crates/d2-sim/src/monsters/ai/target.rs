@@ -401,7 +401,7 @@ pub fn precheck_c<W: AiHost + ?Sized>(
             .and_then(|l| cx.tables.levels.get(l))
             .map_or(0, |r| i32::from(r.monspcwalk));
         if spc != 0 && spc < p.distance && !cx.world.can_reach_directly(game, unit, target) {
-            match cx.world.special_walk_target(game, unit) {
+            match cx.world.special_walk_target(game, unit, target, cx.store) {
                 None => {
                     wander(game, cx, unit, 4);
                     return true;

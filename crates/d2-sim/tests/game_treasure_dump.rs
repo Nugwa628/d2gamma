@@ -1,7 +1,7 @@
-//! Compares D2RUST treasure classes against a local memory dump
+//! Compares D2Gamma treasure classes against a local memory dump
 //! (`tools/trace-recorder/dump_tables.py`: `map-tc_records.bin`,
 //! `map-tc_entries.bin`, `map-tc_chest.bin`, `manifest.json` `tc_base`).
-//! Every TC record and entry that D2RUST builds from the live `.bin` set is
+//! Every TC record and entry that D2Gamma builds from the live `.bin` set is
 //! serialised to the runtime layout and compared byte for byte with the
 //! dump. The dump is local and not committed:
 //!
@@ -71,7 +71,7 @@ fn live_tcs() -> TreasureClasses {
     .expect("the live TCs build")
 }
 
-/// The D2RUST record bytes (§1.1); the pointer field is left zero.
+/// The D2Gamma record bytes (§1.1); the pointer field is left zero.
 fn record_bytes(tc: &TreasureClass) -> [u8; REC] {
     let mut b = [0u8; REC];
     b[0..2].copy_from_slice(&tc.group.to_le_bytes());
@@ -100,13 +100,13 @@ fn entry_bytes(e: &TcEntry) -> [u8; ENT] {
     b
 }
 
-/// Every difference between D2RUST and the dump, in TC order; empty when
+/// Every difference between D2Gamma and the dump, in TC order; empty when
 /// identical. The record pointer bytes are skipped (a process address).
 fn compare(tcs: &TreasureClasses, d: &Dump) -> Vec<String> {
     let mut out = Vec::new();
     if d.records.len() != tcs.tcs.len() * REC {
         out.push(format!(
-            "TC count: D2RUST {}, dump {}",
+            "TC count: D2Gamma {}, dump {}",
             tcs.tcs.len(),
             d.records.len() / REC
         ));
@@ -119,7 +119,7 @@ fn compare(tcs: &TreasureClasses, d: &Dump) -> Vec<String> {
         for k in (0..REC).filter(|k| !REC_PTR.contains(k)) {
             if mine[k] != theirs[k] {
                 out.push(format!(
-                    "TC {i} {:?} record byte {k:#x}: D2RUST {:#04x}, dump {:#04x}",
+                    "TC {i} {:?} record byte {k:#x}: D2Gamma {:#04x}, dump {:#04x}",
                     String::from_utf8_lossy(&tc.name),
                     mine[k],
                     theirs[k]
@@ -137,7 +137,7 @@ fn compare(tcs: &TreasureClasses, d: &Dump) -> Vec<String> {
             for k in 0..ENT {
                 if mine[k] != theirs[k] {
                     out.push(format!(
-                        "TC {i} {:?} entry {j} byte {k:#x}: D2RUST {:#04x}, dump {:#04x}",
+                        "TC {i} {:?} entry {j} byte {k:#x}: D2Gamma {:#04x}, dump {:#04x}",
                         String::from_utf8_lossy(&tc.name),
                         mine[k],
                         theirs[k]
@@ -158,7 +158,7 @@ fn compare(tcs: &TreasureClasses, d: &Dump) -> Vec<String> {
         let p = u32::from_le_bytes(d.chest[i * 4..i * 4 + 4].try_into().unwrap());
         let dump = (p != 0).then(|| ((p - d.base) as usize / REC) as u16);
         if *c != dump {
-            out.push(format!("chest {i}: D2RUST {c:?}, dump {dump:?}"));
+            out.push(format!("chest {i}: D2Gamma {c:?}, dump {dump:?}"));
         }
     }
     out

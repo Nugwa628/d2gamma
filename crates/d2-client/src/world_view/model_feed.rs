@@ -9,7 +9,7 @@
 //!
 //! With a [`Preview`] (the play preview) the map is on and
 //! the tile art, unit facts and unit offsets are the labelled fills of
-//! [`preview`] (`D2RUST's own, unverified`); without one every answer above
+//! [`preview`] (`D2Gamma's own, unverified`); without one every answer above
 //! is the strict one.
 //!
 //! Positions are the model's cells (`ClientUnit::position`). A moving
@@ -93,7 +93,7 @@ pub const PENDING: &[(&str, &str)] = &[
          cave yet, run-queue w1-d1-draw-facts))",
     ),
     (
-        "ViewFeed::tile_art, ViewSource::tile_blocks",
+        "ViewFeed::tile_art",
         "each record's DT1 entry (path, index) is known (`rooms.md` §9.3, `MapState::entry`), \
          but the art's shade and blend and the per-block shading need the frame's light \
          (below); so the app runs the feed without the map (`ModelFeed::map` off)",
@@ -110,7 +110,7 @@ pub const PENDING: &[(&str, &str)] = &[
         "ViewFeed::weather_frame, ViewFeed::sky_items (strict path)",
         "the strict feed lends no weather state: the weather frame, the water floor and the art of \
          passes 4 / 9 are the play preview's (`ModelFeed::weather`, `weather_view.rs`: the seed, \
-         update count, day period, video mode and frame rate are `D2RUST's own, unverified` fills); \
+         update count, day period, video mode and frame rate are `D2Gamma's own, unverified` fills); \
          lightning is never started (`draw-order-2.md` open question 4)",
     ),
     (
@@ -136,7 +136,7 @@ pub struct ModelFeed<F = NoFeed> {
     /// [`ViewFeed::tile_art`] (`PENDING`).
     pub map: Option<MapState>,
     /// The play preview's fills ([`preview`]): tile art,
-    /// unit facts and offsets the model lacks, each `D2RUST's own,
+    /// unit facts and offsets the model lacks, each `D2Gamma's own,
     /// unverified`. `None` (the default): the strict path.
     pub preview: Option<Preview>,
     /// The local player's predicted 16.16 position (the walk prediction,
@@ -152,7 +152,7 @@ pub struct ModelFeed<F = NoFeed> {
     /// The shadow offsets of the same units (`set_motion_shadow_offsets`).
     pub motion_shadow_offsets: std::collections::BTreeMap<UnitKey, (i32, i32)>,
     pub motion_offsets: std::collections::BTreeMap<UnitKey, (i32, i32)>,
-    /// The play preview's weather (`weather_view`, `D2RUST's own,
+    /// The play preview's weather (`weather_view`, `D2Gamma's own,
     /// unverified`): water floors keep their bit, passes 4 and 9 draw.
     /// `None`: no weather state.
     pub weather: Option<WeatherView>,
@@ -162,6 +162,7 @@ pub struct ModelFeed<F = NoFeed> {
     /// weather view's, so the shake comes before the weather update's draws
     /// on the one seed.
     pub client_seed: Arc<Mutex<ClientSeed>>,
+    pub(crate) last_tile_entries: Option<(u64, u8)>,
 }
 
 impl<F> ModelFeed<F> {
@@ -179,6 +180,7 @@ impl<F> ModelFeed<F> {
             motion_shadow_offsets: Default::default(),
             weather: None,
             client_seed: Arc::default(),
+            last_tile_entries: None,
         }
     }
 
@@ -194,19 +196,21 @@ impl<F> ModelFeed<F> {
     pub fn with_preview(mut self, preview: Preview) -> Self {
         self.map.get_or_insert_with(MapState::default);
         self.preview = Some(preview);
+        self.last_tile_entries = None;
         self
     }
 
     /// The feed with the client DRLG's near rooms.
     pub fn with_map(mut self) -> Self {
         self.map = Some(MapState::default());
+        self.last_tile_entries = None;
         self
     }
 }
 
 impl<F> ModelFeed<F> {
     /// The unit's position: with a preview, the local player is at its
-    /// predicted position (D2RUST's own, unverified: the walk prediction); otherwise
+    /// predicted position (D2Gamma's own, unverified: the walk prediction); otherwise
     /// [`unit_position`].
     fn position_of(&self, unit: &ClientUnit) -> Result<UnitPosition, String> {
         match (&self.preview, self.local_at) {
@@ -281,30 +285,6 @@ impl<F: ViewSource> ViewSource for ModelFeed<F> {
     ) -> Result<Vec<MapTile>, ViewError> {
         self.inner.map_tiles(world, assets)
     }
-
-    fn tile_blocks(&self, tile: &MapTile) -> Result<Vec<crate::rules::BlockShade>, ViewError> {
-        if let Some(p) = &self.preview {
-            let shades = p.block_shades_of(tile.key);
-            if !shades.is_empty() {
-                return Ok(shades);
-            }
-        }
-        self.inner.tile_blocks(tile)
-    }
-
-    fn tile_light(&self, tile: &MapTile) -> Option<String> {
-        match &self.preview {
-            Some(p) => p.tile_light_of(tile.key),
-            None => self.inner.tile_light(tile),
-        }
-    }
-
-    fn tile_alpha(&self, tile: &MapTile) -> Option<u8> {
-        match &self.preview {
-            Some(p) => p.tile_alpha_of(tile.key),
-            None => self.inner.tile_alpha(tile),
-        }
-    }
 }
 
 impl<F: ViewFeed> ViewFeed for ModelFeed<F> {
@@ -338,6 +318,12 @@ impl<F: ViewFeed> ViewFeed for ModelFeed<F> {
 
     fn set_local_prediction(&mut self, at: Option<(UnitKey, (u32, u32))>) {
         self.local_at = at;
+    }
+
+    fn set_no_digests(&mut self, on: bool) {
+        if let Some(p) = self.preview.as_mut() {
+            p.no_digests = on;
+        }
     }
 
     fn set_local_push(&mut self, pushed: bool) {
@@ -535,13 +521,32 @@ impl<F: ViewFeed> ViewFeed for ModelFeed<F> {
         if self.preview.is_none() {
             return self.inner.prepare(world, assets);
         }
-        let counts = preview::record_counts(self.near_rooms(world)?.as_deref());
-        let entries = match &self.map {
-            Some(m) => preview::entries(m, &counts),
-            None => Vec::new(),
+        let _ = self.near_rooms(world)?;
+        let act = world.palette_act.unwrap_or(0);
+        let key = self.map.as_ref().map(|m| (m.entries_gen(), act));
+        let needs_entries =
+            key.is_some() && (key != self.last_tile_entries || assets.frames.is_empty());
+        let Self {
+            map,
+            preview,
+            last_tile_entries,
+            ..
+        } = self;
+        let preview = preview.as_mut().expect("checked above");
+        let r = match (needs_entries, map.as_ref()) {
+            (true, Some(m)) => {
+                let r = preview.prepare_entries(world, m.iter_entries(), assets);
+                if r.is_ok() {
+                    *last_tile_entries = key;
+                }
+                r
+            }
+            (_, None) => {
+                *last_tile_entries = None;
+                preview.prepare_entries(world, std::iter::empty(), assets)
+            }
+            (false, Some(_)) => preview.prepare_entries(world, std::iter::empty(), assets),
         };
-        let preview = self.preview.as_mut().expect("checked above");
-        let r = preview.prepare(world, &entries, assets);
         self.weather_update(world, assets);
         r
     }
@@ -607,6 +612,7 @@ impl<F: ViewFeed> ViewFeed for ModelFeed<F> {
         let Some(preview) = self.preview.as_mut() else {
             return self.inner.light_frame(world, lights);
         };
+        preview.forget_arts();
         let tables = preview
             .tiles
             .shades(world.palette_act.unwrap_or(0))
@@ -675,13 +681,25 @@ impl<F: ViewFeed> ViewFeed for ModelFeed<F> {
             None => self.inner.tile_art(tile, assets),
         }
     }
+
+    fn tile_art_for(
+        &self,
+        tile: &crate::rules::draw_order::OrderedTile,
+        visible: bool,
+        assets: &ViewAssets,
+    ) -> Result<crate::rules::draw_order::source::TileArt, ViewError> {
+        match &self.preview {
+            Some(p) => Ok(p.tile_art_for(self.map.as_ref(), tile, visible)),
+            None => self.inner.tile_art_for(tile, visible, assets),
+        }
+    }
 }
 
 /// The preview's facts of a unit ([`preview::unit_facts`]); with the
 /// unit tables, the model's facts and the sight test of
 /// ([`unit_facts::sight_gate`]). Where the test
 /// cannot run (no local player, room or level yet), the preview's
-/// "visible" stays (`D2RUST's own, unverified`, the preview).
+/// "visible" stays (`D2Gamma's own, unverified`, the preview).
 fn preview_facts(
     world: &ClientWorld,
     unit: &ClientUnit,

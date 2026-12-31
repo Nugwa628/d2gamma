@@ -36,8 +36,11 @@ use crate::ui::{
     UiInput, UiRoot,
 };
 
+use super::unit_motion::Carry;
 use super::{Unspecified, ViewAssets, ViewError};
+use crate::bridge::world::UnitKey;
 use crate::facts::export::{UI_LINE_REST, UI_LINE_START};
+use crate::ui::draw::UiDrawSink;
 
 /// One sprite of a UI request: an image, or one glyph of laid-out text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -383,7 +386,7 @@ pub fn ui_cel_ops(
 ///   (`ui/text.md` §4.3–§4.5): 0 none, 1–12 PL2 text-colour map `k`
 ///   (`colors`), −18 … −48 light maps 31 … 1 (`shades`); −1 (selected
 ///   unit shift), −2 … −17 (inventory colour variations) and every other
-///   `k` have no map in D2RUST and are errors;
+///   `k` have no map in D2Gamma and are errors;
 /// - `ItemColor { t, c }`: `rules::shading::item_color` (`shading.md`
 ///   §6 r4): no map for `t` 0, 3, 4, ≥ 9 or `c` ≥ 21, else map `c` of
 ///   file `t` (`assets.item_palettes`).
@@ -412,7 +415,7 @@ pub fn ui_remap(
             Ok(Some(shades.light_map((49 + k) as u8)))
         }
         Remap::Palette(k) => Err(fail(format!(
-            "palette argument {k}: no map of the §4.5 block in D2RUST"
+            "palette argument {k}: no map of the §4.5 block in D2Gamma"
         ))),
         Remap::ItemColor { t, c } => {
             let Some((t, c)) = item_color(t, c) else {
@@ -433,7 +436,7 @@ pub fn ui_remap(
 /// The frame set of a rectangle of `w × h` pixels: one frame of index 1
 /// (`rules::blend` GDI draws: the chain turns 1 into the written source).
 pub fn rect_key(w: u32, h: u32) -> FrameSetKey {
-    FrameSetKey::new(format!("d2rust/ui/rect/{w}x{h}"), FramePart::Tile(0)).expect("canonical")
+    FrameSetKey::new(format!("d2gamma/ui/rect/{w}x{h}"), FramePart::Tile(0)).expect("canonical")
 }
 
 /// Makes what the frame's rectangles need resident: the colour rows
@@ -716,15 +719,42 @@ pub struct UiFrame {
     /// [`crate::ui::ui_space`]) or in frame space (a label anchored on
     /// the world, spliced in by the game view).
     pub in_ui_space: Vec<bool>,
+    /// For each of `draws`: what it moves with between ticks.
+    pub carry: Vec<Carry>,
 }
 
 impl UiFrame {
-    /// Puts frame-space draws (labels on the world) in at `at`.
-    pub fn splice_frame_space(&mut self, at: usize, draws: Vec<UiDraw>) {
+    /// Puts frame-space draws in at `at`, all moving with `carry`.
+    pub fn splice_frame_space(&mut self, at: usize, draws: Vec<UiDraw>, carry: Carry) {
         let n = draws.len();
+        self.carry.splice(at..at, std::iter::repeat_n(carry, n));
         self.draws.splice(at..at, draws);
         self.in_ui_space
             .splice(at..at, std::iter::repeat_n(false, n));
+    }
+
+    /// Drops the facts of draws taken off the end of `draws`.
+    pub fn trim(&mut self) {
+        self.in_ui_space.truncate(self.draws.len());
+        self.carry.truncate(self.draws.len());
+    }
+}
+
+/// The panels' draws and what each moves with.
+struct Followed {
+    draws: Vec<UiDraw>,
+    carry: Vec<Carry>,
+    now: Carry,
+}
+
+impl UiDrawSink for Followed {
+    fn push(&mut self, d: UiDraw) {
+        self.draws.push(d);
+        self.carry.push(self.now);
+    }
+
+    fn follow(&mut self, unit: Option<UnitKey>) {
+        self.now = unit.map_or(Carry::Screen, Carry::Unit);
     }
 }
 
@@ -821,14 +851,21 @@ pub fn run_ui_with<L: ServerLink>(
         }
     }
     let sent = root.forward(bridge)?;
-    let mut draws = Vec::new();
+    let mut out = Followed {
+        draws: Vec::new(),
+        carry: Vec::new(),
+        now: Carry::Screen,
+    };
     let world = bridge.world();
     let ctx = UiCtx {
         tick: world.frames,
         world,
         strings,
     };
-    root.draw(&ctx, &mut draws);
+    root.draw(&ctx, &mut out);
+    let Followed {
+        mut draws, carry, ..
+    } = out;
     place_in_frame(&mut draws, space.ui);
     let in_ui_space = vec![true; draws.len()];
     Ok(UiFrame {
@@ -836,6 +873,7 @@ pub fn run_ui_with<L: ServerLink>(
         sent,
         draws,
         in_ui_space,
+        carry,
     })
 }
 
@@ -932,7 +970,7 @@ pub fn world_clicks<L: ServerLink>(
             } => (Kind::RightUp, Some((at.x, at.y))),
             _ => continue,
         };
-        // D2RUST's own, unverified (D1): the preview's hover pick reads the
+        // D2Gamma's own, unverified (D1): the preview's hover pick reads the
         // event position.
         let view = match at {
             Some(p) if view.pick => ClickView { mouse: p, ..view },
@@ -986,7 +1024,7 @@ mod text_tests {
             assert_eq!(t.clip, crate::ui::Rect::new(0, 0, 1068, 600));
         }
         let mut draws = [text(16)];
-        place_in_frame(&mut draws, FrameSize::D2RUST);
+        place_in_frame(&mut draws, FrameSize::D2GAMMA);
         let UiDraw::Text(t) = &draws[0] else {
             unreachable!()
         };

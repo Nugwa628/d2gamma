@@ -65,7 +65,7 @@ fn main() -> anyhow::Result<()> {
     let ticks = run_frames(&mut link, &clock, 25)?;
     println!(
         "{}: {ticks} ticks, saves in {}",
-        rules_name(&mut link)?.unwrap_or_else(|| "D2RUST".into()),
+        rules_name(&mut link)?.unwrap_or_else(|| "D2Gamma".into()),
         saves_dir.display()
     );
     Ok(())

@@ -1,5 +1,5 @@
 //! The item under the mouse for the shop's repair button: a page-0 grid
-//! item or a worn one (D2RUST's own, unverified: the game's repair click
+//! item or a worn one (D2Gamma's own, unverified: the game's repair click
 //! reads the same cell).
 
 use super::{equip_loc, ItemsUi};

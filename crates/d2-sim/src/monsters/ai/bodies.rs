@@ -907,7 +907,7 @@ pub fn sand_raider<W: AiHost + ?Sized>(
     let n = param(cx, u, 0).wrapping_add(1);
     set_param(cx, u, 0, n);
     if n == aip5 {
-        cx.world.start_overlay(u, if blue { 150 } else { 46 });
+        cx.world.start_overlay(game, u, if blue { 150 } else { 46 });
         // `aidel` of the difficulty, a byte read with no game-type gate.
         let aidel = cx
             .tables

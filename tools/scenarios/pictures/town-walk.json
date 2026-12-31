@@ -7,11 +7,11 @@
     "--seed",
     "7",
     "--input",
-    "frame 72; click 700 300"
+    "frame 30; click 700 300"
   ],
   "ticks": [
-    144,
-    147
+    60,
+    62
   ],
   "phases": [
     0,
@@ -20,5 +20,5 @@
     0.75
   ],
   "size": "1280x720",
-  "tick_rate": 60
+  "tick_rate": 25
 }

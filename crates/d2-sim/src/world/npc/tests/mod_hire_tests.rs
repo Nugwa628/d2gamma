@@ -2,7 +2,7 @@
 //! [`NpcProvider::hire_offer`]), with a synthetic provider: its list offers
 //! every even name, each slot on the next NPC-control seed; its offer is
 //! row 3 at level 7 for 123 gold, and name 2002 gets no offer. A provider
-//! without them leaves D2RUST's list and offer.
+//! without them leaves D2Gamma's list and offer.
 
 use std::sync::Arc;
 
@@ -130,6 +130,6 @@ fn the_engines_hire_list_and_offer_are_unchanged() {
         (w.get(PLAYER, stat::GOLD), w.log.clone(), c.seed)
     };
     let o = hire(Ruleset::Original);
-    assert!(o.0 < 10_000, "D2RUST's price was paid");
+    assert!(o.0 < 10_000, "D2Gamma's price was paid");
     assert_eq!(hire(modded(Bare)), o);
 }

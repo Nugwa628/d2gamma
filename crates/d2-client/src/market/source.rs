@@ -1,4 +1,4 @@
-// D2RUST's own: what the market window reads and asks, behind one trait.
+// D2Gamma's own: what the market window reads and asks, behind one trait.
 //! The market's data seam (`docs/plans/server/market-contract.md`, v1).
 //! The window never decides a sale: it sends [`MarketAsk`]s to a
 //! [`MarketSource`] and shows the [`MarketEvent`]s it gets back. The source

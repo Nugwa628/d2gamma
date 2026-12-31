@@ -296,7 +296,7 @@ impl SkillList {
     /// Remove the entry at `i` (assign
     /// with remove 1): the hands that referenced it were re-pointed
     /// first; the indices of later entries shift down. A hand still on
-    /// the entry is cleared (D2RUST: the base game frees it, the client
+    /// the entry is cleared (D2Gamma: the base game frees it, the client
     /// refuses that case; callers select Attack first).
     pub fn remove(&mut self, i: usize) {
         if i >= self.entries.len() {
@@ -316,7 +316,7 @@ impl SkillList {
     ///
     /// TODO(0x94 entries):
     /// which entries the sender takes, in which order and which level it
-    /// writes are not stated. D2RUST's own, unverified: the native entries in
+    /// writes are not stated. D2Gamma's own, unverified: the native entries in
     /// list order with their base level (capped at 0xFF), which is what
     /// the measured joins carry for level-1 characters (test vectors:
     /// skill 0 and the class's start skills, each level 1).
@@ -324,11 +324,11 @@ impl SkillList {
     /// The base game sends it from the skills section's load, before
     /// the worn items are placed, so the list holds no entry their stat
     /// callbacks add yet (base 0, the 0x21 that follow);
-    /// D2RUST builds it after the items, so those base-0 entries are left
+    /// D2Gamma builds it after the items, so those base-0 entries are left
     /// out (measured with an oskill item worn, frame 1: 10 entries, no
     /// oskill).
     pub fn base_levels(&self) -> Vec<(u16, u8)> {
-        // D2RUST's own, unverified
+        // D2Gamma's own, unverified
         self.entries
             .iter()
             .filter(|e| e.owner == NATIVE && e.base > 0)

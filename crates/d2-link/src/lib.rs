@@ -1,6 +1,6 @@
 //! `d2-link`: the game-server link (multiplayer v2, contracts 11.2), the
-//! part both server programs share. A game server (`d2rust-node`) connects
-//! out to its main server (`d2rust-realm`) over QUIC with ALPN
+//! part both server programs share. A game server (`d2gamma-node`) connects
+//! out to its main server (`d2gamma-realm`) over QUIC with ALPN
 //! [`d2_quic::NODE_ALPN`]; both ends pin the other's certificate.
 //!
 //! - [`control`]: the control stream as typed halves: [`LinkTx`] sends
@@ -10,7 +10,7 @@
 //! - [`Versions`]: what must match for a game server to link: version,
 //!   protocol, tick rate, game and game-data hash.
 //! - [`bundle`]: the small file an official game server is given when it
-//!   is added (`d2rust-realm --add-node`).
+//!   is added (`d2gamma-realm --add-node`).
 //! - [`Lease`], [`NodeId`], [`PlayerId`]: the realm's ids, from
 //!   `d2-tickets` (a seat's saves and its join ticket name its lease).
 //! - [`welcome_keys`], [`ticket_keys`]: the join tickets' public keys as
@@ -95,7 +95,7 @@ pub struct Versions {
     pub version: String,
     pub protocol: u32,
     pub tick_rate: u32,
-    /// The mod realm (`d2rust` for the plain game).
+    /// The mod realm (`d2gamma` for the plain game).
     pub game: String,
     pub data_hash: [u8; 32],
 }
@@ -216,7 +216,7 @@ mod tests {
             version: "0.1.2.0".into(),
             protocol: 4,
             tick_rate: 25,
-            game: "d2rust".into(),
+            game: "d2gamma".into(),
             data_hash: [1; 32],
         }
     }

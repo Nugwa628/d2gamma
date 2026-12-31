@@ -38,7 +38,7 @@ use crate::{
 };
 
 /// The application protocol of the game-server link.
-pub const NODE_ALPN: &[u8] = b"d2rust-node/1";
+pub const NODE_ALPN: &[u8] = b"d2gamma-node/1";
 
 /// Which connections a [`QuicServer`] takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

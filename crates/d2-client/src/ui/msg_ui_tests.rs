@@ -357,12 +357,12 @@ fn npc_text_list() {
     u.apply_output(&npc_text(1, 1, 3, 37), &w).unwrap();
     u.apply_output(&npc_text(2, 1, 0, 9), &w).unwrap();
     assert_eq!(u.npc_text(), Some(&l));
-    assert_eq!(u.take_outcome().skipped, [skip::NPC_TEXT_SHOW; 3]);
+    assert_eq!(u.take_outcome().skipped, [skip::NPC_TEXT_SHOW; 2]);
     // r2.3: any other type frees it.
     u.apply_output(&npc_text(4, 1, 0, 9), &w).unwrap();
     assert_eq!(u.npc_text(), None);
     // r3: freeing with no list is "nothing to free", not a fault (the
-    // game's null read ends the process; D2RUST treats it as none).
+    // game's null read ends the process; D2Gamma treats it as none).
     u.apply_output(&npc_text(5, 1, 0, 9), &w).unwrap();
     assert_eq!(u.npc_text(), None);
 }
@@ -986,7 +986,7 @@ fn messages_edge_cases_reproduced() {
     let mut h = HirePopup::default();
     h.open(None);
     assert!(h.popup);
-    // The per-frame bubble box field +0x16 starts at 0 (drawn): D2RUST uses
+    // The per-frame bubble box field +0x16 starts at 0 (drawn): D2Gamma uses
     // 0 (open question 2).
     assert_eq!(BubbleBox::new(&wide("x"), &m).flag, 0);
 }

@@ -372,7 +372,8 @@ impl<C: PathWorld + WalkUnits + ?Sized> Walk<'_, C> {
     /// past that corner instead, when the footprint fits there: the unit is
     /// placed where the line enters that cell. The test reads the line, not
     /// where a tick's step happens to end, so every tick rate walks the same
-    /// cells. When the step (ending at `end`) stops before the line reaches
+    /// cells. At the base rate a unit stops at the corner instead, on the
+    /// centre of its last free cell. When the step (ending at `end`) stops before the line reaches
     /// the diagonal cell, the unit slides along the refused cell's edge as
     /// far as the step goes and enters the diagonal cell in a later tick, so
     /// no tick moves it further than its step. `None`: no graze, the diagonal cell is blocked
@@ -389,6 +390,9 @@ impl<C: PathWorld + WalkUnits + ?Sized> Walk<'_, C> {
         cc: Point,
         nc: Point,
     ) -> Result<Option<(u32, u32)>, WalkError> {
+        if self.c.tick_rate().is_base() {
+            return Ok(None);
+        }
         // One axis changes (`a`), the line also runs along the other (`b`).
         let x_step = nc.x != cc.x;
         if x_step == (nc.y != cc.y) {

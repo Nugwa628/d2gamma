@@ -49,7 +49,7 @@ pub enum ActTail {
 /// The per-kind init and free routines other specs own (table).
 #[allow(unused_variables)]
 pub trait LifecycleHooks: UnitHooks {
-    /// The rest of the per-kind init after D2RUST's part (players:
+    /// The rest of the per-kind init after D2Gamma's part (players:
     /// Unless mode 17; monsters; objects: data;
     /// items; tiles), then the path settings of step 8. Provider: the
     /// kind's module.
@@ -113,6 +113,11 @@ pub trait LifecycleHooks: UnitHooks {
         Vec::new()
     }
 
+    /// Live summoned pets belonging to `player` (from the pet lists).
+    fn player_pets(&self, game: &crate::game::Game, player: UnitId) -> Vec<UnitId> {
+        Vec::new()
+    }
+
     /// The Town Portal cast,
     /// word 1 of item-use entry 2,
     /// asked by the item use of a call that holds
@@ -135,13 +140,27 @@ pub trait LifecycleHooks: UnitHooks {
     /// the kind.
     fn free_kind(&mut self, sim: &mut Sim<'_>, unit: UnitId) {}
 
-    /// A mod game's skill reset of `player`, asked before D2RUST's own
+    /// A mod game's skill reset of `player`, asked before D2Gamma's own
     /// (the NPC respec and the reset item): true when the mod did it.
     /// Provider: the host of the skill use view; the default (false)
-    /// keeps D2RUST's own.
+    /// keeps D2Gamma's own.
     fn mod_respec(&mut self, sim: &mut Sim<'_>, player: UnitId) -> bool {
         false
     }
+
+    fn reset_player_skills(&mut self, sim: &mut Sim<'_>, player: UnitId) -> bool {
+        false
+    }
+
+    fn reset_player_stats(&mut self, sim: &mut Sim<'_>, player: UnitId) -> bool {
+        false
+    }
+
+    fn take_skill_list(&mut self, player: UnitId) -> Option<crate::skills::list::SkillList> {
+        None
+    }
+
+    fn put_skill_list(&mut self, player: UnitId, list: crate::skills::list::SkillList) {}
 
     /// The monster of `class` created near `near`
     /// (the spawn `(game, near, class, mode, 4, 0)`, step
@@ -252,7 +271,7 @@ pub trait LifecycleHooks: UnitHooks {
 
     /// The rules the game runs under; the
     /// items formulas read a mod game's functions from them. Default:
-    /// D2RUST's own.
+    /// D2Gamma's own.
     fn rules(&self) -> &crate::rules::Ruleset {
         &crate::rules::ORIGINAL
     }

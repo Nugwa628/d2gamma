@@ -3,7 +3,7 @@
 //! recorded as [`MusicEvent`]s. Plain Rust (no Bevy, no I/O except the
 //! injected [`FileSource`]); the Bevy edge pulls samples with
 //! [`FrontMusic::fill`] (`app::front_host`). Out of game there is no tick
-//! rule: the random source is D2RUST's own.
+//! rule: the random source is D2Gamma's own.
 
 use std::sync::Arc;
 
@@ -102,7 +102,7 @@ struct Host<'a> {
 
 impl JukeboxHost for Host<'_> {
     fn rand(&mut self) -> u32 {
-        // D2RUST's own source: an LCG step, the high bits.
+        // D2Gamma's own source: an LCG step, the high bits.
         *self.rng = self.rng.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         (*self.rng >> 16) & 0x7FFF
     }

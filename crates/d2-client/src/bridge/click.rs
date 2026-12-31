@@ -7,7 +7,7 @@
 //! What the model does not hold yet is answered by a stated reading,
 //! each marked:
 //! - no hover model (hover): the play
-//!   preview hovers monsters near the click ([`super::combat`], D2RUST's own,
+//!   preview hovers monsters near the click ([`super::combat`], D2Gamma's own,
 //!   unverified); hostility and melee range are its answers too;
 //! - no client path record: see [`ModelClick::walk_path`];
 //! - [`ModelClick::skill_row`] reads the client `skills` rows' flag
@@ -45,7 +45,7 @@ pub struct ClickView {
     /// UI 9 (game menu) open.
     pub game_menu_open: bool,
     /// The `play` preview picks the hover target ([`super::hover::pick`],
-    /// D2RUST's own, unverified); `false`: no hover model (strict).
+    /// D2Gamma's own, unverified); `false`: no hover model (strict).
     pub pick: bool,
     /// The frame's shake `(dx, dy)` (the frame
     /// anchor's): the pick inverts the shaken camera.
@@ -56,13 +56,13 @@ pub struct ClickView {
     /// a press sees the cursor of the pass before it, and a press posted in
     /// the same pass as its move is a point click. `None`: the pick
     /// reads the click's own
-    /// position (strict tests, D2RUST's own).
+    /// position (strict tests, D2Gamma's own).
     pub prev_hover: Option<Option<UnitKey>>,
     /// The local player's mode while the preview prediction moves it
     /// (`Predict::mode`: 2 / 3 / 6). The base game's walk request sets the
     /// player's mode at once, which the held-walk gate reads;
     /// the model's own mode only follows the server's message. `None`:
-    /// the model's mode. D2RUST's own, unverified.
+    /// the model's mode. D2Gamma's own, unverified.
     pub local_mode: Option<u32>,
     /// The local player's class walk / run speeds: with them the walk
     /// click computes the client path ([`ModelClick::walk_path`]); `None`
@@ -77,7 +77,7 @@ pub struct ModelClick<'a> {
     pub view: ClickView,
     /// The local player's predicted precise position (16.16 sub-tiles,
     /// [`super::predict::Predict::position`]); `None`: the model's cell.
-    /// D2RUST's own plumbing. In the preview the server sends the walker
+    /// D2Gamma's own plumbing. In the preview the server sends the walker
     /// nothing, so the model cell stays at the walk's start while the view
     /// follows the prediction; the camera and the walk clamp read the
     /// prediction so a click lands where the player sees it. The
@@ -241,7 +241,7 @@ impl ClickWorld for ModelClick<'_> {
     fn hover(&self) -> Option<UnitKey> {
         // TODO: no hover model;
         // The preview's pick (any unit under the cursor, screen space) and,
-        // without it, the monster hover; both D2RUST's own, unverified.
+        // without it, the monster hover; both D2Gamma's own, unverified.
         if let Some(h) = self.view.prev_hover {
             return h;
         }
@@ -321,7 +321,7 @@ impl ClickWorld for ModelClick<'_> {
     fn skill_row(&self, id: u16) -> Option<SkillRowFacts> {
         // The client `skills` row when the table has it; otherwise the
         // preview's flag-less row (a click on a picked
-        // unit takes the unit path). D2RUST's own, unverified (the preview).
+        // unit takes the unit path). D2Gamma's own, unverified (the preview).
         super::combat::row_facts(self.inputs, id)
             .or_else(|| self.view.pick.then(SkillRowFacts::default))
     }
@@ -455,7 +455,7 @@ impl ClickWorld for ModelClick<'_> {
     /// (returns 0 for a null path room or target room, or a
     /// target ≥ 100 sub-tiles off). Without the DRLG, the class speeds or
     /// the player's position (callers without a model) the raw point is
-    /// sent: D2RUST's own, the base game always holds them.
+    /// sent: D2Gamma's own, the base game always holds them.
     fn walk_path(&self, x: i32, y: i32) -> Option<(i32, i32)> {
         let (Some(speeds), Some(t), Some(drlg), Some((px, py))) = (
             self.view.speeds,
@@ -741,6 +741,18 @@ pub fn pending_step(
     Ok((PendStep::Act, outputs))
 }
 
+fn melee_unit_size(inputs: &ModelInputs, c: &super::world::ClientUnit) -> i32 {
+    match c.key.unit_type {
+        super::world::MONSTER => inputs
+            .tables
+            .monsters
+            .get(c.class as usize)
+            .and_then(|r| r.as_ref())
+            .map_or(0, |r| i32::from(r.size_x)),
+        _ => super::objects::unit_size(c, &inputs.objclient.rows),
+    }
+}
+
 /// The unit distance between `u` and the local player at
 /// `own` (16.16 sub-tiles); `i32::MAX` without either.
 fn local_unit_distance(
@@ -749,36 +761,69 @@ fn local_unit_distance(
     own: Option<(u32, u32)>,
     u: UnitKey,
 ) -> i32 {
-    let size = |c: &super::world::ClientUnit| match c.key.unit_type {
-        super::world::MONSTER => inputs
-            .tables
-            .monsters
-            .get(c.class as usize)
-            .and_then(|r| r.as_ref())
-            .map_or(0, |r| i32::from(r.size_x)),
-        _ => super::objects::unit_size(c, &inputs.objclient.rows),
-    };
     match (world.units.get(&u), world.local(), own) {
         (Some(u), Some(p), Some((x, y))) => super::objects::unit_distance_at(
             u.cell(),
-            size(u),
+            melee_unit_size(inputs, u),
             ((x >> 16) as u16, (y >> 16) as u16),
-            size(p),
+            melee_unit_size(inputs, p),
         ),
         _ => i32::MAX,
     }
 }
 
-/// The melee range test for the local player at `own`:
-/// the unit distance against the weapon reach plus 1 (plus 1 more when
-/// U moves); a distance below 1 is in range at once.
-/// PROVISIONAL (the preview): the line test (mask 0x804) reads the
-/// client collision, which the model does not hold; it reads clear (as
-/// `ClickWorld::clear`); settled by the packets of a melee click across
-/// a door line. The Tentacle test of step 2 is not applied: settled by
-/// the `monstats.txt` BaseId rows 258 / 261 (tentacle1, tentaclehead1).
-/// Without the item tables or a distance the test reads "in range" (the
-/// preview's old answer).
+fn melee_line_blocked(
+    world: &ClientWorld,
+    inputs: &ModelInputs,
+    own: Option<(u32, u32)>,
+    u: UnitKey,
+) -> bool {
+    let (Some(d), Some(p), Some(target), Some((ox, oy))) =
+        (world.drlg.as_ref(), world.local(), world.units.get(&u), own)
+    else {
+        return false;
+    };
+    let (ax, ay) = ((ox >> 16) as i32, (oy >> 16) as i32);
+    let room_of = |key: UnitKey, x: i32, y: i32| {
+        world
+            .room_units
+            .room_of(key)
+            .and_then(|r| d.drlg.active_room(r).map(|a| a.id))
+            .or_else(|| {
+                d.drlg
+                    .active_rooms()
+                    .into_iter()
+                    .find(|&(_, r)| {
+                        d.drlg
+                            .active_room(r)
+                            .is_some_and(|a| a.subtiles.contains(x, y))
+                    })
+                    .map(|(id, _)| id)
+            })
+    };
+    let a = d2_sim::path::line::LineUnit {
+        room: room_of(p.key, ax, ay),
+        x: ax,
+        y: ay,
+        size: melee_unit_size(inputs, p),
+    };
+    let (tx, ty) = target.cell();
+    let (bx, by) = (i32::from(tx), i32::from(ty));
+    let b = d2_sim::path::line::LineUnit {
+        room: room_of(u, bx, by),
+        x: bx,
+        y: by,
+        size: melee_unit_size(inputs, target),
+    };
+    d2_sim::path::line::units_line_blocked(
+        &super::client_missiles::MissileRooms(&d.drlg, &world.objclient.unit_grids),
+        &a,
+        &b,
+        d2_sim::combat::range::MELEE_LINE_MASK as u16,
+    )
+}
+
+/// Melee range test for the local player at `own`, checking unit distance and the 0x804 collision line.
 pub fn melee_in_reach_at(
     world: &ClientWorld,
     inputs: &ModelInputs,
@@ -811,7 +856,7 @@ pub fn melee_in_reach_at(
         super::world::MONSTER => matches!(c.mode, 2 | 0xF),
         _ => false,
     });
-    d <= reach + 1 + i32::from(moving)
+    d <= reach + 1 + i32::from(moving) && !melee_line_blocked(world, inputs, own, u)
 }
 
 /// The local player's position as the server last placed it: the precise
@@ -958,7 +1003,7 @@ mod tests {
     #[test]
     fn a_click_maps_to_the_rounded_subtile() {
         let cam = Camera::new(
-            FrameSize::D2RUST,
+            FrameSize::D2GAMMA,
             OpenMode::NONE,
             ClientPos { x: 10320, y: 72816 },
             (0, 0),
@@ -1001,11 +1046,11 @@ mod tests {
 
     fn view(mouse: (i32, i32)) -> ClickView {
         ClickView {
-            size: FrameSize::D2RUST,
-            ui: crate::ui::ui_space::UiSpace::identity(FrameSize::D2RUST),
+            size: FrameSize::D2GAMMA,
+            ui: crate::ui::ui_space::UiSpace::identity(FrameSize::D2GAMMA),
             open_mode: 0,
-            right_panel_bottom: FrameSize::D2RUST.play_height(),
-            skill_y_limit: FrameSize::D2RUST.skill_y_limit(),
+            right_panel_bottom: FrameSize::D2GAMMA.play_height(),
+            skill_y_limit: FrameSize::D2GAMMA.skill_y_limit(),
             mouse,
             game_menu_open: false,
             pick: false,
@@ -1071,7 +1116,7 @@ mod tests {
     #[test]
     fn the_skill_code_bound_is_h_minus_49() {
         // − 0x31, 9 rows above the panel.
-        assert_eq!(FrameSize::D2RUST.skill_y_limit(), 600 - 49);
+        assert_eq!(FrameSize::D2GAMMA.skill_y_limit(), 600 - 49);
         assert_eq!(FrameSize::LOW.skill_y_limit(), 480 - 49);
         assert_eq!(view((0, 0)).skill_y_limit, 551);
     }
@@ -1166,7 +1211,7 @@ mod tests {
         let player = crate::rules::camera::moving_to_client(px, py);
         assert_eq!(
             shaken,
-            Camera::new(FrameSize::D2RUST, OpenMode::NONE, player, (3, -5))
+            Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, player, (3, -5))
         );
         assert_ne!(shaken, cam((0, 0)));
         // A pixel whose world point the shake moves: the click's world
@@ -1186,13 +1231,13 @@ mod tests {
         // Client (sx + cx_u - shift_x, sy + cy_u).
         let cam = |x, y| {
             Camera::new(
-                FrameSize::D2RUST,
+                FrameSize::D2GAMMA,
                 OpenMode::NONE,
                 crate::rules::camera::ClientPos { x, y },
                 (0, 0),
             )
         };
-        let (w, h) = (FrameSize::D2RUST.width, FrameSize::D2RUST.height);
+        let (w, h) = (FrameSize::D2GAMMA.width, FrameSize::D2GAMMA.height);
         let shift = cam(0, 0).view.shift_x;
         let want = |x: i32, y: i32| ((x + 2 * y) >> 5, (2 * y - x) >> 5);
         for (px, py) in [(0, 0), (16, 0), (-40, -24), (7, -3)] {
@@ -1691,5 +1736,134 @@ mod tests {
         );
         assert_eq!(c.distance(item), d);
         assert!(d > 4, "{d}");
+    }
+
+    #[test]
+    fn melee_reach_rejects_target_across_wall() {
+        use crate::bridge::drlg::{ClientDrlg, DrlgSource};
+        use crate::bridge::item_lists::{ItemProp, ItemTablesRef, StreamProps};
+        use crate::bridge::world::{MonsterClass, MONSTER};
+        use d2_sim::drlg::collision::bits;
+        use d2_sim::drlg::room::LinkAt;
+        use d2_sim::drlg::tiles::cell;
+        use d2_sim::drlg::{
+            CellGrid, CollisionGrid, Drlg, DrlgData, DrlgError, DrlgRoomId, GridPass, LevelDef,
+            LevelIdx, LevelTypes, RoomGrids, RoomKind, TileInfo, TileRect,
+        };
+        use std::sync::Arc;
+
+        struct OneRoom;
+        impl LevelTypes for OneRoom {
+            fn generate(
+                &mut self,
+                drlg: &mut Drlg,
+                _: &DrlgData,
+                level: LevelIdx,
+            ) -> Result<(), DrlgError> {
+                if drlg.level(level).id == 1 {
+                    let r = drlg.alloc_room(level, RoomKind::Preset, TileRect::new(16, 16, 8, 8));
+                    drlg.room_mut(r).dt1_mask = 1;
+                    drlg.link_room(r, LinkAt::Tail);
+                }
+                Ok(())
+            }
+            fn room_grids(
+                &mut self,
+                drlg: &mut Drlg,
+                _: &DrlgData,
+                room: DrlgRoomId,
+            ) -> Result<RoomGrids, DrlgError> {
+                let r = drlg.room(room).rect;
+                let mut g = CellGrid::new(r.w as usize + 1, r.h as usize + 1);
+                for y in 0..=r.h as usize {
+                    for x in 0..=r.w as usize {
+                        g.set(x, y, cell::FLOOR);
+                    }
+                }
+                Ok(RoomGrids {
+                    passes: vec![GridPass {
+                        cells: g,
+                        orientation: None,
+                        fill_blanks: false,
+                    }],
+                    ..RoomGrids::default()
+                })
+            }
+        }
+        struct FloorTiles(Vec<TileInfo>);
+        impl d2_sim::drlg::TileSource for FloorTiles {
+            fn dt1(&self, _: &[u8]) -> Option<&[TileInfo]> {
+                Some(&self.0)
+            }
+        }
+        struct NoWeapon;
+        impl StreamProps for NoWeapon {
+            fn props(&self, _: &[u8]) -> (Vec<ItemProp>, bool) {
+                (Vec::new(), false)
+            }
+        }
+
+        let mut data = DrlgData {
+            levels: vec![LevelDef::default(); 2],
+            ..DrlgData::default()
+        };
+        data.levels[1].drlg_type = 2;
+        data.levels[1].level_type = 1;
+        data.levels[1].size = [(8, 8); 3];
+        let mut files = vec![Vec::new(); 32];
+        files[0] = b"floor.dt1".to_vec();
+        data.lvltypes = vec![vec![Vec::new(); 32], files];
+        let tile = |orientation: u32, rarity: u32| TileInfo {
+            orientation,
+            main: 0,
+            sub: 0,
+            rarity,
+            material: 0x10,
+            subtile_flags: [0; 25],
+            roof_height: 0,
+            height: 0,
+            light_direction: 3,
+        };
+        let src = DrlgSource {
+            data: Arc::new(data),
+            tiles: Arc::new(FloorTiles(vec![tile(0, 1), tile(1, 0), tile(10, 0)])),
+            types: Arc::new(|| Box::new(OneRoom)),
+        };
+        let mut drlg = ClientDrlg::build(&src, 0, 1, 0).unwrap();
+        drlg.set_in_sight(1, 16, 16, None).unwrap();
+        drlg.client_update(false).unwrap();
+        let (room_id, drlg_room) = drlg.drlg.active_rooms()[0];
+        let sub = drlg.drlg.active_room(drlg_room).unwrap().subtiles;
+
+        let mut w = world();
+        w.item_tables = ItemTablesRef(Some(Arc::new(NoWeapon)));
+        w.drlg = Some(drlg);
+        let p = w.local_player.unwrap();
+        w.units.get_mut(&p).unwrap().position = Some((100, 104));
+        w.room_units.place(p, Some(drlg_room));
+        let mon = UnitKey::new(MONSTER, 218);
+        let mut m = ClientUnit::new(mon);
+        m.position = Some((102, 100));
+        m.mode = 2;
+        m.class = 0;
+        w.units.insert(mon, m);
+        w.room_units.place(mon, Some(drlg_room));
+        let mut inputs = ModelInputs::default();
+        inputs.tables.monsters = vec![Some(MonsterClass {
+            size_x: 3,
+            ..MonsterClass::default()
+        })];
+
+        let own = Some((100u32 << 16, 104u32 << 16));
+        assert!(melee_in_reach_at(&w, &inputs, own, mon));
+        let mut grid = CollisionGrid::new(sub);
+        for x in sub.x..sub.x + sub.w {
+            if let Some(cell) = grid.get_mut(x, 102) {
+                *cell |= bits::WALL | bits::MISSILE_BARRIER;
+            }
+        }
+        w.objclient.unit_grids.insert(room_id, grid);
+        assert!(!melee_in_reach_at(&w, &inputs, own, mon));
+        assert!(out_of_reach(&w, &inputs, mon, own));
     }
 }

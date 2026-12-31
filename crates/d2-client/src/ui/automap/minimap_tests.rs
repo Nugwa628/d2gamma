@@ -11,7 +11,7 @@ use crate::ui::automap::markers::MarkerSubject;
 
 const FRAMES: [FrameSize; 4] = [
     FrameSize::PLAY,
-    FrameSize::D2RUST,
+    FrameSize::D2GAMMA,
     FrameSize::LOW,
     FrameSize {
         width: 1068,

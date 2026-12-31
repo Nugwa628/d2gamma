@@ -41,7 +41,7 @@ pub struct Cel<'a> {
     /// 4 multiplicative, 6 max-component (through the PL2 tables).
     pub mode: u8,
     /// Whether the draw mode goes through the PL2 tables; `false` writes
-    /// the index whatever the mode (D2RUST's own boxes).
+    /// the index whatever the mode (D2Gamma's own boxes).
     pub tables: bool,
     /// The colour map each image index goes through first (text colours,
     /// paper-doll colours). Never applied to a solid.

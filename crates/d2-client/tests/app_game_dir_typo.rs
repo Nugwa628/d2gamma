@@ -27,7 +27,7 @@ fn a_mistyped_game_dir_is_an_error_naming_it() {
             .arg(&error_file)
             .args(["--mute", "play", "--game-dir"])
             .arg(&game_dir)
-            .env("D2RUST_LOG_DIR", dir.join("logs"))
+            .env("D2GAMMA_LOG_DIR", dir.join("logs"))
             .env("D2_GAME_DIR", &dir)
             .output()
             .unwrap();

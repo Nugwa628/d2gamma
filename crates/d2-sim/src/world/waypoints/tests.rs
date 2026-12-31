@@ -222,7 +222,7 @@ pub(super) const ROOM_DEST: RoomId = RoomId(9);
 #[derive(Default)]
 pub(super) struct Fake {
     pub(super) frame: i32,
-    /// The game's town levels; `None`: D2RUST's act towns.
+    /// The game's town levels; `None`: D2Gamma's act towns.
     pub(super) towns: Option<crate::drlg::TownLevels>,
     pub(super) difficulty: u8,
     pub(super) records: BTreeMap<UnitId, WaypointRecords>,

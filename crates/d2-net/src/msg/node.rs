@@ -1,8 +1,8 @@
 //! The game-server link's messages (kinds 0x80-0x9D, contracts 11.3, and
 //! the item transfers 0xD0-0xD4, [`super::transfer`]):
-//! what a game server (`d2rust-node`) and the main server
-//! (`d2rust-realm`) say on the link's control stream (ALPN
-//! `d2rust-node/1`). They never appear on a player's connection.
+//! what a game server (`d2gamma-node`) and the main server
+//! (`d2gamma-realm`) say on the link's control stream (ALPN
+//! `d2gamma-node/1`). They never appear on a player's connection.
 //!
 //! - [`NodeToRealm`]: the game server's messages (N→R).
 //! - [`RealmToNode`]: the main server's messages (R→N).
@@ -141,9 +141,9 @@ pub fn valid_game_id(id: &str) -> bool {
 /// What kind of game server a link is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeKind {
-    /// Run by the owner, added with `d2rust-realm --add-node`.
+    /// Run by the owner, added with `d2gamma-realm --add-node`.
     Official = 0,
-    /// Started by a player's game client (`d2rust-node --host`).
+    /// Started by a player's game client (`d2gamma-node --host`).
     PlayerHosted = 1,
 }
 

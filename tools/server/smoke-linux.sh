@@ -7,7 +7,7 @@
 # library the programs need but Debian's base system lacks shows up here. It unpacks the
 # package to a temporary folder and checks that:
 #   - every program in bin/ answers --version with the package's VERSION;
-#   - [program] (default d2rust-realm, the main server) makes its identity, passes --check, starts on a loopback
+#   - [program] (default d2gamma-realm, the main server) makes its identity, passes --check, starts on a loopback
 #     port with the given game data, prints its `ready ...` line within $SMOKE_WAIT s (default
 #     180), and on SIGTERM exits 0.
 # Needs only sh, tar, gzip and coreutils. Exit 0 = passed. Everything it makes is removed.
@@ -15,7 +15,7 @@ set -eu
 [ $# -ge 2 ] || { sed -n 2,4p "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 PKG=$1
 GAME=$2
-PROGRAM=${3:-d2rust-realm}
+PROGRAM=${3:-d2gamma-realm}
 WAIT=${SMOKE_WAIT:-180}
 [ -f "$PKG" ] || { echo "smoke: no package $PKG" >&2; exit 2; }
 [ -d "$GAME" ] || { echo "smoke: no game data folder $GAME" >&2; exit 2; }

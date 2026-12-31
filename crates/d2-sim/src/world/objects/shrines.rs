@@ -172,7 +172,7 @@ pub trait ShrineWorld: ObjectWorld {
 
     /// P's backpack gems (item type 20) in inventory walk order with their
     /// better-gem codes (items / inventory spec).
-    fn backpack_gems(&self, player: UnitId) -> Vec<Gem> {
+    fn backpack_gems(&mut self, player: UnitId) -> Vec<Gem> {
         Vec::new()
     }
     /// Remove `item` from P's inventory and free it (inventory spec).

@@ -1,4 +1,4 @@
-// D2RUST's own: the shared stash's moves on a local player's items.
+// D2Gamma's own: the shared stash's moves on a local player's items.
 //! What single player's shared stash does to the character in the
 //! in-process game: an item of the inventory (page 0, never equipped,
 //! never the cube) or the cursor lifted off as its save bytes, an item

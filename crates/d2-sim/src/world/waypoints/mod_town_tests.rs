@@ -33,7 +33,7 @@ fn a_travel_to_a_mod_town_arrives_on_the_town_tile() {
     assert_eq!(travel(Some(mod_towns), 1)[2], "warp 1 0");
 }
 
-/// D2RUST's towns: level 1 is a town, level 3 is not.
+/// D2Gamma's towns: level 1 is a town, level 3 is not.
 #[test]
 fn original_towns_are_unchanged() {
     assert_eq!(travel(None, 3)[2], "warp 3 0");

@@ -177,8 +177,13 @@ pub(crate) fn tips_with(items: ItemTables) -> ItemTips {
             (tid::NAME_MAGIC, "%0 %1 %2"),
             (tid::NAME_SET, "%0"),
             (tid::COST, "Cost: "),
+            (tid::SELL, "Sell value: "),
+            (tid::REPAIR_COST, "Repair cost: "),
             (tid::NOT_TRADED, "Item cannot be traded here."),
             (tid::CANNOT_REPAIR, "This item cannot be repaired."),
+            (tid::TO, "to"),
+            (tid::ONE_HAND, "One-Hand Damage:"),
+            (tid::TWO_HAND, "Two-Hand Damage:"),
         ]
         .map(|(k, v)| (k, u16s(v)))
         .into(),

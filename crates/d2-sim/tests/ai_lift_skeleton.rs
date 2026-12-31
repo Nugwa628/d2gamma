@@ -1,4 +1,4 @@
-// D2RUST's own: mod-kit tooling.
+// D2Gamma's own: mod-kit tooling.
 //! The lifted Skeleton AI (`templates/ai-lift-skeleton`) is a mod folder whose `ai.toml` reads and holds the graph of AI row
 //! 2.
 

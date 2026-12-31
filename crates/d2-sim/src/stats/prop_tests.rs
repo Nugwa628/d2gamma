@@ -388,7 +388,7 @@ impl Machine {
                     .filter(|&c| self.lists.expire(c) - i32::from(frame == 0) <= frame)
                     .collect();
                 // An expired extended list: endless in the base game (edge case
-                // 4); D2RUST stops at it with an error, after freeing the
+                // 4); D2Gamma stops at it with an error, after freeing the
                 // plain due lists before it in the chain.
                 let blocker = due.iter().copied().find(|&c| self.lists.is_extended(c));
                 freed = due

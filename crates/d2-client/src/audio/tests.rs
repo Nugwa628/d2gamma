@@ -515,7 +515,7 @@ fn scripted_voice_set_golden_hash() {
 }
 
 const GOLDEN_MIX: u64 = 0xee78_5cfa_df1b_00f9;
-const GOLDEN_LOG: u64 = 0x5c67_3723_7866_7100;
+const GOLDEN_LOG: u64 = 0x2662_b1c1_3c87_2ba9;
 
 fn fnv1a_bytes(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -570,10 +570,10 @@ fn decoder_streams_engine_blocks_without_a_device() {
 
 #[test]
 fn audio_log_header() {
-    assert_eq!(header(), r#"{"format":"d2rust-audio-log","version":1}"#);
+    assert_eq!(header(), r#"{"format":"d2gamma-audio-log","version":1}"#);
     assert_eq!(
         VoiceLog::default().to_jsonl(),
-        "{\"format\":\"d2rust-audio-log\",\"version\":1}\n"
+        "{\"format\":\"d2gamma-audio-log\",\"version\":1}\n"
     );
 }
 

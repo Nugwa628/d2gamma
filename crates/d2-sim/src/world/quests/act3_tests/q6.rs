@@ -680,6 +680,47 @@ fn durance_warp_opens_both() {
     assert_eq!(f.log(), ["mode 80 1", "mode 81 2"]);
 }
 
+// The portal to Hell takes only a player who has killed Mephisto: it grants
+// the way to Act IV, unlocks the fortress waypoint, then moves the player.
+#[test]
+fn hellgate_operate() {
+    let (mut ctl, mut f, _) = setup();
+    f.f.unit_levels.insert(GATE_U, 102);
+    f.f.objects.insert(GATE_U, (0x50, 342, 2));
+    act3::hellgate_operate(&mut ctl, &mut f, GATE_U, P1);
+    assert!(f.log().is_empty());
+    f.p(P1).quests.flags[0].set(22, 0);
+    // Closed: nothing.
+    f.f.objects.insert(GATE_U, (0x50, 342, 0));
+    act3::hellgate_operate(&mut ctl, &mut f, GATE_U, P1);
+    assert!(f.log().is_empty());
+    f.f.objects.insert(GATE_U, (0x50, 342, 2));
+    f.f.sent.clear();
+    act3::hellgate_operate(&mut ctl, &mut f, GATE_U, P1);
+    let fl = f.flags(P1);
+    assert!(fl.get(18, 0) && fl.get(18, 13) && fl.get(23, 0) && fl.get(23, 13));
+    assert_eq!(f.f.sent.last().unwrap().1, [0x61, 4]);
+    let p = P1.0;
+    let log = f.log();
+    assert_eq!(
+        log[log.len() - 2..],
+        [format!("waypoint {p} 103 0"), format!("warp {p} 103 0")]
+    );
+    // Again: the move alone.
+    f.f.log.clear();
+    act3::hellgate_operate(&mut ctl, &mut f, GATE_U, P1);
+    assert_eq!(
+        f.log(),
+        [format!("waypoint {p} 103 0"), format!("warp {p} 103 0")]
+    );
+    // From the Outer Steppes the Durance side opens and nobody moves.
+    f.f.log.clear();
+    f.f.unit_levels.insert(GATE_U, 104);
+    act3::hellgate_operate(&mut ctl, &mut f, GATE_U, P1);
+    assert!(f.log().is_empty());
+    assert_eq!((x(&ctl).gate_mode, x(&ctl).bridge_mode), (2, 2));
+}
+
 // Covers: specs/world/quests-act3.md §8.7
 #[test]
 fn natalya_spawn() {

@@ -24,9 +24,9 @@ impl Saves {
         }
     }
 
-    /// D2RUST's saves: `.d2s` files in the `saves` folder of the player's
+    /// D2Gamma's saves: `.d2s` files in the `saves` folder of the player's
     /// D2Gamma folder ([`crate::user_dir::saves`]).
-    pub fn d2rust() -> Saves {
+    pub fn d2gamma() -> Saves {
         Saves::new(crate::user_dir::saves(), crate::kit_mod::character_codec())
     }
 
@@ -55,7 +55,7 @@ impl Saves {
 }
 
 /// A single-player game to build: the loaded data and everything the game
-/// chooses. [`GameBuilder::new`] starts from D2RUST's defaults; a mod
+/// chooses. [`GameBuilder::new`] starts from D2Gamma's defaults; a mod
 /// game's binary sets its own rules and saves.
 #[derive(Debug, Clone)]
 pub struct GameBuilder {
@@ -69,20 +69,20 @@ pub struct GameBuilder {
     /// The game's rules, set once at creation (`Ruleset::Original` by
     /// default; only a mod game passes `Ruleset::Mod`).
     pub rules: Ruleset,
-    /// The game's save folder and character format ([`Saves::d2rust`] by
+    /// The game's save folder and character format ([`Saves::d2gamma`] by
     /// default).
     pub saves: Saves,
 }
 
 impl GameBuilder {
-    /// A game on `data` with D2RUST's defaults.
+    /// A game on `data` with D2Gamma's defaults.
     pub fn new(data: GameData) -> GameBuilder {
         GameBuilder {
             data,
             seed: DEFAULT_SEED,
             character: Character::New,
             rules: Ruleset::Original,
-            saves: Saves::d2rust(),
+            saves: Saves::d2gamma(),
         }
     }
 
@@ -191,15 +191,15 @@ mod tests {
     }
 
     #[test]
-    fn d2rust_saves_are_d2s_files_in_the_user_folder() {
-        let s = Saves::d2rust();
+    fn d2gamma_saves_are_d2s_files_in_the_user_folder() {
+        let s = Saves::d2gamma();
         assert_eq!(s.folder, crate::user_dir::saves());
         assert_eq!(s.file("Conan"), crate::user_dir::saves().join("Conan.d2s"));
     }
 
     #[test]
     fn a_game_writes_its_own_format_into_its_own_folder() {
-        let dir = std::env::temp_dir().join(format!("d2rust-ms2-saves-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("d2gamma-ms2-saves-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let saves = Saves::new(dir.join("modgame"), Arc::new(Tagged));
         let path = saves.file("Hero");

@@ -307,7 +307,7 @@ macro_rules! error_codes {
 }
 
 error_codes! {
-    WIRE_VERSION = 1, WireVersion, "This is not a D2RUST server of this version. Update the game.";
+    WIRE_VERSION = 1, WireVersion, "This is not a D2Gamma server of this version. Update the game.";
     PROTOCOL = 2, Protocol, "The server runs another protocol version. Update the game.";
     BUILD = 3, Build, "The server runs another game version. Update through the launcher.";
     TICK_RATE = 4, TickRate, "The server runs at another tick rate. Update the game.";

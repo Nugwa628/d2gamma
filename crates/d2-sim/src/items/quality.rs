@@ -247,7 +247,7 @@ pub fn dispatch<S: ItemStats>(
     if let Some(f) = item.fatal {
         return Err(f);
     }
-    // Finishing: D2RUST's qualities and a mod game's.
+    // Finishing: D2Gamma's qualities and a mod game's.
     let known = (q::LOW..=q::TEMPERED).contains(&item.quality)
         || provider.is_some_and(|p| p.has_quality_fn(item.quality));
     if !known {
@@ -282,8 +282,8 @@ pub fn dispatch<S: ItemStats>(
     Ok(true)
 }
 
-/// D2RUST's routine of `quality`, with its downgrades on a failure;
-/// false for a quality D2RUST has none for.
+/// D2Gamma's routine of `quality`, with its downgrades on a failure;
+/// false for a quality D2Gamma has none for.
 fn routine_by_quality<S: ItemStats>(
     t: &ItemTables,
     game: &mut dyn ItemGame,
@@ -436,7 +436,7 @@ pub fn low_quality<S: ItemStats>(t: &ItemTables, item: &mut Item<S>, rq: &ItemRe
 /// damage and defense (the throw stats from their totals), no class
 /// skill mods.
 fn low_quality_legacy<S: ItemStats>(t: &ItemTables, item: &mut Item<S>) -> bool {
-    // "No lowqualityitems table": D2RUST holds the table as a row count; an
+    // "No lowqualityitems table": D2Gamma holds the table as a row count; an
     // empty one stands for none.
     let Some(d) = t.item(item.record).map(|r| u32::from(r.durability)) else {
         return false;

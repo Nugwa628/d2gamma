@@ -169,7 +169,7 @@ impl<R: ViewRules + ?Sized, F: LookFeed + ?Sized> LitRules<'_, R, F> {
 /// kind, its stat 181 `fade`, the component and its item record's
 /// `transparent` / `transtbl`. A monster's inventory
 /// ethereal test and the player's ethereal hand items are not stated
-/// (`D2RUST's own, unverified`: taken as none).
+/// (`D2Gamma's own, unverified`: taken as none).
 pub fn override_of(
     unit: &ClientUnit,
     req: &ComponentRequest<'_>,

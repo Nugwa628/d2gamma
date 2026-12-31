@@ -644,7 +644,7 @@ fn visual_echo_template_runs_chance_timer_and_buff_end_on_the_m2_host() {
         },
     );
     assert_eq!(a.ui_variables.len(), 1);
-    a.frame = success_frame + 119;
+    a.frame = success_frame + 49;
     runtime.tick(&mut a);
     assert_eq!(a.ui_variables.len(), 1);
     a.frame += 1;

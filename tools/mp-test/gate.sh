@@ -1,7 +1,7 @@
 #!/bin/sh
-# The multiplayer gate: every multiplayer PR runs it and pastes the summary.
+# The multiplayer gate: every multiplayer PR runs it on the CI server and pastes the summary.
 #   sh tools/mp-test/gate.sh [mp-test args]
-# Builds the tool, its stand-in server, d2rust-realm and d2rust-node, then runs every scenario in
+# Builds the tool, its stand-in server, d2gamma-realm and d2gamma-node, then runs every scenario in
 # tools/mp-test/scenarios against the stand-in (synthetic town, no game files) and against the
 # real pair on a split:1 setup (the main server and one game server, two processes on loopback;
 # game data from D2_GAME_DIR, skipped without it); the real pair also runs the market's scenarios
@@ -13,7 +13,7 @@
 # 2026-10-19), so everything here is niced; MP_NICE overrides the level.
 set -u
 n=${MP_NICE:-15}
-nice -n "$n" cargo build --locked -p mp-test -p d2rust-realm -p d2rust-node || exit 2
+nice -n "$n" cargo build --locked -p mp-test -p d2gamma-realm -p d2gamma-node || exit 2
 bin=${CARGO_TARGET_DIR:-target}/debug
 rc=0
 rm -rf target/mp-test
@@ -22,14 +22,14 @@ r=$?
 [ $r -gt 1 ] && r=2
 [ $r -gt $rc ] && rc=$r
 if [ -n "${D2_GAME_DIR:-}" ]; then
-    nice -n "$n" "$bin/mp-test" --setup split:1 --realm d2rust-realm --node d2rust-node \
+    nice -n "$n" "$bin/mp-test" --setup split:1 --realm d2gamma-realm --node d2gamma-node \
         --scenarios tools/mp-test/scenarios --scenarios tools/mp-test/scenarios/market \
-        --scenarios tools/mp-test/scenarios/lobby --out target/mp-test/d2rust-realm "$@"
+        --scenarios tools/mp-test/scenarios/lobby --out target/mp-test/d2gamma-realm "$@"
     r=$?
     [ $r -gt 1 ] && r=2
     [ $r -gt $rc ] && rc=$r
 else
-    echo "mp-test gate: D2_GAME_DIR is not set; d2rust-realm and d2rust-node not run"
+    echo "mp-test gate: D2_GAME_DIR is not set; d2gamma-realm and d2gamma-node not run"
 fi
 for f in target/mp-test/*/mp-test.md; do
     [ -f "$f" ] && { echo; echo "==== $f"; cat "$f"; }

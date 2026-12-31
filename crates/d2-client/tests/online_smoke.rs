@@ -1,4 +1,4 @@
-//! The online smoke on a real `d2rust-realm` with two game servers
+//! The online smoke on a real `d2gamma-realm` with two game servers
 //! (tools/mp-test/online-smoke.sh starts them on loopback and passes the
 //! main server's address and certificate): the
 //! game's own screens and link, as a player uses them. A new account
@@ -98,13 +98,13 @@ impl Smoke {
 
 /// A front end on the smoke's server, at the login screen.
 fn on_the_server() -> (Smoke, OnlineHandle, app_online::OnlineSession) {
-    let address = std::env::var("D2RUST_SMOKE_ADDR").expect("D2RUST_SMOKE_ADDR");
-    let cert = std::env::var("D2RUST_SMOKE_CERT").expect("D2RUST_SMOKE_CERT");
+    let address = std::env::var("D2GAMMA_SMOKE_ADDR").expect("D2GAMMA_SMOKE_ADDR");
+    let cert = std::env::var("D2GAMMA_SMOKE_CERT").expect("D2GAMMA_SMOKE_CERT");
     let list = ServerList {
         servers: vec![app_online::ServerEntry {
             id: "smoke".into(),
             name: "Smoke".into(),
-            game: "d2rust".into(),
+            game: "d2gamma".into(),
             address,
             trust: ServerTrust::Pinned(parse_fingerprint(&cert).expect("the certificate")),
             version: d2_client::launch::VERSION.into(),
@@ -173,7 +173,7 @@ impl Smoke {
 }
 
 #[test]
-#[ignore = "needs a running d2rust-realm and game server: tools/mp-test/online-smoke.sh"]
+#[ignore = "needs a running d2gamma-realm and game server: tools/mp-test/online-smoke.sh"]
 fn online_smoke_register_create_join_and_enter_the_world() {
     let t0 = Instant::now();
     let (mut s, online, session) = on_the_server();
@@ -285,7 +285,7 @@ fn online_smoke_register_create_join_and_enter_the_world() {
 /// one creates a guild (its tag in the character block), invites the
 /// other, who accepts; both rosters show both.
 #[test]
-#[ignore = "needs a running d2rust-realm and game server: tools/mp-test/online-smoke.sh"]
+#[ignore = "needs a running d2gamma-realm and game server: tools/mp-test/online-smoke.sh"]
 fn online_smoke_friends_and_guild_panels() {
     let pid = std::process::id() % 100_000;
     let (mut a, _online_a, _) = on_the_server();

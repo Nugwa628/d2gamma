@@ -1,6 +1,6 @@
 //! The save gaps (q-save-gaps): mouse skills of both weapon sets, the town
 //! byte's act, the hireling's and the golem's items round-trip through a
-//! written file field by field. D2RUST's own, unverified.
+//! written file field by field. D2Gamma's own, unverified.
 
 use d2_client::app::save_gaps::{apply_gaps, mouse_slots, select_mouse, Gaps};
 use d2_formats::d2s::{

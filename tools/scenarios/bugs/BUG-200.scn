@@ -1,0 +1,24 @@
+scenario 2
+tick_rate 25
+# BUG-200: Jerhyn is still at his palace however often the town was empty.
+# He moves to the palace when the player first leaves town.
+name bug-200-jerhyn-stays
+seed 1234
+end 1640
+char class 4
+char level 80
+char area 1 40
+at 0 dev god on
+at 5 poke goto preset 40 2:122
+at 200 poke warp 42
+at 260 poke warp 40
+at 270 poke goto preset 40 2:122
+at 460 check count(monster, 201) == 1
+at 470 poke warp 42
+at 780 poke warp 40
+at 790 poke goto preset 40 2:122
+at 1050 check count(monster, 201) == 1
+at 1060 poke warp 42
+at 1360 poke warp 40
+at 1370 poke goto preset 40 2:122
+at 1630 check count(monster, 201) == 1

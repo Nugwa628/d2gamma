@@ -32,7 +32,7 @@ pub(super) fn imp_teleport(
     if let Some(k) = path_target_unit(w, key) {
         // K's layer-14 (S7) cel offset, read from the view's unit
         // art. PROVISIONAL: when the request fails, (a, b) would be
-        // left unset; D2RUST takes (0, 0) there (no base-game player
+        // left unset; D2Gamma takes (0, 0) there (no base-game player
         // COF has an S7 layer).
         let (a, b) = w
             .units

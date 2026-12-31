@@ -1,0 +1,15 @@
+scenario 2
+tick_rate 25
+# BUG-362 (gap-11): faster run/walk increases character movement speed
+name bug-362-run
+seed 1234
+end 60
+char class 4
+char level 80
+char area 0 2
+at 0 dev god on
+at 3 poke stat @player 96 0 100
+at 5 poke pos @player @x+40 @y+20 free
+at 20 msg Run x=@x+30 y=@y
+at 41 check player.mode == run
+at 42 check player.x > 5195

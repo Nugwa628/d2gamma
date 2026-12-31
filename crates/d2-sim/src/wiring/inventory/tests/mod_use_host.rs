@@ -11,7 +11,7 @@ use crate::items::provider::{ItemProvider, UseCall, UseHost};
 use crate::items::tables::{PropRec, PropSlot, PropertyRec};
 use crate::rules::{ModRules, Ruleset};
 
-/// A use function id D2RUST has none for: an orb used on another item.
+/// A use function id D2Gamma has none for: an orb used on another item.
 const ORB: u32 = 40;
 /// A use function that starts the actions.
 const ACTIONS: u32 = 41;
@@ -150,7 +150,7 @@ fn the_actions_reach_the_game() {
     assert!(w.rest.log.contains(&reset), "{:?}", w.rest.log);
 }
 
-/// Under D2RUST's rules entry 40 is no use entry: no arming, no call.
+/// Under D2Gamma's rules entry 40 is no use entry: no arming, no call.
 #[test]
 fn original_rules_have_no_orb() {
     let mut w = world(ORB, Ruleset::Original);

@@ -31,9 +31,7 @@ use d2_sim::wiring::action::{
 use d2_sim::wiring::economy::{EconomyQuests, QuestRest};
 use d2_sim::wiring::interaction::{HirelingRest, NpcRest, PlayerQuestsRef, VendorRest};
 use d2_sim::world::npc::{class, HireRow, ImbueMods, InvEntry, ItemFacts, NpcControl};
-use d2_sim::world::quests::{
-    PlayerQuests, QuestChain, QuestControl, QuestTables, TextList, UnitKind,
-};
+use d2_sim::world::quests::{PlayerQuests, QuestControl, QuestTables, TextList, UnitKind};
 use d2_sim::world::vendors::price::Bonus;
 use d2_sim::world::vendors::{Transaction, VendorTables};
 
@@ -77,6 +75,14 @@ impl Pending for ActionRest {
     fn queue_quest_event(&mut self, e: d2_sim::wiring::action::QuestEvent) {
         self.quest_events.push(e);
     }
+    fn monster_death_start(
+        h: &mut ActionHooks<Self>,
+        sim: &mut d2_sim::units::hooks::Sim<'_>,
+        unit: UnitId,
+        _: Option<UnitId>,
+    ) -> bool {
+        d2_sim::units::modes::set_mode(sim, h, unit, 0).is_ok()
+    }
     fn send(&mut self, player: UnitId, msg: &[u8]) {
         self.sent.push((player, msg.to_vec()));
     }
@@ -107,10 +113,6 @@ pub struct Rest {
     pub sent: Vec<(UnitId, Vec<u8>)>,
     /// Log of every call that would change state outside `d2-sim`.
     pub log: Vec<String>,
-    /// Staged quest-side seams (`quests_act1`): unit quest chains, level
-    /// 8's monster region, J3's near players, parties, room levels (1
-    /// when absent), object modes, inventories, the drop result.
-    pub chains: BTreeMap<UnitId, QuestChain>,
     /// Level 8's monster region.
     pub den: (u32, u32, u32, u32),
     /// Players near the unit being asked about.
@@ -244,8 +246,6 @@ impl HirelingRest for Rest {
         self.owners.get(&merc).copied()
     }
     fn free_unit(&mut self, _: UnitId) {}
-    fn queue_room_removal(&mut self, _: UnitId) {}
-    fn death_event(&mut self, _: UnitId) {}
     fn dismiss(&mut self, _: UnitId) {}
     fn warp_to(&mut self, pet: UnitId, player: UnitId) {
         self.log.push(format!("warp {} {}", pet.0, player.0));
@@ -366,9 +366,6 @@ impl QuestRest for Rest {
         0
     }
     fn set_player_byte_4c(&mut self, _: UnitId, _: u8) {}
-    fn quest_chain(&mut self, u: UnitId) -> Option<&mut QuestChain> {
-        self.chains.get_mut(&u)
-    }
     fn unit_act(&self, _: UnitId) -> Option<u8> {
         Some(0)
     }
@@ -379,13 +376,6 @@ impl QuestRest for Rest {
     fn unit_kind(&self, u: UnitId) -> UnitKind {
         if self.quests.contains_key(&u) {
             UnitKind::Player
-        } else if self.chains.get(&u).is_some_and(|c| c.0.contains(&31)) {
-            // Shenk: monster init links superunique 42 to chain 31.
-            UnitKind::Monster {
-                class: 0,
-                superunique: Some(42),
-                owner: None,
-            }
         } else {
             UnitKind::Other
         }
@@ -974,26 +964,60 @@ fn same_seed_same_run() {
     assert_eq!(run(), run());
 }
 
-/// Host requests a quest rule raised (here queued on the quest control
-/// directly, as `QuestControl::end_game` / `save_pass` do from the rules)
-/// are drained after the next tick's
-/// steps into `SimGame::host_requests`, in call order, for the session
-/// layer; the quest control keeps none.
 #[test]
-fn quest_host_requests_are_drained_after_the_tick_in_call_order() {
-    use d2_sim::world::quests::HostRequest;
+fn the_quests_save_pass_saves_the_characters_in_the_tick() {
+    use crate::adapters::storage::SaveFault;
     let mut f = Fx::new(|_| {});
     f.world().quests.save_pass();
+    assert!(f.h.game.save_faults.is_empty(), "not before the tick");
+    for _ in 0..2 {
+        f.h.clock.0 += 40;
+        assert!(f.h.frame().unwrap().ticked);
+        assert_eq!(f.h.game.save_faults, [(0, SaveFault::NoStorage)]);
+    }
+}
+
+#[test]
+fn the_quests_game_end_takes_the_client_out_of_the_game() {
+    use crate::adapters::session_flow::SessionFlow;
+    let mut f = Fx::new(|_| {});
+    f.h.game
+        .set_session(SessionFlow::new(Box::new(|_, _, _| Err(0x13))));
     f.world().quests.end_game();
-    assert!(f.h.game.host_requests.is_empty(), "not before the tick");
     f.h.clock.0 += 40;
     assert!(f.h.frame().unwrap().ticked);
-    assert!(f.world().quests.host_requests.is_empty());
-    assert_eq!(
-        f.h.game.take_host_requests(),
-        [HostRequest::SavePass, HostRequest::EndGame]
-    );
-    assert!(f.h.game.take_host_requests().is_empty());
+    assert!(f.h.game.client_list().is_empty());
+    let got = f.h.receive(0);
+    assert_eq!(got[0], [0xB0]);
+    assert_eq!(got[got.len() - 2..], [vec![0x05], vec![0x06]]);
+}
+
+#[test]
+fn the_quests_game_end_disconnects_every_client_without_leave_broadcasts() {
+    use crate::adapters::session_flow::SessionFlow;
+    let mut f = Fx::new(|_| {});
+    f.h.connect(1);
+    f.h.game.join(1, None, None, client_state::IN_GAME).unwrap();
+    f.h.frame().unwrap();
+    f.h.game
+        .set_session(SessionFlow::new(Box::new(|_, _, _| Err(0x13))));
+    f.world().quests.end_game();
+    f.h.clock.0 += 40;
+    assert!(f.h.frame().unwrap().ticked);
+    assert!(f.h.game.client_list().is_empty());
+    for client in [0, 1] {
+        let got = f.h.receive(client);
+        assert_eq!(got[0], [0xB0], "client {client}");
+        assert_eq!(
+            got[got.len() - 2..],
+            [vec![0x05], vec![0x06]],
+            "client {client}"
+        );
+        assert!(
+            got.iter().all(|m| m.first() != Some(&0x5A)),
+            "client {client} must not get a 0x5A leave broadcast: {got:02x?}"
+        );
+    }
 }
 
 // A tick's messages leave in the order they were produced.

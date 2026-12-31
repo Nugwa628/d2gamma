@@ -26,7 +26,7 @@ use crate::units::modes::{
 };
 use crate::units::record::flags as unit_flags;
 use crate::units::{UnitId, UnitType};
-use crate::wiring::action::unit_update::anim_complete_with_feel;
+use crate::wiring::action::unit_update::anim_complete_at;
 use crate::wiring::action::{ActionHooks, Pending, View, WiringError};
 
 use super::missiles::set_step_counts;
@@ -449,14 +449,9 @@ impl<X: Pending> ActionHooks<X> {
     /// The animation is complete.
     fn monster_anim_complete(&self, sim: &Sim<'_>, unit: UnitId) -> bool {
         let (rate, tick) = (sim.game.tick_rate, sim.game.frame);
-        sim.units.get(unit).is_some_and(|r| {
-            anim_complete_with_feel(
-                &r.anim,
-                rate,
-                tick,
-                self.rules.global_rules().animation.classic_25hz,
-            )
-        })
+        sim.units
+            .get(unit)
+            .is_some_and(|r| anim_complete_at(&r.anim, rate, tick))
     }
 
     /// WL start / RN start:

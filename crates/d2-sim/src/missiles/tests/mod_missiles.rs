@@ -1,21 +1,21 @@
 //! A mod game's missile functions (`docs/plans/mods/seams.md` MS6): its
-//! server-do and server-hit bodies answer before D2RUST's, past D2RUST's
-//! tables and in place of its own, also where one D2RUST body calls
-//! another; without an answer D2RUST's run.
+//! server-do and server-hit bodies answer before D2Gamma's, past D2Gamma's
+//! tables and in place of its own, also where one D2Gamma body calls
+//! another; without an answer D2Gamma's run.
 
 use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::rules::{MissileProvider, MissileSlot, ModRules, Ruleset};
 
-/// Slots past D2RUST's tables (server-do 1-52, server-hit 1-70).
+/// Slots past D2Gamma's tables (server-do 1-52, server-hit 1-70).
 const NEW_DO: i16 = 60;
 const NEW_HIT: i16 = 80;
 
 /// The mod's missiles: server-do `NEW_DO` removes the missile, server-hit
 /// `NEW_HIT` adds result bit 4 (the hit handler stops and returns 1
 /// instead of 2); the indices in `replace` answer the same way for
-/// D2RUST's slots, the others are left to D2RUST. Every call is logged.
+/// D2Gamma's slots, the others are left to D2Gamma. Every call is logged.
 #[derive(Debug, Default)]
 struct ModMissiles {
     replace_do: Vec<i16>,
@@ -47,7 +47,7 @@ impl MissileProvider for ModMissiles {
         m: UnitId,
     ) -> Option<i32> {
         self.note(format!("do {index}"));
-        // The body reaches D2RUST's world through the `dyn` context.
+        // The body reaches D2Gamma's world through the `dyn` context.
         let _ = cx.world.position(m);
         (index == NEW_DO || self.replace_do.contains(&index)).then_some(2)
     }
@@ -122,7 +122,7 @@ fn mod_slots_past_the_tables_run() {
 #[test]
 fn mod_bodies_replace_and_fall_back() {
     // Server-do 36 (Baal FX control) refreshes the room. A mod that
-    // leaves it to D2RUST still sees the call; one that replaces it
+    // leaves it to D2Gamma still sees the call; one that replaces it
     // removes the missile instead.
     let mut r = row();
     r.psrvdofunc = 36;

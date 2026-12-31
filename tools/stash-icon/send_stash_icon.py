@@ -1,5 +1,5 @@
 """Makes crates/d2-client/art/send-stash.png, the cel of the inventory's
-"Send stackables to stash" button (D2RUST's own art: an iron-banded chest
+"Send stackables to stash" button (D2Gamma's own art: an iron-banded chest
 with a brass lock under a gold bevelled down arrow).
 
     py -3 -I tools/stash-icon/send_stash_icon.py <act 1 palette> [out.png]

@@ -1,4 +1,4 @@
-// D2RUST's own: dev tools.
+// D2Gamma's own: dev tools.
 //! The dev switches the sim reads ([`DevSwitches`], on
 //! `ActionHooks::dev`). Default: everything off, so a game nobody gives a
 //! dev command to runs exactly the normal game paths. Only the dev handlers

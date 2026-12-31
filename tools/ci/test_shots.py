@@ -47,7 +47,7 @@ class ShotsTests(unittest.TestCase):
                 commands.append(command)
                 self.assertIn("--offscreen", command)
                 self.assertEqual(command[command.index("--display-clock") + 1], "phases:0,0.5")
-                self.assertIn("D2RUST_HOME", kwargs["env"])
+                self.assertIn("D2GAMMA_HOME", kwargs["env"])
                 folder = Path(command[command.index("--shot-dir") + 1])
                 phase = command[command.index("--shot-phase") + 1]
                 for tick in (1, 2):

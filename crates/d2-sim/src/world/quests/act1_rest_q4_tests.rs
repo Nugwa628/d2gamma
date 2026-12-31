@@ -669,7 +669,7 @@ fn cain_leaves_tristram() {
 #[test]
 fn stone_order_message_bytes() {
     // Vector: order [18, 20, 17, 21, 19] → `50 0400 0100 0300 0000 0400
-    // 0200 ?? ??`; D2RUST writes 0 in bytes 13–14 (masked when compared).
+    // 0200 ?? ??`; D2Gamma writes 0 in bytes 13–14 (masked when compared).
     let (mut ctl, _) = control();
     let mut f = Fake::new();
     ctl.record_mut(4).unwrap().extra.stone_order = Some([18, 20, 17, 21, 19]);

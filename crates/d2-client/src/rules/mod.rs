@@ -46,4 +46,4 @@ mod tests;
 
 pub use camera::{Camera, ClientPos, FrameSize, OpenMode, Shake, TileList, UnitPosition, ViewRect};
 pub use placement::{Cel, Placed, RowPlan};
-pub use view::{BlockRect, BlockShade, MapTile, OriginalView, ViewSource};
+pub use view::{BlockRect, BlockShade, MapTile, OriginalView, TileLook, ViewSource};

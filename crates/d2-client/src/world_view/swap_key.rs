@@ -1,7 +1,7 @@
 //! The weapon-swap key (W, `Cfgswapweapons`): the action no panel took
 //! leaves as C→S 0x60 SwapWeapons. The server trades the hands with the
 //! swap set and answers with the item updates and S→C 0x97; this module
-//! only asks (step 7). D2RUST's own, unverified: the
+//! only asks (step 7). D2Gamma's own, unverified: the
 //! command's own handler is not specified further.
 
 use crate::bridge::link::ServerLink;

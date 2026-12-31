@@ -4,14 +4,14 @@
 //! mp-test [--server synth] [--server-bin PATH] [--game-dir DIR]
 //!         [--scenarios DIR|FILE].. [--filter TEXT] [--out DIR] [--work DIR]
 //!         [--seed N] [--list] [--verbs]
-//! mp-test --setup split|split:N|host [--realm d2rust-realm|synth]
-//!         [--realm-bin PATH] [--node d2rust-node|stub] [--node-bin PATH] ...
+//! mp-test --setup split|split:N|host [--realm d2gamma-realm|synth]
+//!         [--realm-bin PATH] [--node d2gamma-node|stub] [--node-bin PATH] ...
 //! ```
 //!
 //! With `--setup` (alias `--topology`) the tool starts a v2 setup (plan
 //! N1): the main server and each game server as its own process. The
 //! default scenarios are then `tools/mp-test/scenarios/v2`; the default
-//! programs `d2rust-realm` and `d2rust-node`, the binaries next to this one.
+//! programs `d2gamma-realm` and `d2gamma-node`, the binaries next to this one.
 //! Without it the server is the stand-in (`mp-test-synth`, one process);
 //! the real servers always run as a setup: the v1 scenarios on `split:1`
 //! (`--setup split:1 --scenarios tools/mp-test/scenarios`, plan N5).
@@ -32,8 +32,8 @@ use mp_test::verbs;
 
 const USAGE: &str = "usage: mp-test [--server synth] [--server-bin PATH] [--game-dir DIR] \
 [--scenarios DIR|FILE].. [--filter TEXT] [--out DIR] [--work DIR] [--seed N] [--list] [--verbs] \
-[--setup split|split:N|host] [--realm d2rust-realm|synth] [--realm-bin PATH] \
-[--node d2rust-node|stub] [--node-bin PATH]";
+[--setup split|split:N|host] [--realm d2gamma-realm|synth] [--realm-bin PATH] \
+[--node d2gamma-node|stub] [--node-bin PATH]";
 
 struct Args {
     server: String,
@@ -139,23 +139,26 @@ fn target(a: &Args) -> Result<Target, String> {
     let game_dir = || {
         a.game_dir
             .clone()
-            .ok_or("d2rust-realm and d2rust-node need --game-dir or D2_GAME_DIR")
+            .ok_or("d2gamma-realm and d2gamma-node need --game-dir or D2_GAME_DIR")
     };
-    let realm_name = a.realm.as_deref().unwrap_or("d2rust-realm");
+    let realm_name = a.realm.as_deref().unwrap_or("d2gamma-realm");
     let realm_bin = a.realm_bin.clone();
     let realm = match realm_name {
-        "d2rust-realm" => Target::D2rustRealm {
-            bin: realm_bin.unwrap_or_else(|| sibling("d2rust-realm")),
+        "d2gamma-realm" => Target::D2gammaRealm {
+            bin: realm_bin.unwrap_or_else(|| sibling("d2gamma-realm")),
             game_dir: game_dir()?,
         },
         "synth" => Target::Synth {
             bin: realm_bin.unwrap_or_else(|| sibling("mp-test-synth")),
         },
-        r => return Err(format!("unknown realm {r} (d2rust-realm, synth)")),
+        r => return Err(format!("unknown realm {r} (d2gamma-realm, synth)")),
     };
-    let program = match a.node.as_deref().unwrap_or("d2rust-node") {
-        "d2rust-node" => NodeProgram::D2rustNode {
-            bin: a.node_bin.clone().unwrap_or_else(|| sibling("d2rust-node")),
+    let program = match a.node.as_deref().unwrap_or("d2gamma-node") {
+        "d2gamma-node" => NodeProgram::D2gammaNode {
+            bin: a
+                .node_bin
+                .clone()
+                .unwrap_or_else(|| sibling("d2gamma-node")),
             game_dir: game_dir()?,
         },
         "stub" => NodeProgram::Stub {
@@ -164,7 +167,7 @@ fn target(a: &Args) -> Result<Target, String> {
                 .clone()
                 .unwrap_or_else(|| sibling("mp-test-stub-node")),
         },
-        n => return Err(format!("unknown node {n} (d2rust-node, stub)")),
+        n => return Err(format!("unknown node {n} (d2gamma-node, stub)")),
     };
     Ok(Target::Topology {
         realm: Box::new(realm),
@@ -180,8 +183,8 @@ fn v1_target(a: &Args) -> Result<Target, String> {
                 .clone()
                 .unwrap_or_else(|| sibling("mp-test-synth")),
         }),
-        "d2rust-server" | "d2rust-realm" => Err(
-            "the real servers run as a setup: --setup split:1 (d2rust-realm and d2rust-node; \
+        "d2gamma-server" | "d2gamma-realm" => Err(
+            "the real servers run as a setup: --setup split:1 (d2gamma-realm and d2gamma-node; \
              --scenarios tools/mp-test/scenarios for the v1 scenarios)"
                 .into(),
         ),

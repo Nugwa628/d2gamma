@@ -12,12 +12,12 @@
 //! and S→C 0x7C names the cube. The 0x20 handler for code `box ` ends
 //! with false as well.
 //!
-//! D2RUST's own rule, not yet checked in play: the item-use table entry is read
+//! D2Gamma's own rule, not yet checked in play: the item-use table entry is read
 //! through the code `box `, not through `pSpell` 7 of `misc.txt`
 //! (the cube's item-use body is not settled).
 
 use super::{InvDesk, InvRest};
-use crate::items::moves::{iflag, layouts, Guid, MovePending, MoveUnits, Owner};
+use crate::items::moves::{iflag, layouts, Guid, InventoryOps, MovePending, MoveUnits, Owner};
 use crate::units::lifecycle::LifecycleHooks;
 use crate::units::UnitType;
 use crate::world::cube::trade_action;
@@ -28,27 +28,22 @@ const STASH_CLASS: u32 = 0x10B;
 impl<H: LifecycleHooks, R: InvRest + ?Sized> InvDesk<'_, '_, H, R> {
     /// The cube use function for `cube` by `player`: true = opened.
     pub fn open_cube_desk(&mut self, player: Owner, cube: Guid) -> bool {
-        // Arm the item before its use function.
         let f = self.item_flags(cube);
         self.set_item_flags(cube, f | iflag::TARGETING);
         self.open_cube_body(player, cube);
-        // The function reports "not used": the use-failure reset, then S→C 0x7C.
         self.use_failure_reset(player);
         self.send(player, layouts::item_used(Owner::ITEM, cube));
         false
     }
 
-    /// The cube's use function.
-    fn open_cube_body(&mut self, player: Owner, cube: Guid) -> bool {
-        let Some(p) = self.unit_of(player) else {
+    pub(crate) fn open_cube_body(&mut self, player: Owner, cube: Guid) -> bool {
+        let Some(p) = self.unit_of(player).filter(|_| player.is_player()) else {
             return false;
         };
-        let stash_open = self
-            .econ
-            .units
-            .get(p)
-            .and_then(|r| r.interact.get())
-            .is_some_and(|(ty, guid)| {
+        let interact = self.econ.units.get(p).and_then(|r| r.interact.get());
+        let busy = interact.is_some() || self.cursor(player).is_some() || self.trading(player);
+        if busy {
+            let stash_open = interact.is_some_and(|(ty, guid)| {
                 ty == UnitType::Object as u8
                     && self
                         .econ
@@ -58,7 +53,9 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> InvDesk<'_, '_, H, R> {
                         .and_then(|u| self.econ.units.get(u))
                         .is_some_and(|r| r.class == STASH_CLASS)
             });
-        if stash_open {
+            if !stash_open {
+                return false;
+            }
             if let Some(r) = self.econ.units.get_mut(p) {
                 r.interact.reset();
             }
@@ -66,13 +63,11 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> InvDesk<'_, '_, H, R> {
             self.rest.send(player, trade_action(0x11).to_vec());
         }
         if let Some(r) = self.econ.units.get_mut(p) {
-            if r.interact.get().is_none() {
-                r.interact.set(UnitType::Item as u8, cube);
-            }
+            r.interact.set(UnitType::Item as u8, cube);
         }
         self.rest.send(player, trade_action(0x15).to_vec());
         self.cube_recount(player);
-        true
+        false
     }
 
     /// The cube recount on the rules; without the

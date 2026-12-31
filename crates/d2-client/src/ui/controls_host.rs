@@ -10,7 +10,7 @@
 //! The panel draws as the game does: DrawBox fills, the
 //! boxpieces borders, textslid scroll art and texts at the model's pen y.
 //!
-//! D2RUST's own, unverified: English stand-ins for strings the table lookup
+//! D2Gamma's own, unverified: English stand-ins for strings the table lookup
 //! does not give, clicks act on press. The error line and the edit cell's
 //! blink run on the UI clock ([`super::ui_clock`]): the wall clock in live
 //! play, 40 ms per bridge frame in check runs; keys are stamped with the
@@ -123,7 +123,7 @@ impl ControlsHost {
             Done::Cancel => Some(Finished::Cancel),
             Done::Accept => {
                 if let Some(p) = &self.path {
-                    // D2RUST's own: a failed write is logged, the screen closes.
+                    // D2Gamma's own: a failed write is logged, the screen closes.
                     if let Err(e) = save_table(self.model.table(), p) {
                         eprintln!("controls: {e}");
                     }

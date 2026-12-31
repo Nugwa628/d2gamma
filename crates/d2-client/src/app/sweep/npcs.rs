@@ -75,12 +75,12 @@ pub(super) fn generate(live: &LiveData, g: &mut Generated, world: &World<'_>) ->
                     g.skip("npcs:resurrection-needs-dead-hireling");
                     continue;
                 }
-                OptionKind::TravelWest | OptionKind::SailWest => {
+                OptionKind::Travel(_) => {
                     g.skip("npcs:travel-needs-quest-state");
                     continue;
                 }
-                OptionKind::Imbue => {
-                    g.skip("npcs:imbue-needs-quest-state");
+                OptionKind::ItemService | OptionKind::Respec => {
+                    g.skip("npcs:service-needs-quest-state");
                     continue;
                 }
             };

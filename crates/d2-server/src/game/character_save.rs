@@ -3,7 +3,7 @@
 //! Single player writes the result to the player's `.d2s`; the dedicated
 //! server writes it to the character's file on the server.
 //!
-//! What a save holds today (D2RUST's own, unverified): the character the
+//! What a save holds today (D2Gamma's own, unverified): the character the
 //! join loaded (a parsed save, or a fresh header for a new character) with
 //! the live values the load restores overlaid: the 16 base stats
 //! ([`SNAPSHOT_STATS`]) and every other stat the stat table marks saved,
@@ -31,7 +31,7 @@ pub const LEVEL_STAT: u16 = 12;
 /// The save the live values are laid over: a loaded save as it is, or
 /// the stub of a new character (the writer's defaults: its own header,
 /// one empty body) with its class and name.
-// D2RUST's own, unverified
+// D2Gamma's own, unverified
 pub fn base_save(character: &Character) -> D2s {
     match character {
         Character::Save(save, _) => (**save).clone(),
@@ -238,7 +238,7 @@ pub fn saved_stats(stats: &StatLists, player: UnitId) -> (Vec<(u16, i32)>, Vec<S
 }
 
 /// `base` with the live values laid over it (the module docs list what).
-// D2RUST's own, unverified
+// D2Gamma's own, unverified
 pub fn apply_live(base: &D2s, live: &Live, now: u32) -> D2s {
     let mut save = base.clone();
     let body = save.body.get_or_insert_with(Body::default);

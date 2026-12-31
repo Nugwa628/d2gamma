@@ -4,7 +4,7 @@
 //! opens the ones present in the install directory and answers "which
 //! archive has this file" by checking them from highest to lowest priority,
 //! so `patch_d2.mpq` overrides the expansion archives, which override the
-//! base archives such as `d2data.mpq`. Asset loaders in D2RUST read game
+//! base archives such as `d2data.mpq`. Asset loaders in D2Gamma read game
 //! files through this set.
 //!
 //! # Priority rules
@@ -29,7 +29,7 @@ pub struct ArchiveSpec {
     pub priority: u32,
 }
 
-/// The archives D2RUST opens, in the order the game opens them: the startup
+/// The archives D2Gamma opens, in the order the game opens them: the startup
 /// group, then the second group, then the video path. `d2delta.mpq` and
 /// `d2kfixup.mpq` (optional, startup group) are not opened. How the second
 /// group and the video path order relative to each other is not pinned down;

@@ -280,7 +280,7 @@ pub fn item_action(w: &mut ClientWorld, msg: &Message<'_>) -> Result<(), Handler
     } else {
         None
     };
-    // D2RUST's own, unverified: the shop panel's trade epoch (`ItemRecord::seq`).
+    // D2Gamma's own, unverified: the shop panel's trade epoch (`ItemRecord::seq`).
     if action == 0x0B {
         w.store_serial += 1;
     }
@@ -306,7 +306,7 @@ pub fn item_action(w: &mut ClientWorld, msg: &Message<'_>) -> Result<(), Handler
         // Step 5.2: GroundToCursor acts only on a mode-4 header.
         (0x01, Some(h)) if h.mode != 4 => return Ok(()),
         // makes an item already in S fatal 0x3A0. Not enforced:
-        // the D2RUST server's pick-up sends no room delete notice (0x0A)
+        // the D2Gamma server's pick-up sends no room delete notice (0x0A)
         // before 0x9C action 1, so the ground item is still in S;
         // the record replaces it.
         _ => {}

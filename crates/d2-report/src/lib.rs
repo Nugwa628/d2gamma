@@ -32,7 +32,7 @@ pub use screenshot::screenshot_png;
 pub use state::{state_text, StateDump};
 
 /// `report.json`'s `format` field.
-pub const FORMAT: &str = "d2rust-bug-report";
+pub const FORMAT: &str = "d2gamma-bug-report";
 /// The format version this crate writes and reads.
 pub const VERSION: u32 = 1;
 /// The manifest's file name inside a bundle.

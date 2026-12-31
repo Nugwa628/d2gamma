@@ -334,4 +334,109 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> InvDesk<'_, '_, H, R> {
         self.set_stored_page(g, shown);
         deferred::send_item_page(self, o, g, flags, shown)
     }
+
+    fn drop_spot_for(&self, player: UnitId, last: u32) -> Option<crate::items::moves::Spot> {
+        let p = self.owner_of(player)?;
+        if let Some(spot) = crate::items::moves::ground::drop_spot(self, p, last) {
+            if self.econ.game.lists.room(spot.room).is_some() {
+                return Some(spot);
+            }
+        }
+        let room = self.econ.game.lists.unit(player).and_then(|e| e.room())?;
+        let (x, y) = MoveUnits::pos(self, p);
+        Some(crate::items::moves::Spot { room, x, y })
+    }
+
+    /// Places `item` on the ground near `player`.
+    pub fn drop_item_near(&mut self, player: UnitId, item: UnitId) -> bool {
+        let Some(spot) = self.drop_spot_for(player, 1) else {
+            return false;
+        };
+        if !self.state.items.contains_key(&item) {
+            self.sync_in();
+        }
+        let g = self.guid_of(item);
+        crate::items::moves::ground::ground_place(self, g, spot);
+        true
+    }
+
+    /// Drops `item` from `player`'s cursor onto the ground near `player`.
+    pub fn drop_cursor_near(&mut self, player: UnitId, item: UnitId) -> bool {
+        if self.state.cursor_of(player) != Some(item) {
+            return false;
+        }
+        let Some(p) = self.owner_of(player) else {
+            return false;
+        };
+        let Some(spot) = self.drop_spot_for(player, 1) else {
+            return false;
+        };
+        let g = self.guid_of(item);
+        crate::items::moves::ground::ground_place(self, g, spot);
+        self.with_inv(p, |inv, d| inv.put_cursor(d, None));
+        MovePending::send(
+            self,
+            p,
+            crate::items::moves::layouts::clear_cursor(0, self.guid_of(player)),
+        );
+        true
+    }
+
+    /// Creates and drops up to `MAX_PILES` gold piles totaling `amount` near `player`.
+    pub fn drop_gold_piles(&mut self, player: UnitId, amount: i32) -> Vec<UnitId> {
+        use crate::items::moves::{ground, stat as mstat, Owner, MAX_PILES, PILE_CAP};
+        use crate::items::{q, ItemGame, ItemRequest};
+        use crate::wiring::economy::ItemSpawn;
+        if amount <= 0 {
+            return Vec::new();
+        }
+        let Some(gld) = self.tables.items.iter().position(|r| &r.code == b"gld ") else {
+            return Vec::new();
+        };
+        let format = ItemGame::item_format(&*self.econ.fields);
+        let mut out = Vec::new();
+        let mut placed = 0i64;
+        let total = i64::from(amount);
+        while placed < total && out.len() < MAX_PILES {
+            let pile = (total - placed).min(i64::from(PILE_CAP));
+            let Some(spot) = self.drop_spot_for(player, 0) else {
+                break;
+            };
+            let mut rq = ItemRequest {
+                item: gld as i32,
+                format,
+                ilvl: 1,
+                quality: q::NORMAL,
+                flags2: 0x2,
+                ..ItemRequest::default()
+            };
+            let spawn = ItemSpawn {
+                room: None,
+                mode: 3,
+                init_flags: 1,
+            };
+            let u = match self.econ.create_item(&mut rq, false, spawn) {
+                Ok(u) => u,
+                Err(e) => {
+                    self.state.errors.push(InvError::Economy(e));
+                    placed += pile;
+                    continue;
+                }
+            };
+            if let Some(r) = self.econ.units.get_mut(u) {
+                if r.mode == 3 {
+                    r.anim.frame = 0x1000;
+                    r.anim.frame_count = 0x1100;
+                    r.anim.speed = 0;
+                }
+            }
+            self.sync_in();
+            let g = self.guid_of(u);
+            MoveUnits::set_stat(self, Owner::item(g), mstat::GOLD, pile.max(0) as i32);
+            ground::ground_place(self, g, spot);
+            out.push(u);
+            placed += pile;
+        }
+        out
+    }
 }

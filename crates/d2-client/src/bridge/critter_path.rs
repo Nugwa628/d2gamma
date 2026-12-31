@@ -715,7 +715,7 @@ pub fn point_mode(
     tail(w, inputs, key, r4);
 }
 
-/// W(0), target := none, mode set `mode`, then the tail: what D2RUST runs
+/// W(0), target := none, mode set `mode`, then the tail: what D2Gamma runs
 /// of a request outside the point group (the death code 8 of a C
 /// monster, `critters::rat_ai`).
 pub fn mode_only(
@@ -809,6 +809,10 @@ pub fn update(w: &mut ClientWorld, inputs: &ModelInputs, key: impl Into<Who>) {
         .unwrap_or(false);
         sync_position(w, key);
     }
+    let falls = row(inputs, class).is_some_and(|c| c.spl_end_death);
+    if falls && mode == 0 && unit_ref(w, key).is_some_and(complete) {
+        mode_set(w, inputs, key, 12, false);
+    }
     let mut a_done = false;
     if let Some(u) = unit_mut(w, key) {
         match anim_kind {
@@ -890,7 +894,7 @@ fn sync_position(w: &mut ClientWorld, key: Who) {
 /// The path of a server monster made by the add: at (x, y) in the room
 /// of the point, velocity from the table, the
 /// initial direction the add drew (`monster_anim::first_direction`) and
-/// the creator's stop distance. D2RUST: the base-game path allocation
+/// the creator's stop distance. D2Gamma: the base-game path allocation
 /// of every monster add.
 pub fn server_setup(w: &mut ClientWorld, inputs: &ModelInputs, key: UnitKey, x: i32, y: i32) {
     let who = Who::server(key);
@@ -908,7 +912,7 @@ pub fn server_setup(w: &mut ClientWorld, inputs: &ModelInputs, key: UnitKey, x: 
     else {
         return;
     };
-    // The allocation stamps the footprint; D2RUST re-stamps every unit's
+    // The allocation stamps the footprint; D2Gamma re-stamps every unit's
     // footprint once per update (`client_missiles::stamp_unit_footprints`,
     // measured equal on a walking Fallen's client grid),
     // so the grids stay as they were.
@@ -987,7 +991,7 @@ pub fn server_place(w: &mut ClientWorld, inputs: &ModelInputs, key: UnitKey, x: 
     else {
         return;
     };
-    // As in [`server_setup`]: D2RUST re-stamps the footprints once per
+    // As in [`server_setup`]: D2Gamma re-stamps the footprints once per
     // update, so the grids stay as they were.
     let grids = w.objclient.unit_grids.clone();
     let placed = with_ctx(w, inputs, who, |t, c, p| {
@@ -1366,7 +1370,7 @@ pub fn player_aim(w: &mut ClientWorld, s: &ServerPath) {
     if knockback {
         return;
     }
-    // This tick's turn, in place of the update's (D2RUST reads the server
+    // This tick's turn, in place of the update's (D2Gamma reads the server
     // once per tick, after the update; drawn after both).
     player_turn(w, s.key);
     if let Some(u) = w.units.get_mut(&s.key) {
@@ -1447,7 +1451,7 @@ pub fn knockback_without_server_path(w: &mut ClientWorld, steps: &[ServerPath]) 
 /// (write watch on +0x64..+0x67, nine frames): the start aims 54 with step −4, the
 /// first turn gives 60; each later frame the restore leaves new = d, the aim
 /// re-takes 54 with step −1: 60, 59 … 54.
-/// D2RUST holds (new, step) in `path_turn`; the copy's aim (`player_aim`) recomputes
+/// D2Gamma holds (new, step) in `path_turn`; the copy's aim (`player_aim`) recomputes
 /// the step when the held new direction differs.
 pub fn swing_restore(w: &mut ClientWorld, inputs: &ModelInputs, key: UnitKey) {
     const SRVDO_WHIRLWIND: i16 = 76;
@@ -1874,7 +1878,7 @@ pub fn local_path_step(w: &mut ClientWorld, s: &ServerPath) -> Option<LocalStep>
 
 /// The pass end: the stepped position goes back to the one the pass
 /// started with, unless a message of the pass placed the player since.
-/// D2RUST bookkeeping: D2RUST moves the local player in the server copy after
+/// D2Gamma bookkeeping: D2Gamma moves the local player in the server copy after
 /// the pass (with its room list place) and the walk prediction
 /// steps from the position before that copy, so the step's position
 /// holds for the rest of this pass only.
@@ -2126,7 +2130,7 @@ mod tests {
             assert_eq!(w2.units[&key].path_turn, None, "{x}, {y}");
         }
         // A stale precise position (another level's) is not read: the aim
-        // starts at the cell centre (a2 town: D2RUST panicked on
+        // starts at the cell centre (a2 town: D2Gamma panicked on
         // the out-of-range tangent index otherwise).
         let mut w3 = w.clone();
         let u3 = w3.units.get_mut(&key).expect("unit");

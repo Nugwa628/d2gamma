@@ -20,7 +20,7 @@ The comparison measures caster displacement as well as casts and missiles.
 Defensive buffs, channels, chained or persistent effects and summons remain
 listed as needing parts rather than hidden Rust-body calls.
 
-The seeded install report is run on a Linux build machine with:
+The seeded install report is run on the CI server with:
 
 ```sh
 D2_PLAYER_CLASS=ama D2_PLAYER_REPORT=/tmp/amazon.md \

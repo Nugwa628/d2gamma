@@ -42,6 +42,7 @@ pub mod batch;
 pub mod checkpoint;
 pub(crate) mod invariants;
 pub mod query;
+mod saved;
 pub mod soak_scenario;
 
 use std::collections::VecDeque;
@@ -676,6 +677,8 @@ struct Probes {
     answers: Vec<Value>,
     /// The reply of the tick before, if it was read.
     prev: Option<(u32, Value)>,
+    /// The character's file, when a check or a query reads it.
+    saved: Option<saved::SaveFile>,
 }
 
 impl Probes {
@@ -725,7 +728,10 @@ impl Probes {
     /// Reads the state at script tick `t` if anything is due.
     fn tick(&mut self, host: &mut Host, t: u32, log: &StepLog) -> Result<()> {
         if self.wants(t) {
-            let state = host.state()?;
+            let mut state = host.state()?;
+            if let Some(file) = &self.saved {
+                state["saved"] = file.read()?;
+            }
             self.observe(t, state, log);
         }
         Ok(())
@@ -976,8 +982,14 @@ fn run_loaded(
             .map(|&t| game_ticks(t, source.tick_rate))
             .collect::<Result<Vec<_>, _>>()?
     };
+    let reads_save = opts.queries.iter().any(query::Name::reads_save)
+        || p.checks.iter().any(|c| c.check.name().reads_save());
+    let saved = reads_save
+        .then(|| saved::SaveFile::install(&host, &live, &base, &opts.out, s.difficulty.index()))
+        .transpose()?;
     let mut probes = Probes {
         checks: std::mem::take(&mut p.checks),
+        saved,
         queries: opts.queries.clone(),
         query_at,
         answers: Vec::new(),
@@ -1387,8 +1399,13 @@ mod tests {
 
     fn scn(text: &str) -> Scenario {
         let mut s = Scenario::parse(text).unwrap();
-        s.tick_rate = 60;
+        s.tick_rate = d2_sim::tick::TickRate::GAME.hz();
         s
+    }
+
+    /// Base ticks as ticks of the game, rounded up.
+    fn h(base: u32) -> u32 {
+        (base * d2_sim::tick::TickRate::GAME.hz()).div_ceil(25)
     }
 
     #[test]
@@ -1401,18 +1418,27 @@ mod tests {
         assert_eq!(legacy, explicit);
         assert_eq!(Scenario::parse(&explicit.to_text()).unwrap(), explicit);
         let p = plan(&legacy, 100).unwrap();
-        assert_eq!(p.end_frame, 268);
-        assert_eq!(p.input, "frame 140; wait-until player.mode == walk max 60");
-        assert_eq!(p.checks[0].tick, 60);
-        assert_eq!(game_ticks(1, 25).unwrap(), 3);
-        assert_eq!(game_ticks(25, 60).unwrap(), 25);
+        assert_eq!(p.end_frame, 100 + h(70) as i32);
+        assert_eq!(
+            p.input,
+            format!(
+                "frame {}; wait-until player.mode == walk max {}",
+                101 + h(16),
+                h(25)
+            )
+        );
+        assert_eq!(p.checks[0].tick, h(25));
+        assert_eq!(game_ticks(1, 25).unwrap(), h(1));
+        let hz = d2_sim::tick::TickRate::GAME.hz();
+        assert_eq!(game_ticks(25, hz).unwrap(), 25);
+        assert_eq!(game_ticks(7, 1000).unwrap(), 1, "never shorter");
         let held = Scenario::parse(
             &text.replace("wait-until player.mode == walk max 25", "hold 400 300 25"),
         )
         .unwrap();
         assert_eq!(
             game_timing(&held).unwrap().steps[0].msg,
-            StepMsg::Input("hold 400 300 60".into())
+            StepMsg::Input(format!("hold 400 300 {}", h(25)))
         );
         let snapshots = Scenario::parse(&text.replace(
             "char class 1",
@@ -1420,8 +1446,9 @@ mod tests {
         ))
         .unwrap();
         let timed = game_timing(&snapshots).unwrap();
-        assert_eq!(&timed.snapshot_at[..4], &[0, 3, 5, 8]);
-        assert_eq!(timed.snapshot_at.last(), Some(&168));
+        let shots: Vec<u32> = timed.snapshot_ticks().into_iter().collect();
+        assert_eq!(shots[..4], [0, h(1), h(2), h(3)]);
+        assert_eq!(shots.last(), Some(&h(70)));
         assert_eq!(game_timing(&timed).unwrap(), timed);
         assert!(game_ticks(u32::MAX, 1).is_err());
         assert!(game_ticks(1, 0).is_err());
@@ -1544,7 +1571,7 @@ mod tests {
     #[test]
     fn checkpoint_deadlines_are_retimed_like_checks() {
         let s = Scenario::parse("scenario 2\ntick_rate 25\nname t\nend 25\nchar class 0\nat 10 checkpoint\nat 25 checkpoint\n").unwrap();
-        assert_eq!(plan(&s, 100).unwrap().checkpoints, [24, 60]);
+        assert_eq!(plan(&s, 100).unwrap().checkpoints, [h(10), h(25)]);
     }
 
     #[test]
@@ -1579,6 +1606,7 @@ mod tests {
             "scenario 2\nname t\nend 20\nchar class 1\n{script}"
         ));
         Probes {
+            saved: None,
             checks: plan(&s, 0).unwrap().checks,
             queries: query::parse_names(queries).unwrap_or_default(),
             query_at: at.to_vec(),

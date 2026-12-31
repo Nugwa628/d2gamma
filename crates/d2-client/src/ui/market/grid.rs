@@ -1,4 +1,4 @@
-// D2RUST's own: the market browser's grid view.
+// D2Gamma's own: the market browser's grid view.
 //! The results as compact names in their quality's colour, three to a
 //! row, under a header per quality group (the page comes ordered group
 //! first, in the contract's grid order). The mouse over a name shows the

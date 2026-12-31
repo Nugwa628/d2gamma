@@ -107,7 +107,7 @@ impl ShrineWorld for Fake {
     fn two_handed(&self, player: UnitId) -> bool {
         self.stat(player, K_TWO_HANDED) != 0
     }
-    fn backpack_gems(&self, player: UnitId) -> Vec<Gem> {
+    fn backpack_gems(&mut self, player: UnitId) -> Vec<Gem> {
         let mut out = Vec::new();
         let mut i = 0;
         while let Some(&item) = self.stats.get(&(player, K_GEM + i)) {

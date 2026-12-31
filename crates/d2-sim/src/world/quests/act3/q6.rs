@@ -24,6 +24,8 @@ const RUINED_FANE: u32 = 98;
 const DURANCE_1: u32 = 100;
 const DURANCE_3: u32 = 102;
 const OUTER_STEPPES: u32 = 104;
+/// The Pandemonium Fortress.
+const FORTRESS: u32 = 103;
 /// The progression step of Mephisto's credit (`0x005BC17B`,
 /// `quests-act3-2.md` §11.2).
 const PROGRESSION_STEP: u8 = 3;
@@ -390,6 +392,34 @@ pub fn hellgate_init<W: QuestWorld>(ctl: &mut QuestControl, w: &mut W, object: U
     e.gate_guid = g;
     let mode = e.gate_mode;
     w.set_object_mode(object, mode);
+}
+
+/// Operate 46: the portal to Hell. Open, and only for a player who has
+/// killed Mephisto, it grants the way to Act IV, unlocks the Pandemonium
+/// Fortress waypoint and takes the player there. From the Outer Steppes it
+/// only opens the Durance side.
+pub fn hellgate_operate<W: QuestWorld>(
+    ctl: &mut QuestControl,
+    w: &mut W,
+    object: UnitId,
+    player: UnitId,
+) {
+    if w.object_mode(object) == 0 {
+        return;
+    }
+    let f = pf(w, player);
+    if !f.get(SLOT, bit::PRIMARY_GOAL_DONE) && !f.get(SLOT, bit::REWARD_GRANTED) {
+        return;
+    }
+    let Some(level) = w.unit_level(object) else {
+        return;
+    };
+    ctl.object_warp(w, player, level);
+    if level == DURANCE_3 {
+        let d = w.difficulty();
+        w.activate_waypoint(player, FORTRESS, d);
+        w.warp_to_level(player, FORTRESS, 0);
+    }
 }
 
 /// Bridge init 45 `0x005BCB90` (object 341).

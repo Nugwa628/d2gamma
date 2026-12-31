@@ -50,7 +50,7 @@ pub struct TreasureData<'a> {
     pub itemratio: &'a [Itemratio],
 }
 
-/// Errors: the base game's fatal errors and inputs D2RUST does not model.
+/// Errors: the base game's fatal errors and inputs D2Gamma does not model.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TreasureError {
     #[error("more than 65,534 treasure classes ({0})")]

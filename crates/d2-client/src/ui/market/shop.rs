@@ -1,4 +1,4 @@
-// D2RUST's own: the market window's My shop tab.
+// D2Gamma's own: the market window's My shop tab.
 //! My shop (example 8 of `docs/plans/market-ui.md`, module K3): the
 //! seller's listings in four tabs, Shown in market, Hidden, Sold and
 //! Expired (expired and cancelled), each with its count, and the slots

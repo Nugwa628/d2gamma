@@ -76,12 +76,14 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> MoveUnits for InvDesk<'_, '_, H, R>
     fn unit_mode(&self, u: Owner) -> u32 {
         self.rec_of(u).map_or(0, |r| r.mode)
     }
-    /// Items: the item data x, y; other units: seam.
+    /// Items: the item data x, y; other units: live path position, else seam.
     fn pos(&self, u: Owner) -> (i32, i32) {
         if u.ty == Owner::ITEM {
             return self.data(u.guid).map_or((0, 0), |d| (d.x, d.y));
         }
-        self.rest.pos(u)
+        self.unit_of(u)
+            .and_then(|id| self.econ.hooks.path_xy(id))
+            .unwrap_or_else(|| self.rest.pos(u))
     }
     fn set_pos(&mut self, u: Owner, x: i32, y: i32) {
         if u.ty == Owner::ITEM {

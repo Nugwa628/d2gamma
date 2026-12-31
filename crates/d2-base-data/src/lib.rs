@@ -6,7 +6,7 @@
 //! config's `diablo2` (or [`detect`] finds one), and [`ensure`] converts
 //! what a server reads ([`d2_convert::kinds::server`], from
 //! [`d2_convert::convert::SERVER_ARCHIVES`]) into
-//! `<base home>/<format key>/`, by default `~/d2rust-server/base/`.
+//! `<base home>/<format key>/`, by default `~/d2gamma-server/base/`.
 //!
 //! - **One base for every server on the machine.** The folder is keyed by
 //!   [`format_key`], which changes when the native format or a server
@@ -42,8 +42,8 @@ use sha2::{Digest, Sha256};
 
 pub mod view;
 
-/// The server package's folder name in the home folder (`~/d2rust-server`).
-pub const SERVER_HOME: &str = "d2rust-server";
+/// The server package's folder name in the home folder (`~/d2gamma-server`).
+pub const SERVER_HOME: &str = "d2gamma-server";
 /// The base folder's name in it.
 pub const BASE_DIR: &str = "base";
 /// Where `import-d2` puts the MPQs, in it.
@@ -98,12 +98,12 @@ pub fn user_home() -> Option<PathBuf> {
         .find(|p| !p.as_os_str().is_empty())
 }
 
-/// `~/d2rust-server/base`.
+/// `~/d2gamma-server/base`.
 pub fn default_base_home() -> Option<PathBuf> {
     user_home().map(|h| h.join(SERVER_HOME).join(BASE_DIR))
 }
 
-/// `~/d2rust-server/diablo2`, where `import-d2` puts the MPQs.
+/// `~/d2gamma-server/diablo2`, where `import-d2` puts the MPQs.
 pub fn import_dir() -> Option<PathBuf> {
     user_home().map(|h| h.join(SERVER_HOME).join(IMPORT_DIR))
 }

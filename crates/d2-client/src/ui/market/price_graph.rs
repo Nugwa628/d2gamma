@@ -1,4 +1,4 @@
-// D2RUST's own: the market's price check.
+// D2Gamma's own: the market's price check.
 //! The price check (module K5 of `docs/plans/market-ui.md`): what items
 //! like the checked one sold for lately, as a graph over time with one
 //! series per currency they were paid in. Nothing is converted between

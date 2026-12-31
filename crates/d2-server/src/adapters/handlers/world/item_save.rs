@@ -10,10 +10,16 @@ use d2_formats::d2s::ItemEntry;
 use d2_sim::items::bitstream::read::read_save_entry;
 use d2_sim::items::inventory::UnitKind;
 use d2_sim::items::moves::MoveUnits;
+use d2_sim::items::ty;
 use d2_sim::units::{UnitId, UnitType};
 use d2_sim::wiring::inventory::load::LoadFault;
 
-use super::{inv_take_sent, ActionEvents, Game, WiredWorld};
+use d2_sim::world::npc::class;
+use d2_sim::world::vendors::price::{self, PriceCtx, PriceFatal};
+use d2_sim::world::vendors::{trade, tx, VendorWorld};
+
+use super::super::items::InvVendors;
+use super::{inv_take_sent, ActionEvents, Game, TradeRest, WiredWorld};
 use crate::adapters::handlers::items::moves::preview_skills::{sync_oskills, SKILL_SHRINE_STATE};
 use d2_formats::d2s::appearance::Equipment;
 
@@ -22,6 +28,8 @@ use crate::adapters::character::save::{equipment, item_list, SaveContext};
 /// Stats 6 and 8: hitpoints and mana.
 const HITPOINTS: u16 = 6;
 const MANA: u16 = 8;
+/// The difficulty the items of a body are priced at, above the last one.
+const BODY_PRICE_DIFFICULTY: u8 = 3;
 
 /// What the load of a save's item list did ([`WiredWorld::load_items`]).
 #[derive(Debug, Default)]
@@ -38,8 +46,9 @@ pub struct LoadedItems {
 impl<R, S> WiredWorld<R, S> {
     /// Frees a leaving player's belongings: every item it holds (body,
     /// belt, inventory, cube and stash pages, the cursor; socketed fillers
-    /// first), then its mercenary's items and the mercenary unit, and the
-    /// player's hireling list. The player unit is the caller's to remove.
+    /// first), then its mercenary's items and the mercenary unit, its bodies
+    /// with theirs, and the player's hireling list. The player unit is the
+    /// caller's to remove.
     /// Returns one text per fault.
     pub fn free_player_belongings<D: ActionEvents>(
         &mut self,
@@ -49,7 +58,9 @@ impl<R, S> WiredWorld<R, S> {
     ) -> Vec<String> {
         let mut faults = Vec::new();
         let merc = self.hireling_unit(game, player);
-        let owners: Vec<UnitId> = std::iter::once(player).chain(merc).collect();
+        let bodies = events.action().bodies_of(player);
+        let mine: Vec<UnitId> = merc.into_iter().chain(bodies).collect();
+        let owners: Vec<UnitId> = std::iter::once(player).chain(mine.clone()).collect();
         match self.inventory.take() {
             Some(mut inv) => {
                 self.with_economy(game, events, |econ, _| {
@@ -70,11 +81,11 @@ impl<R, S> WiredWorld<R, S> {
             }
             None => faults.push("no inventory model: the player's items stay".into()),
         }
-        if let Some(m) = merc {
+        for u in mine {
             events.lend_world(|a| {
                 a.with(game, |g, v| {
-                    v.leave_room(g, m, true);
-                    v.remove(g, m);
+                    v.leave_room(g, u, true);
+                    v.remove(g, u);
                 })
             });
         }
@@ -103,6 +114,40 @@ impl<R, S> WiredWorld<R, S> {
         });
         self.inventory = Some(inv);
         out
+    }
+
+    /// What the items of `body` cost `player` together, gold left out;
+    /// `None`: it has no items.
+    pub fn body_value<D: ActionEvents>(
+        &mut self,
+        game: &mut Game,
+        events: &mut D,
+        player: UnitId,
+        body: UnitId,
+    ) -> Result<Option<i64>, PriceFatal>
+    where
+        R: TradeRest,
+    {
+        self.desk(game, events, |desk, _, inv| {
+            let Some(inv) = inv else { return Ok(None) };
+            let items = inv.state.items_of(body);
+            if items.is_empty() {
+                return Ok(None);
+            }
+            let tables = desk.vendor_tables;
+            let v = InvVendors::new(desk.vendors(None), Some(inv));
+            let ctx = PriceCtx {
+                difficulty: BODY_PRICE_DIFFICULTY,
+                ..trade::price_ctx(tables, &v, player, class::MALAH)
+            };
+            let mut total = 0;
+            for it in items.into_iter().filter_map(|i| v.price_item(i)) {
+                if !tables.is_type(it.record, ty::GOLD) {
+                    total += i64::from(price::cost(tables, &ctx, Some(&it), tx::BUY)?);
+                }
+            }
+            Ok(Some(total))
+        })
     }
 
     /// The appearance inputs of `player`'s items
@@ -426,7 +471,7 @@ impl<R, S> WiredWorld<R, S> {
             // does not send them after the join sequence. Run here at the
             // list's end, as the start items do: the load's later steps
             // (corpse, hireling, quest entry, mouse skills) never touch the player's
-            // list. D2RUST's own placement of the two calls, equal in effect:
+            // list. D2Gamma's own placement of the two calls, equal in effect:
             // the join streams of the combat-potion-midfight and the cube
             // small-rejuvs checks (frame 2: 0x9D, 0x9C × 2 before the 0x23
             // pair) are pinned byte for byte.

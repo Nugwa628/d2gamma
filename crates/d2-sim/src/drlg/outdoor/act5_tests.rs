@@ -276,7 +276,7 @@ fn ravine_walk_follows_the_table() {
 #[test]
 fn ravine_walk_off_the_pieces_is_reported() {
     // (gw − 2, 0) holds no barricade piece: k = −881 has no D row; stamping
-    // that non-row id would crash, so D2RUST reports it before any stamp.
+    // that non-row id would crash, so D2Gamma reports it before any stamp.
     let mut e = Env::new(112, 8, 6);
     assert_eq!(
         e.gen().ravine(),

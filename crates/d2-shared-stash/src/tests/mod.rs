@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use crate::local::{Arrive, GameError, Lift, Lifted, LocalGame};
 use crate::*;
 
-pub(crate) const MOD: &str = "d2rust";
+pub(crate) const MOD: &str = "d2gamma";
 
 /// Items the fake character's inventory holds at most.
 pub(crate) const INV_ITEMS: usize = 40;

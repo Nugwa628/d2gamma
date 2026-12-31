@@ -1,7 +1,7 @@
 //! A mod game's object timer events ([`ObjectProvider::event`]) on the
 //! object fake: the mod's event type runs its function, which calls
-//! D2RUST's mode helper on the `dyn` host and plays sounds by wide id; an
-//! event the mod declines runs D2RUST's.
+//! D2Gamma's mode helper on the `dyn` host and plays sounds by wide id; an
+//! event the mod declines runs D2Gamma's.
 
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use super::*;
 use crate::rules::{ModRules, Ruleset};
 
 const O: UnitId = UnitId(1);
-/// An event type D2RUST has no handler for (12–14 have none).
+/// An event type D2Gamma has no handler for (12–14 have none).
 const EV: u8 = 13;
 const SOUND: u8 = 9;
 
@@ -97,9 +97,9 @@ fn original_rules_leave_the_event_uncovered() {
     assert_eq!((f.modes[&O], f.calls.len()), (1, 0));
 }
 
-/// A declined event type runs D2RUST's handler, as without the mod.
+/// A declined event type runs D2Gamma's handler, as without the mod.
 #[test]
-fn a_declined_event_runs_d2rusts() {
+fn a_declined_event_runs_d2gammas() {
     let (mut ctl, t, mut f) = world(Ruleset::Mod(Arc::new(Game)));
     let r = object_event(&mut ctl, &t, &mut f, O, oevent::END_ANIM);
     let (mut ctl0, t0, mut f0) = world(Ruleset::Original);

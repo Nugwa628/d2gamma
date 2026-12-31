@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::adapters::handlers::world::WiredWorld;
+use d2_data::fixup::maps::EquivMatrix;
 use d2_sim::game::Game;
 use d2_sim::items::inventory::tables::InvTables;
 use d2_sim::items::inventory::{body, mode};
@@ -43,7 +44,7 @@ pub struct ItemFacts {
     pub one_or_two: bool,
     /// The item is unusable: broken (0x100) or flagged invalid (0x4000).
     pub invalid: bool,
-    /// A shield (type `shld`), with its armor `mindam` / `maxdam` (D2RUST's
+    /// A shield (type `shld`), with its armor `mindam` / `maxdam` (D2Gamma's
     /// own, unverified: q-skill-gaps).
     pub shield: bool,
     pub dam: (i32, i32),
@@ -53,6 +54,8 @@ pub struct ItemFacts {
     pub wclass: [u8; 4],
     pub wclass2: [u8; 4],
     pub weap: bool,
+    /// Whether the item is a melee weapon (type `mele`).
+    pub melee: bool,
     /// `rangeadder`: the player's melee reach.
     pub range_adder: i32,
     /// The weapon's hit class (combat/damage.md section 5.1).
@@ -66,6 +69,10 @@ pub struct ItemFacts {
     pub missile_type: i32,
     /// Whether the item's own type has `Throwable` set.
     pub throwable: bool,
+    /// Equipped body location (`body::RIGHT_HAND` = 4, `body::LEFT_HAND` = 5, `body::FEET` = 9, ...).
+    pub body_loc: u8,
+    /// Whether the item's stat list is attached to its owner.
+    pub active: bool,
 }
 
 /// A player's hands.
@@ -92,6 +99,10 @@ pub struct Weapons {
     pub items: BTreeMap<UnitId, ItemFacts>,
     /// The items that pass the Iron Golem item test ([`golem_item_ok`]).
     pub golem: BTreeSet<UnitId>,
+    /// Item-type equivalence matrix copied from `InvTables`.
+    pub equiv: EquivMatrix,
+    /// Attack frame counts per `(unit, weapon)` for Whirlwind and were-form speed.
+    pub attack_frames: BTreeMap<(UnitId, UnitId), i32>,
 }
 
 impl Weapons {
@@ -109,30 +120,35 @@ impl Weapons {
         }
     }
 
+    /// The equipped item matching hand component `k` (5 = primary hand, 6 = off-hand).
+    fn hand_by_component(&self, u: UnitId, k: u8) -> Option<UnitId> {
+        let h = self.hands.get(&u)?;
+        let primary = h.in_use.or(h.weapon);
+        (0..12u8).find_map(|loc| {
+            let i = self.item_at(u, loc)?;
+            let f = self.items.get(&i)?;
+            let ok = if matches!(type_class(f), 2 | 3 | 12) {
+                (k == 5) == (Some(i) == primary)
+            } else {
+                f.component == k
+            };
+            ok.then_some(i)
+        })
+    }
+
     /// Pick the damage weapon for the skill's weapon selection, frame event
     /// index and hand flag (skills/bodies-2.md section 2.27).
     pub fn damage_weapon(&self, u: UnitId, weapsel: u8, idx: i32, flag: bool) -> Option<UnitId> {
         let h = self.hands.get(&u)?;
         let is_weap = |i: Option<UnitId>| i.filter(|i| self.items.get(i).is_some_and(|f| f.weap));
-        let d = is_weap(h.right).or_else(|| is_weap(h.left));
+        let is_usable = |i: Option<UnitId>| {
+            i.filter(|i| self.items.get(i).is_some_and(|f| f.weap && !f.invalid))
+        };
+        let d = is_usable(h.right).or_else(|| is_usable(h.left));
         if !h.dual {
             return d;
         }
-        // q(k): the first equipped item of a swing class (2, 3, 12) that is
-        // (k = 5) / is not (k = 6) the weapon in use; for other items, the
-        // one whose `component` is k.
-        let q = |k: u8| {
-            (0..12u8).find_map(|loc| {
-                let i = self.item_at(u, loc)?;
-                let f = self.items.get(&i)?;
-                let ok = if matches!(type_class(f), 2 | 3 | 12) {
-                    (k == 5) == (Some(i) == h.weapon)
-                } else {
-                    f.component == k
-                };
-                ok.then_some(i)
-            })
-        };
+        let q = |k: u8| self.hand_by_component(u, k);
         let x = match weapsel {
             1 => q(6),
             2 => {
@@ -153,7 +169,7 @@ impl Weapons {
             4 => return None,
             _ => is_weap(q(5)).or_else(|| q(6)),
         };
-        is_weap(x).or(d)
+        is_usable(x).or(d)
     }
 
     /// The COF weapon class, or hand to hand (0) without equipped hands.
@@ -182,10 +198,13 @@ impl Weapons {
             .map_or(0, |f| f.range_adder)
     }
 
-    /// The equipped left-hand shield.
+    /// The equipped shield (right hand first, then left; skipping broken or disabled).
     pub fn shield(&self, u: UnitId) -> Option<UnitId> {
-        let l = self.hands.get(&u)?.left?;
-        self.items.get(&l)?.shield.then_some(l)
+        let h = self.hands.get(&u)?;
+        [h.right, h.left]
+            .into_iter()
+            .flatten()
+            .find(|i| self.items.get(i).is_some_and(|f| f.shield && !f.invalid))
     }
 
     /// The item's weapon type class, or zero when absent from the snapshot.
@@ -208,6 +227,48 @@ impl Weapons {
             .get(&item)
             .is_some_and(|f| i16::try_from(itype).is_ok_and(|t| f.types.contains(&t)))
     }
+    /// Whether item type `itype` is equivalent to `parent` in the `itemtypes` matrix.
+    pub fn itype_is(&self, itype: i32, parent: i32) -> bool {
+        let (Ok(a), Ok(b)) = (usize::try_from(itype), usize::try_from(parent)) else {
+            return false;
+        };
+        self.equiv.get(a, b)
+    }
+
+    /// Cached attack frames for `unit` swinging `weapon`.
+    pub fn attack_frames(&self, unit: UnitId, weapon: UnitId) -> Option<i32> {
+        self.attack_frames.get(&(unit, weapon)).copied()
+    }
+
+    /// Whether the unit wields two melee weapons (both hand components 5 and 6).
+    pub fn two_melee_weapons(&self, u: UnitId) -> bool {
+        let is_melee = |i: UnitId| self.items.get(&i).is_some_and(|f| f.melee);
+        self.hand_by_component(u, 5).is_some_and(is_melee)
+            && self.hand_by_component(u, 6).is_some_and(is_melee)
+    }
+}
+
+/// Frames per attack for a weapon of `wclass` held by `(ty, class)` in attack mode 7.
+pub fn calc_attack_frames(
+    anim_data: &d2_formats::animdata::AnimData,
+    looks: &dyn crate::local_seams::UnitAppearance,
+    ty: d2_sim::units::UnitType,
+    class: u32,
+    wclass: &[u8; 4],
+    ias: i32,
+    attack_rate: i32,
+) -> Option<i32> {
+    let key = looks.anim_key(ty, class, 7, class_index(wclass))?;
+    let Some(rec) = anim_data.find(&key).ok().flatten() else {
+        return Some(45);
+    };
+    let frames = i32::try_from(rec.frames).ok()?;
+    if frames <= 0 {
+        return None;
+    }
+    let speed = ias.wrapping_add(100).wrapping_add(attack_rate);
+    let denom = (rec.speed as i32).wrapping_mul(speed) / 100;
+    (denom > 0).then(|| frames.wrapping_shl(8) / denom)
 }
 
 /// The `itemtypes` rows whose code is one of `codes` (trailing spaces and
@@ -229,12 +290,13 @@ fn is_any(t: &InvTables, record: usize, rows: &[i16]) -> bool {
 }
 
 /// The facts of an item of items-row `record`.
-// D2RUST's own, unverified (REC-150): see the module docs.
+// D2Gamma's own, unverified (REC-150): see the module docs.
 pub fn facts_of(t: &InvTables, record: usize) -> ItemFacts {
     let bow = type_rows(t, &[b"bow"]);
     let xbow = type_rows(t, &[b"xbow"]);
     let jave = type_rows(t, &[b"jave", b"ajav"]);
     let weap = type_rows(t, &[b"weap"]);
+    let mele = type_rows(t, &[b"mele"]);
     let shld = type_rows(t, &[b"shld"]);
     let (class, shoots) = if is_any(t, record, &bow) {
         (class::BOW, true)
@@ -276,6 +338,7 @@ pub fn facts_of(t: &InvTables, record: usize) -> ItemFacts {
         wclass: t.item(record).map_or([0; 4], |r| r.wclass),
         wclass2: t.item(record).map_or([0; 4], |r| r.wclass2),
         weap: is_any(t, record, &weap),
+        melee: is_any(t, record, &mele),
         range_adder: t.item(record).map_or(0, |r| i32::from(r.rangeadder)),
         hit_class: t.item(record).map_or(0, |r| r.hit_class),
         str_bonus: t.item(record).map_or(0, |r| i32::from(r.strbonus)),
@@ -288,6 +351,8 @@ pub fn facts_of(t: &InvTables, record: usize) -> ItemFacts {
             .item(record)
             .and_then(|r| t.itemtypes.get(usize::try_from(r.type_).ok()?))
             .is_some_and(|ty| ty.throwable != 0),
+        body_loc: 0,
+        active: false,
     }
 }
 
@@ -348,7 +413,7 @@ fn cof_class(hands: &Hands, items: &BTreeMap<UnitId, ItemFacts>, class: u32) -> 
                         _ => b"1ss ",
                     });
                 }
-                6 => return class_index(b"ht2 "),
+                6 | 417 | 418 => return class_index(b"ht2 "),
                 _ => {}
             }
         }
@@ -403,7 +468,10 @@ pub fn sync<R, S>(game: &Game, sim: &mut WorldSim<LocalSeams>, world: &mut Wired
     let Some(inv) = world.inventory.as_ref() else {
         return;
     };
-    let mut w = Weapons::default();
+    let mut w = Weapons {
+        equiv: inv.tables.equiv.clone(),
+        ..Weapons::default()
+    };
     for (&owner, inventory) in &inv.state.inventories {
         let mut hands = Hands::default();
         for &item in inventory.items() {
@@ -424,6 +492,13 @@ pub fn sync<R, S>(game: &Game, sim: &mut WorldSim<LocalSeams>, world: &mut Wired
             *slot = Some(item);
             let mut f = facts_of(&inv.tables, d.record);
             f.invalid = d.flags & (iflag::BROKEN | iflag::NOEQUIP) != 0;
+            f.body_loc = d.body_loc;
+            f.active = sim
+                .action
+                .sys
+                .stats
+                .unit_list(item)
+                .is_some_and(|l| sim.action.sys.stats.attached_unit(l) == Some(owner));
             f.ammo = world
                 .tables
                 .itype_of(d.record)
@@ -473,9 +548,23 @@ pub fn sync<R, S>(game: &Game, sim: &mut WorldSim<LocalSeams>, world: &mut Wired
                 continue;
             };
             *slot = Some(item);
-            w.items.insert(item, facts_of(&inv.tables, record));
+            let mut f = facts_of(&inv.tables, record);
+            f.body_loc = loc;
+            f.active = sim
+                .action
+                .sys
+                .stats
+                .unit_list(item)
+                .is_some_and(|l| sim.action.sys.stats.attached_unit(l) == Some(owner));
+            w.items.insert(item, f);
         }
         hands.weapon = monster_weapon(&hands, &w.items);
+        hands.in_use = hands.weapon;
+        let class = sim.action.sys.units.get(owner).map_or(0, |u| u.class);
+        hands.dual = matches!(class, 417 | 418);
+        if hands.dual {
+            hands.cof = cof_class(&hands, &w.items, class);
+        }
         if hands.right.is_some() || hands.left.is_some() {
             w.hands.insert(owner, hands);
         }
@@ -504,6 +593,28 @@ pub fn sync<R, S>(game: &Game, sim: &mut WorldSim<LocalSeams>, world: &mut Wired
         }
     }
     sim.action.sys.hooks.x.shielded = shielded;
+    if let (Some(anim_data), Some(looks)) = (
+        sim.action.sys.hooks.anim_data.as_deref(),
+        sim.action.sys.hooks.x.looks.as_deref(),
+    ) {
+        for (&owner, hands) in &w.hands {
+            let Some(r) = sim.action.sys.units.get(owner) else {
+                continue;
+            };
+            for item in [hands.right, hands.left].into_iter().flatten() {
+                let Some(f) = w.items.get(&item).filter(|f| f.weap) else {
+                    continue;
+                };
+                let ias = sim.action.sys.stats.unit_total(item, 93, 0);
+                let rate = sim.action.sys.stats.unit_total(item, 68, 0);
+                if let Some(fr) =
+                    calc_attack_frames(anim_data, looks, r.ty, r.class, &f.wclass, ias, rate)
+                {
+                    w.attack_frames.insert((owner, item), fr);
+                }
+            }
+        }
+    }
     if sim.action.sys.hooks.x.weapons != w {
         sim.action.sys.hooks.x.weapons = w;
     }
@@ -814,5 +925,336 @@ mod tests {
             ..claw.clone()
         };
         assert_eq!(cof_class(&both, &items(&bad_claw, &claw), 6), 12);
+    }
+
+    #[test]
+    fn damage_weapon_follows_in_use_and_skips_broken() {
+        let sword = ItemFacts {
+            component: 5,
+            wclass: *b"1hs ",
+            weap: true,
+            grip: 1,
+            ..ItemFacts::default()
+        };
+        let (p, right, left) = (UnitId(1), UnitId(5), UnitId(6));
+        let mut w = Weapons::default();
+        w.items.insert(right, sword.clone());
+        w.items.insert(left, sword.clone());
+        w.hands.insert(
+            p,
+            Hands {
+                right: Some(right),
+                left: Some(left),
+                weapon: Some(right),
+                in_use: Some(left),
+                dual: true,
+                ..Hands::default()
+            },
+        );
+        // Primary (`in_use`) is left hand, so weapsel 3 alternates left (0) and right (1).
+        assert_eq!(w.damage_weapon(p, 3, 0, false), Some(left));
+        assert_eq!(w.damage_weapon(p, 3, 1, false), Some(right));
+        assert_eq!(w.damage_weapon(p, 4, 0, false), None);
+        // Broken selected weapon falls back to usable default.
+        w.items.get_mut(&right).unwrap().invalid = true;
+        assert_eq!(w.damage_weapon(p, 3, 1, false), Some(left));
+    }
+
+    #[test]
+    fn itype_is_checks_itemtype_equivalence_for_throwing_mastery() {
+        use d2_sim::wiring::action::Pending;
+        let mut seams = LocalSeams::default();
+        seams.weapons.equiv = tables().equiv;
+        // Row 2 (`jave`) is-a row 0 (`weap`); row 4 (`misc`) is not.
+        assert!(seams.itype_is(2, 0));
+        assert!(seams.itype_is(2, 2));
+        assert!(!seams.itype_is(4, 0));
+        assert!(!seams.itype_is(-1, 0));
+    }
+
+    #[test]
+    fn attack_frames_uses_animdata_and_weapon_speed_for_whirlwind() {
+        use crate::local_seams::UnitAppearance;
+        use d2_formats::animdata::{self, AnimData, AnimRecord};
+        use d2_sim::units::UnitType;
+        use d2_sim::wiring::action::Pending;
+
+        #[derive(Debug)]
+        struct TestLooks;
+        impl UnitAppearance for TestLooks {
+            fn anim_key(
+                &self,
+                ty: UnitType,
+                class: u32,
+                mode: u32,
+                weapon: i32,
+            ) -> Option<[u8; 8]> {
+                (ty == UnitType::Player && class == 4 && mode == 7 && weapon == 2)
+                    .then_some(*b"BAA11HS\0")
+            }
+            fn shield_choices(&self, _: u32) -> Option<u16> {
+                None
+            }
+        }
+
+        let mut anim = AnimData {
+            buckets: vec![Vec::new(); animdata::BUCKETS],
+        };
+        anim.buckets[animdata::hash(b"BAA11HS")].push(AnimRecord {
+            name: *b"BAA11HS\0",
+            frames: 16,
+            speed: 256,
+            events: [0; animdata::EVENTS],
+        });
+        let base = calc_attack_frames(&anim, &TestLooks, UnitType::Player, 4, b"1hs ", 0, 0);
+        let fast = calc_attack_frames(&anim, &TestLooks, UnitType::Player, 4, b"1hs ", 40, 10);
+        assert_eq!(base, Some(16));
+        assert_eq!(fast, Some(10));
+        let (p, sword) = (UnitId(1), UnitId(5));
+        let mut seams = LocalSeams::default();
+        seams
+            .weapons
+            .attack_frames
+            .insert((p, sword), fast.unwrap());
+        assert_eq!(seams.attack_frames(p, sword), Some(10));
+    }
+
+    #[test]
+    fn two_melee_weapons_detects_dual_melee_for_whirlwind() {
+        use d2_sim::wiring::action::Pending;
+        let sword = ItemFacts {
+            component: 5,
+            wclass: *b"1hs ",
+            weap: true,
+            melee: true,
+            grip: 1,
+            ..ItemFacts::default()
+        };
+        let shield = ItemFacts {
+            component: 7,
+            shield: true,
+            ..ItemFacts::default()
+        };
+        let (p, a, b) = (UnitId(1), UnitId(5), UnitId(6));
+        let mut seams = LocalSeams::default();
+        seams.weapons.items.insert(a, sword.clone());
+        seams.weapons.items.insert(b, sword);
+        seams.weapons.hands.insert(
+            p,
+            Hands {
+                right: Some(a),
+                left: Some(b),
+                weapon: Some(a),
+                in_use: Some(a),
+                dual: true,
+                ..Hands::default()
+            },
+        );
+        assert!(seams.two_melee_weapons(p));
+        // Weapon + shield is not two melee weapons.
+        seams.weapons.items.insert(b, shield);
+        assert!(!seams.two_melee_weapons(p));
+    }
+
+    #[test]
+    fn kick_reads_boots_damage_and_weapon_kick_seams() {
+        use d2_sim::wiring::action::Pending;
+        let (boots, claw) = (UnitId(8), UnitId(9));
+        let mut seams = LocalSeams::default();
+        seams.weapons.items.insert(
+            boots,
+            ItemFacts {
+                dam: (10, 20),
+                body_loc: body::FEET,
+                active: true,
+                ..ItemFacts::default()
+            },
+        );
+        seams.weapons.items.insert(
+            claw,
+            ItemFacts {
+                weap: true,
+                body_loc: body::RIGHT_HAND,
+                active: true,
+                ..ItemFacts::default()
+            },
+        );
+        assert_eq!(seams.boots_damage(boots), (10, 20));
+        assert_eq!(seams.body_loc(claw), i32::from(body::RIGHT_HAND));
+        assert!(seams.item_active(claw));
+        assert!(seams.item_usable(claw));
+        seams.weapons.items.get_mut(&claw).unwrap().invalid = true;
+        assert!(!seams.item_usable(claw));
+    }
+
+    #[test]
+    fn kick_damage_uses_boots_and_strips_weapon_ed() {
+        use d2_sim::skills::levels::{self, KickItems};
+        use d2_sim::skills::use_::bodies::{BodyEffect, BodyWorld};
+        use d2_sim::skills::SkillUnits;
+        use d2_sim::units::lifecycle::AllocRequest;
+        use d2_sim::units::UnitType;
+        use d2_sim::wiring::action::{ActionHooks, ActionSim};
+        let fx = d2_sim::bench_fixtures::combat::ActionFx::new();
+        let hooks = ActionHooks::new(
+            fx.sim.sys.hooks.tables,
+            fx.sim.sys.hooks.drlg,
+            d2_sim::rng::Seed::init_low(1),
+            LocalSeams::default(),
+        );
+        let mut sim = ActionSim::new(
+            std::sync::Arc::new(fx.sim.sys.stats.data().clone()),
+            fx.sim.sys.data,
+            hooks,
+        );
+        let mut game = fx.game;
+        let spawn = |game: &mut Game, sim: &mut ActionSim<LocalSeams>, ty: UnitType, class: u32| {
+            let req = AllocRequest {
+                ty,
+                class,
+                room: None,
+                add: false,
+                fixed_guid: None,
+                mode: 1,
+                allied: ty == UnitType::Player,
+            };
+            sim.with(game, |g, v| v.allocate_unadded(g, &req))
+                .expect("allocated")
+        };
+        let assn = spawn(&mut game, &mut sim, UnitType::Player, 6);
+        let claw = spawn(&mut game, &mut sim, UnitType::Item, 0);
+        let boots = spawn(&mut game, &mut sim, UnitType::Item, 1);
+        // Weapon gives +500 mindamage (stat 21, damagerelated); boots give 10..20 kick damage.
+        sim.sys.stats.unit_set(&mut sim.sys.hooks, claw, 21, 500, 0);
+        let cl = sim.sys.stats.unit_list(claw);
+        sim.sys
+            .stats
+            .equip(&mut sim.sys.hooks, assn, cl, false, true);
+        assert_eq!(sim.sys.stats.unit_total(assn, 21, 0), 500);
+        sim.sys.hooks.x.weapons.items.insert(
+            claw,
+            ItemFacts {
+                types: vec![45],
+                weap: true,
+                body_loc: body::RIGHT_HAND,
+                active: true,
+                ..ItemFacts::default()
+            },
+        );
+        sim.sys.hooks.x.weapons.items.insert(
+            boots,
+            ItemFacts {
+                dam: (10, 20),
+                body_loc: body::FEET,
+                active: true,
+                ..ItemFacts::default()
+            },
+        );
+        let mut worn = [None; 12];
+        worn[usize::from(body::FEET)] = Some(boots);
+        sim.sys.hooks.x.weapons.hands.insert(
+            assn,
+            Hands {
+                right: Some(claw),
+                weapon: Some(claw),
+                in_use: Some(claw),
+                worn,
+                dual: true,
+                ..Hands::default()
+            },
+        );
+        let (mut mn, mut mx, mut pc) = (0, 0, 0);
+        sim.skill_use(&mut game, |w| {
+            w.toggle_weapon_lists(assn, false);
+            assert_eq!(w.stat(assn, 21, 0), 0, "weapon stats stripped off");
+            w.toggle_weapon_lists(assn, true);
+            assert_eq!(w.stat(assn, 21, 0), 500, "weapon stats restored");
+            w.effect(BodyEffect::ItemLists {
+                u: assn,
+                item: claw,
+                on: false,
+            });
+            assert_eq!(w.stat(assn, 21, 0), 0, "ItemLists(false) strips weapon");
+            w.effect(BodyEffect::ItemLists {
+                u: assn,
+                item: claw,
+                on: true,
+            });
+            assert_eq!(w.stat(assn, 21, 0), 500, "ItemLists(true) restores weapon");
+            levels::kick_damage(w, assn, &mut mn, &mut mx, &mut pc);
+        });
+        assert_eq!((mn, mx), (10, 20), "kick must include boots damage");
+        assert_eq!(
+            sim.sys.stats.unit_total(assn, 21, 0),
+            500,
+            "weapon stats restored after kick_damage"
+        );
+    }
+
+    #[test]
+    fn right_hand_shield_blocks_and_skips_broken() {
+        use d2_sim::wiring::action::Pending;
+
+        let p = UnitId(1);
+        let right = UnitId(2);
+        let left = UnitId(3);
+        let mut seams = LocalSeams::default();
+        seams.weapons.items.insert(
+            right,
+            ItemFacts {
+                shield: true,
+                body_loc: body::RIGHT_HAND,
+                ..ItemFacts::default()
+            },
+        );
+        seams.weapons.items.insert(
+            left,
+            ItemFacts {
+                shield: true,
+                body_loc: body::LEFT_HAND,
+                ..ItemFacts::default()
+            },
+        );
+        seams.weapons.hands.insert(
+            p,
+            Hands {
+                right: Some(right),
+                ..Hands::default()
+            },
+        );
+        assert_eq!(seams.shield(p), Some(right));
+        assert!(seams.has_shield(p));
+        seams.weapons.items.get_mut(&right).unwrap().invalid = true;
+        assert_eq!(seams.shield(p), None);
+        assert!(!seams.has_shield(p));
+        seams.weapons.hands.get_mut(&p).unwrap().left = Some(left);
+        assert_eq!(seams.shield(p), Some(left));
+        assert!(seams.has_shield(p));
+    }
+
+    #[test]
+    fn item_two_handed_reads_weapon_grip() {
+        use d2_sim::wiring::action::Pending;
+
+        let one = UnitId(10);
+        let two = UnitId(11);
+        let mut seams = LocalSeams::default();
+        seams.weapons.items.insert(
+            one,
+            ItemFacts {
+                grip: 1,
+                ..ItemFacts::default()
+            },
+        );
+        seams.weapons.items.insert(
+            two,
+            ItemFacts {
+                grip: 2,
+                ..ItemFacts::default()
+            },
+        );
+        assert!(!seams.item_two_handed(one));
+        assert!(seams.item_two_handed(two));
+        assert!(!seams.item_two_handed(UnitId(99)));
     }
 }

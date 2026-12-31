@@ -9,7 +9,7 @@ license.workspace = true
 
 [features]
 default = ["host"]
-# The recorder on the game host, D2RUST's game build, state hash and save
+# The recorder on the game host, D2Gamma's game build, state hash and save
 # digests, and the replay engine's game. Without it the crate is the format,
 # the chunk reader and the client intent digests only (no game code), for the
 # online client library.

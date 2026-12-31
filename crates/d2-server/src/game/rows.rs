@@ -82,6 +82,8 @@ pub struct MonsterClass {
     pub code: [u8; 4],
     /// Loaded `monstats`, `SplEndDeath`.
     pub spl_end_death: bool,
+    /// The class the monster becomes when it dies (`minion1` of `SplEndDeath` 1).
+    pub death_class: Option<u16>,
     /// Loaded `monstats`, `SplClientEnd`.
     pub spl_client_end: bool,
     /// Loaded `monstats2`.
@@ -100,6 +102,8 @@ pub struct MonsterClass {
     pub large: bool,
     /// Loaded `monstats2`, `Bleed`.
     pub bleed: u8,
+    /// Loaded `monstats`, `aip1`, `aip1(N)`, `aip1(H)`.
+    pub aip1: [u16; 3],
 }
 
 /// The `monstats` / `monstats2` columns of the monster set-up,
@@ -183,6 +187,8 @@ pub struct StateRow {
     pub pgsv: bool,
     pub pgsv_overlay: i16,
     pub stat: i16,
+    /// Loaded `cltactivefunc`.
+    pub cltactivefunc: u16,
 }
 
 /// The `overlay` links of a `states` row, each the signed short of the
@@ -338,6 +344,20 @@ pub struct SkillRow {
     /// Loaded `cltmissile`, `cltmissilea`, `c`.
     pub cltmissile: i16,
     pub cltmissile_abc: [i16; 3],
+    /// Loaded `cltmissiled`.
+    pub cltmissiled: i16,
+    /// Loaded `cltprgfunc1..3`.
+    pub cltprgfunc: [i16; 3],
+    /// Loaded `prgstack`.
+    pub prgstack: bool,
+    /// Loaded `prgoverlay`, `prgsound`.
+    pub prgoverlay: i16,
+    pub prgsound: i16,
+    /// Loaded `ItemCltEffect`, `ItemCastSound`, `ItemCastOverlay`, `ItemCltCheckStart`.
+    pub itemclteffect: i16,
+    pub itemcastsound: i16,
+    pub itemcastoverlay: i16,
+    pub itemcltcheckstart: bool,
     /// Loaded `castoverlay`.
     pub castoverlay: i16,
     /// Loaded `dosound`, `tgtoverlay`, `tgtsound`.
@@ -717,4 +737,13 @@ pub struct MonsterLabelRow {
     pub demon: bool,
     /// Whether the monster belongs to either undead category.
     pub undead: bool,
+}
+
+/// String-id tables for superunique and random unique monster names.
+#[derive(Clone, Debug, Default)]
+pub struct UniqueNameTables {
+    pub superuniques: Vec<u16>,
+    pub prefixes: Vec<u16>,
+    pub suffixes: Vec<u16>,
+    pub appellations: Vec<u16>,
 }

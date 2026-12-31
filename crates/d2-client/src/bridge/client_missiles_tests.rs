@@ -280,12 +280,38 @@ fn the_aim_nudge_steps_off_the_owners_cell_by_its_direction() {
     w.units.insert(p, u);
     let mut rec = at(100, 100);
     rec.owner = Some(p);
-    // Without the owner's direction the nudge cannot run.
-    assert!(create(&mut w, &rows, &rec, true).is_err());
-    // dir64 20 → d = 2: (DX, DY) = (−2, 0).
+    // Missing direction defaults to 0: (DX[0], DY[0]) = (0, 2).
+    let k0 = create(&mut w, &rows, &rec, true).unwrap().unwrap();
+    assert_eq!(w.objclient.missiles[&k0].target_point, (100, 102));
+    // Stored path_dir is used when owner_dir64 is omitted: 40 >> 3 = 5 -> (1, -1).
+    w.units.get_mut(&p).unwrap().path_dir = Some(40);
+    let k1 = create(&mut w, &rows, &rec, true).unwrap().unwrap();
+    assert_eq!(w.objclient.missiles[&k1].target_point, (101, 99));
+    // Explicit owner_dir64 overrides: 20 >> 3 = 2 -> (-2, 0).
     rec.owner_dir64 = Some(20);
     let k = create(&mut w, &rows, &rec, true).unwrap().unwrap();
     assert_eq!(w.objclient.missiles[&k].target_point, (98, 100));
+}
+
+#[test]
+fn same_cell_target_without_owner_direction_falls_back_to_dir_zero() {
+    let rows = rows();
+    let mut w = ClientWorld::default();
+    let caster = UnitKey::new(MONSTER, 7);
+    let mut cu = ClientUnit::new(caster);
+    cu.position = Some((120, 80));
+    w.units.insert(caster, cu);
+    let target = UnitKey::new(PLAYER, 1);
+    let mut tu = ClientUnit::new(target);
+    tu.position = Some((120, 80));
+    w.units.insert(target, tu);
+    let mut rec = at(120, 80);
+    rec.owner = Some(caster);
+    rec.target = Some(target);
+    let k = create(&mut w, &rows, &rec, true).unwrap().unwrap();
+    let m = w.objclient.missiles[&k];
+    assert_eq!(m.target_unit, None);
+    assert_eq!(m.target_point, (120, 82));
 }
 
 #[test]

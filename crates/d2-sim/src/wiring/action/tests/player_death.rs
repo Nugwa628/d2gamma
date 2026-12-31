@@ -126,6 +126,15 @@ fn the_corpse_start_queues_the_owner_for_the_hireling_host() {
     assert_eq!(fx.sim.hooks().owner_deaths, Some(vec![p]));
 }
 
+/// The flags of the 0x74 messages `p` gets when it sees the body `c`.
+fn body_flags(fx: &mut Fx, p: UnitId, c: UnitId) -> Vec<u8> {
+    let before = fx.sim.hooks().x.sent.len();
+    fx.sim.with(&mut fx.game, |g, v| v.add_messages(g, p, c));
+    let sent = &fx.sim.hooks().x.sent[before..];
+    let bodies = sent.iter().filter(|(to, m)| *to == p && m[0] == 0x74);
+    bodies.map(|(_, m)| m[1]).collect()
+}
+
 /// A player whose death was requested starts DT once (the penalties
 /// run, every player is told with 0x0D code 8); no life alone starts
 /// nothing; the ENDANIM turns it into DD (the
@@ -186,6 +195,10 @@ fn a_player_with_no_life_dies_and_leaves_a_corpse() {
     assert_eq!(owner, guid);
     assert!(fx.sim.sys.stats.has_state(c, STATE_PLAYERBODY));
     assert_eq!(fx.sim.sys.units.get(c).unwrap().mode, 17);
+    // Only the tick of the death makes the owner's client let it die.
+    assert_eq!(body_flags(&mut fx, p, c), [1]);
+    fx.sim.with(&mut fx.game, |_, v| v.room_cleanup(c));
+    assert_eq!(body_flags(&mut fx, p, c), [0]);
     // Back on its feet (the 0x41 handler's mode 1): code 7, once.
     fx.sim.sys.units.get_mut(p).unwrap().mode = 1;
     fx.stats(p, &[(6, 100 << 8)]);
@@ -251,6 +264,7 @@ fn a_loaded_corpse_has_no_room_and_stays_at_the_origin() {
     assert_eq!(fx.game.lists.unit(c).and_then(|e| e.room()), None);
     assert_eq!(fx.sim.sys.units.get(c).unwrap().mode, 17);
     assert!(fx.sim.sys.stats.has_state(c, STATE_PLAYERBODY));
+    assert_eq!(body_flags(&mut fx, p, c), [0], "a loaded body is no death");
     // The player's own position and room are untouched.
     assert_eq!(fx.sim.hooks().path_position(p), (10, 10));
     assert!(fx.game.lists.unit(p).and_then(|e| e.room()).is_some());

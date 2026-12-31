@@ -656,7 +656,7 @@ impl MissileBodies for Fake {
     fn unit_mode(&self, unit: UnitId) -> i32 {
         self.mb.modes.get(&unit).copied().unwrap_or(0)
     }
-    fn set_unit_mode(&mut self, unit: UnitId, mode: i32) {
+    fn set_unit_mode(&mut self, _: &mut Game, unit: UnitId, mode: i32) {
         self.mb.modes.insert(unit, mode);
     }
     fn object_frame_cnt1(&self, _: UnitId) -> Option<i32> {
@@ -700,7 +700,16 @@ impl MissileBodies for Fake {
     ) {
         self.log.push(format!("spawn {class} {at:?} {mode}"));
     }
-    fn rabies_poison(&mut self, _: &mut Game, _: UnitId, unit: UnitId, t: i32, _: i32, _: i32) {
+    fn rabies_poison(
+        &mut self,
+        _: &mut Game,
+        _: &mut MissileStore,
+        _: UnitId,
+        unit: UnitId,
+        t: i32,
+        _: i32,
+        _: i32,
+    ) {
         self.log.push(format!("rabies {} {t}", unit.0));
     }
     fn quest_test(&self, _: &Game, id: i32) -> bool {

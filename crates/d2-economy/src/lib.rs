@@ -1,7 +1,7 @@
 //! The economy of one mod realm: the shared stash and the market
 //! (multiplayer v2, plan section E; contracts 11.13).
 //!
-//! - **One database per mod realm.** Each mod (`d2rust`, `pd2`, ...) keeps
+//! - **One database per mod realm.** Each mod (`d2gamma`, `sample-mod`, ...) keeps
 //!   its economy in its own SQLite file, `data/realms/<mod>/realm.sqlite`
 //!   ([`realm_db_path`]), so nothing ever moves between mods: a request
 //!   that names another mod is refused with

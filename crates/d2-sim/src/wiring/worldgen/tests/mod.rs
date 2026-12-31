@@ -73,6 +73,7 @@ pub const ISLE_MONSTER: (u32, u32) = (12, 10);
 pub struct TestPending {
     pub pos: BTreeMap<UnitId, (i32, i32)>,
     pub log: Vec<String>,
+    pub skill_ended: Vec<UnitId>,
 }
 
 impl Pending for TestPending {
@@ -87,6 +88,13 @@ impl Pending for TestPending {
     }
     fn monster_quest_chain(&mut self, unit: UnitId, chain: u32) {
         self.log.push(format!("chain {} {chain}", unit.0));
+    }
+    fn set_current_skill(&mut self, unit: UnitId, skill: i32) -> bool {
+        self.log.push(format!("skill {} {skill}", unit.0));
+        true
+    }
+    fn clear_current_skill(&mut self, unit: UnitId) {
+        self.skill_ended.push(unit);
     }
 }
 

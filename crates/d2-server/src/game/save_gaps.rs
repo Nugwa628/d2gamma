@@ -4,7 +4,7 @@
 //! the save by [`apply_gaps`]) and made again at the join ([`join_gaps`]).
 //! The runeword refresh of a load is `InvDesk::load_entry`'s.
 //!
-//! D2RUST's own, unverified (PROVISIONAL):
+//! D2Gamma's own, unverified (PROVISIONAL):
 //! A skill granted by an item is not in the sim's skill list, so a mouse skill
 //! saved with that item's index selects nothing on load and the hand
 //! keeps its selection;
@@ -208,7 +208,7 @@ pub fn join_gaps(s: &mut Sim, client: ClientId, player: UnitId, save: &D2s) {
 /// A new character's client save flags: the expansion bit, and the least
 /// progression that unlocks `difficulty` (the reader's test: Nightmare 5 / 4,
 /// Hell 10 / 8, expansion / classic), so the save of a `play --new
-/// --difficulty` character loads on the difficulty it was played on. D2RUST's
+/// --difficulty` character loads on the difficulty it was played on. D2Gamma's
 /// own, unverified: the game has no new character above Normal.
 pub fn seed_new_flags(s: &mut Sim, player: UnitId, expansion: bool, difficulty: u8) {
     s.world

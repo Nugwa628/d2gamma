@@ -573,7 +573,7 @@ pub struct HoverState {
     pub cursor_cell: (i32, i32),
 }
 
-/// D2RUST's own: before the first cursor cell the cell is (−1, −1), which
+/// D2Gamma's own: before the first cursor cell the cell is (−1, −1), which
 /// R2's "cursor cell ≥ 0" test reads as no cell.
 impl Default for HoverState {
     fn default() -> Self {

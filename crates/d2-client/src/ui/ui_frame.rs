@@ -254,7 +254,7 @@ mod tests {
         assert_eq!(f.left(), -240);
         assert_eq!(f.floor_rect(), Rect::new(0, 120, 800, 600));
         let at_800 = UiFrame {
-            size: FrameSize::D2RUST,
+            size: FrameSize::D2GAMMA,
             floor: MIN_UI,
         };
         assert_eq!(at_800.rect(), Rect::new(0, 0, 800, 600));

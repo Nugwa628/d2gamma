@@ -100,7 +100,11 @@ pub fn free_spot<W: QuestWorld + ?Sized>(
                     if let Some(cr) = cr {
                         if !w.box_collides(cr, xx, yy, size, m) && inside_unsigned(b, xx, yy) {
                             let (px, py) = (xx + h, yy + h);
-                            return w.room_at(r0, px, py).map(|r| (px, py, r));
+                            // Shifted point can cross out of r0's adjacency into cr's neighbor.
+                            return w
+                                .room_at(r0, px, py)
+                                .or_else(|| w.room_at(cr, px, py))
+                                .map(|r| (px, py, r));
                         }
                     }
                     i += 2;

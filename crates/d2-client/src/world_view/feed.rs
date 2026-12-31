@@ -14,7 +14,7 @@
 //! map tiles and unit draw keys then come from the order.
 //!
 //! [`frame_camera`] computes the camera once per drawn frame with
-//! the D2RUST time base: the shake envelope runs on `t = 40 × (server
+//! the D2Gamma time base: the shake envelope runs on `t = 40 × (server
 //! ticks since the shake started)`, and the frame shows the model as it
 //! stands after the presented tick (no interpolation; the caller draws
 //! once per tick). [`build_frame`] builds through `OriginalView`; with no
@@ -32,7 +32,10 @@ use crate::composite::{ComponentFrame, ComponentRequest, CompositeError, UnitPar
 use crate::frames::IndexFrame;
 use crate::rules::camera::{shake_offsets, FrameAnchor};
 use crate::rules::draw_order::sky::SkyPasses;
-use crate::rules::draw_order::source::{ordered_source, TileArt, WeatherFrame};
+use crate::rules::draw_order::source::{
+    ordered_and_margin_sources, ordered_source, OrderedAndMargin, OrderedSource, TileArt,
+    WeatherFrame,
+};
 use crate::rules::draw_order::{FadeClock, NearRooms, OrderedTile, UnitFacts};
 use crate::rules::lighting::records::LightList;
 use crate::rules::lighting::view::{FrameLight, LitRules, LookFeed};
@@ -42,6 +45,7 @@ use crate::rules::{
 use crate::scene::{BlendOp, DrawItem, ShadeChain};
 use crate::ui::{ImageRequest, TextRequest, UiDraw};
 
+use super::unit_assets::DccBlocks;
 use super::WorldFrame;
 use super::{build, TileDraw, UiRules, UiSprite, UnitPose, ViewAssets, ViewError, ViewRules};
 
@@ -86,8 +90,12 @@ pub trait ViewFeed: ViewSource {
     /// placement clears). The default ignores it.
     fn set_local_push(&mut self, _pushed: bool) {}
 
+    /// Whether to leave out the tile light digests, which only a dumped
+    /// frame reads.
+    fn set_no_digests(&mut self, _on: bool) {}
+
     /// The play preview's skill-move draw offsets `(dx, dy)` per unit
-    /// (`world_view::skill_motion`, Leap's arc; D2RUST's own, unverified),
+    /// (`world_view::skill_motion`, Leap's arc; D2Gamma's own, unverified),
     /// handed over before each build. The default ignores them.
     fn set_motion_offsets(&mut self, _offsets: std::collections::BTreeMap<UnitKey, (i32, i32)>) {}
 
@@ -100,7 +108,7 @@ pub trait ViewFeed: ViewSource {
     }
 
     /// The unit under the cursor, handed over before each build by the
-    /// play preview (`bridge::hover::pick`; D2RUST's own, unverified): drawn
+    /// play preview (`bridge::hover::pick`; D2Gamma's own, unverified): drawn
     /// highlighted (blend mode `h`). The default ignores it.
     fn set_hover(&mut self, _unit: Option<UnitKey>) {}
 
@@ -116,7 +124,7 @@ pub trait ViewFeed: ViewSource {
     }
 
     /// The shake running at this frame, if any (camera). The starts
-    /// D2RUST knows are [`event_shake`]'s.
+    /// D2Gamma knows are [`event_shake`]'s.
     fn shake(&self, world: &ClientWorld) -> Result<Option<RunningShake>, ViewError>;
 
     /// The client's copy of the local player unit's seed (`unit +0x20`,
@@ -290,7 +298,7 @@ pub trait ViewFeed: ViewSource {
 
     /// The fade clock of the frame (the draw order's clock arithmetic):
     /// `now` is a host `GetTickCount`-style millisecond count read once per
-    /// frame ([`host_tick_count`]), and `instant` is set: D2RUST draws as the
+    /// frame ([`host_tick_count`]), and `instant` is set: D2Gamma draws as the
     /// GDI reference (render kind 1 ≤ 3), where every
     /// ramp completes at its first walk, so `now` only reaches the
     /// unreachable bit-2 branch (open question 16).
@@ -311,6 +319,16 @@ pub trait ViewFeed: ViewSource {
             "tile art",
             "render/draw-order.md open question 12",
         ))
+    }
+
+    fn tile_art_for(
+        &self,
+        tile: &OrderedTile,
+        visible: bool,
+        assets: &ViewAssets,
+    ) -> Result<TileArt, ViewError> {
+        let _ = visible;
+        self.tile_art(tile, assets)
     }
 
     /// BlankScreen of the player's current level (the frame composition;
@@ -446,7 +464,7 @@ fn camera_error(what: &'static str, message: String) -> ViewError {
     }
 }
 
-/// The frame's shake offsets `(dx, dy)` (camera) on the D2RUST time base:
+/// The frame's shake offsets `(dx, dy)` (camera) on the D2Gamma time base:
 /// `t = 40 × (server ticks − start tick)`.
 pub fn frame_shake<F: ViewFeed + ?Sized>(
     world: &ClientWorld,
@@ -598,20 +616,7 @@ where
             assets,
         ),
         Some((camera, mode)) => match ordered_source(world, &camera, mode, feed, assets)? {
-            Some(source) => {
-                let mut frame =
-                    build_lit(world, ui, rules, camera, &source, source.source, assets)?;
-                frame.slots = Some(source.units.clone());
-                // Passes 4 and 9 join the
-                // sorted list by their keys.
-                let sky = source.source.sky_items(&source.sky, assets)?;
-                frame.sky = source.sky.sky.clone();
-                if !sky.is_empty() {
-                    frame.items.extend(sky);
-                    crate::scene::order(&mut frame.items);
-                }
-                Ok(frame)
-            }
+            Some(source) => build_ordered(world, ui, rules, camera, &source, assets),
             None => build_lit(world, ui, rules, camera, &*feed, &*feed, assets),
         },
         None => build(
@@ -624,6 +629,230 @@ where
             assets,
         ),
     }
+}
+
+/// The frame of an order: its world and UI, then passes 4 and 9, which
+/// join the sorted list by their keys.
+fn build_ordered<R, F>(
+    world: &ClientWorld,
+    ui: &[UiDraw],
+    rules: &R,
+    camera: Camera,
+    source: &OrderedSource<'_, F>,
+    assets: &ViewAssets,
+) -> Result<WorldFrame, ViewError>
+where
+    R: ViewRules + UiRules + ?Sized,
+    F: ViewFeed + ?Sized,
+{
+    let mut frame = build_lit(world, ui, rules, camera, source, source.source, assets)?;
+    frame.slots = Some(source.units.clone());
+    let sky = source.source.sky_items(&source.sky, assets)?;
+    frame.sky = source.sky.sky.clone();
+    if !sky.is_empty() {
+        frame.items.extend(sky);
+        crate::scene::order(&mut frame.items);
+    }
+    Ok(frame)
+}
+
+/// A frame, and its world a margin wider: `None` when the frame shows no
+/// world or no margin was asked for.
+pub type FrameAndMargin = (WorldFrame, Result<Option<WorldFrame>, ViewError>);
+
+enum WorkerState {
+    Idle,
+    Ready(bevy::tasks::TaskPool),
+    Inline,
+}
+
+fn default_margin_pool() -> Option<bevy::tasks::TaskPool> {
+    std::panic::catch_unwind(|| {
+        bevy::tasks::TaskPoolBuilder::new()
+            .num_threads(1)
+            .thread_name("margin-build".into())
+            .build()
+    })
+    .ok()
+}
+
+/// Persistent single-thread worker for building the wider margin frame alongside the main frame.
+pub struct MarginWorker {
+    state: std::sync::Mutex<WorkerState>,
+    spawn: fn() -> Option<bevy::tasks::TaskPool>,
+}
+
+impl MarginWorker {
+    pub fn new() -> Self {
+        Self {
+            state: std::sync::Mutex::new(WorkerState::Idle),
+            spawn: default_margin_pool,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_spawner(spawn: fn() -> Option<bevy::tasks::TaskPool>) -> Self {
+        Self {
+            state: std::sync::Mutex::new(WorkerState::Idle),
+            spawn,
+        }
+    }
+
+    pub fn join<A, B>(&self, fg: impl FnOnce() -> A, bg: impl FnOnce() -> B + Send) -> (A, B)
+    where
+        B: Send + 'static,
+    {
+        let (fg_out, bg_out) = {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if matches!(*state, WorkerState::Idle) {
+                *state = match (self.spawn)() {
+                    Some(pool) => WorkerState::Ready(pool),
+                    None => WorkerState::Inline,
+                };
+            }
+            if !matches!(*state, WorkerState::Ready(_)) {
+                drop(state);
+                let a = fg();
+                let b = bg();
+                return (a, b);
+            }
+            let WorkerState::Ready(pool) = &*state else {
+                unreachable!();
+            };
+            let mut fg_out: Option<std::thread::Result<A>> = None;
+            // Catch both closures so `scope_with_executor` always awaits `bg` before unwinding.
+            let mut bg_outs = pool.scope_with_executor(false, None, |scope| {
+                scope.spawn(
+                    async move { std::panic::catch_unwind(std::panic::AssertUnwindSafe(bg)) },
+                );
+                fg_out = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(fg)));
+            });
+            (
+                fg_out.expect("margin worker foreground closure ran"),
+                bg_outs
+                    .pop()
+                    .expect("margin worker background task produced a result"),
+            )
+        };
+        match (fg_out, bg_out) {
+            (Ok(a), Ok(b)) => (a, b),
+            (Err(panic), bg_out) => {
+                drop(bg_out);
+                std::panic::resume_unwind(panic);
+            }
+            (Ok(_), Err(panic)) => std::panic::resume_unwind(panic),
+        }
+    }
+}
+
+impl Default for MarginWorker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::fmt::Debug for MarginWorker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let state = match self.state.try_lock() {
+            Ok(guard) => match &*guard {
+                WorkerState::Idle => "Idle",
+                WorkerState::Ready(_) => "Ready",
+                WorkerState::Inline => "Inline",
+            },
+            Err(std::sync::TryLockError::Poisoned(_)) => "Poisoned",
+            Err(std::sync::TryLockError::WouldBlock) => "Busy",
+        };
+        f.debug_struct("MarginWorker")
+            .field("state", &state)
+            .finish()
+    }
+}
+
+/// [`build_frame_placed`], with the same world seen `margin` pixels further
+/// on every side, for the picture between ticks ([`super::unit_motion`]):
+/// map and units only. The wider world changes nothing of the frame, the
+/// feed's room lists, the client seed or the art the units ask for. The two
+/// are ordered one after the other and drawn side by side on two threads.
+pub fn build_frame_and_margin<R, F>(
+    world: &ClientWorld,
+    ui: &[UiDraw],
+    rules: &R,
+    feed: &mut F,
+    assets: &ViewAssets,
+    placed: Option<(Camera, OpenMode)>,
+    margin: Option<i32>,
+) -> Result<FrameAndMargin, ViewError>
+where
+    R: ViewRules + UiRules + Sync + ?Sized,
+    F: ViewFeed + Sync + ?Sized,
+{
+    build_frame_and_margin_with(
+        world,
+        ui,
+        rules,
+        feed,
+        assets,
+        placed,
+        margin,
+        &MarginWorker::new(),
+    )
+}
+
+/// [`build_frame_and_margin`] reusing a caller-owned [`MarginWorker`].
+#[allow(clippy::too_many_arguments)]
+pub fn build_frame_and_margin_with<R, F>(
+    world: &ClientWorld,
+    ui: &[UiDraw],
+    rules: &R,
+    feed: &mut F,
+    assets: &ViewAssets,
+    placed: Option<(Camera, OpenMode)>,
+    margin: Option<i32>,
+    worker: &MarginWorker,
+) -> Result<FrameAndMargin, ViewError>
+where
+    R: ViewRules + UiRules + Sync + ?Sized,
+    F: ViewFeed + Sync + ?Sized,
+{
+    let (camera, mode, margin) = match (placed, margin) {
+        (Some((camera, mode)), Some(margin)) if !no_world(mode) => (camera, mode, margin),
+        _ => {
+            let frame = build_frame_placed(world, ui, rules, feed, assets, placed)?;
+            return Ok((frame, Ok(None)));
+        }
+    };
+    let wide_camera = camera.with_margin(margin);
+    let Some(OrderedAndMargin { main, wide }) =
+        ordered_and_margin_sources(world, &camera, &wide_camera, mode, feed, assets)?
+    else {
+        let mut frame = build_lit(world, ui, rules, camera, &*feed, &*feed, assets)?;
+        frame.camera = Some(camera);
+        return Ok((frame, Ok(None)));
+    };
+    let source = main.over(&());
+    let wide = wide.map(|wide| wide.map(|s| s.over(&())));
+    let feed = &*feed;
+    let build_wide = || {
+        let Some(source) = wide?.map(|s| s.over(feed)) else {
+            return Ok(None);
+        };
+        let mut frame = DccBlocks::unasked(|| {
+            build_lit(world, &[], rules, wide_camera, &source, feed, assets)
+        })?;
+        frame.slots = Some(source.units);
+        frame.camera = Some(wide_camera);
+        Ok(Some(frame))
+    };
+    let (frame, wide) = worker.join(
+        || build_ordered(world, ui, rules, camera, &source.over(feed), assets),
+        build_wide,
+    );
+    let mut frame = frame?;
+    frame.camera = Some(camera);
+    Ok((frame, wide))
 }
 
 /// [`build`] through [`OriginalView`], with unit `shade` / `blend` from
@@ -866,3 +1095,161 @@ impl<V: UiRules + ?Sized> UiRules for NoWorld<'_, V> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod margin_worker_tests {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use super::MarginWorker;
+
+    #[test]
+    fn margin_worker_is_lazy_until_first_join() {
+        static SPAWN_CALLS: AtomicUsize = AtomicUsize::new(0);
+        fn counting_spawner() -> Option<bevy::tasks::TaskPool> {
+            SPAWN_CALLS.fetch_add(1, Ordering::SeqCst);
+            None
+        }
+        let worker = MarginWorker::with_spawner(counting_spawner);
+        assert_eq!(SPAWN_CALLS.load(Ordering::SeqCst), 0);
+        let _ = format!("{worker:?}");
+        drop(worker);
+        assert_eq!(SPAWN_CALLS.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn margin_worker_reuses_one_persistent_thread() {
+        let worker = MarginWorker::new();
+        let main_id = std::thread::current().id();
+        let mut first_bg_id = None;
+        for i in 0..5_i32 {
+            let local = i * 10 + 3;
+            let local_ref = &local;
+            let (fg_val, (bg_val, bg_id)) =
+                worker.join(|| i + 1, || (*local_ref, std::thread::current().id()));
+            assert_eq!(fg_val, i + 1);
+            assert_eq!(bg_val, local);
+            assert_ne!(bg_id, main_id);
+            match first_bg_id {
+                None => first_bg_id = Some(bg_id),
+                Some(expected) => assert_eq!(bg_id, expected),
+            }
+        }
+    }
+
+    #[test]
+    fn margin_worker_fg_panic_waits_for_bg_and_stays_usable() {
+        let worker = MarginWorker::new();
+        let bg_done = AtomicBool::new(false);
+        let fg_unwound = (std::sync::Mutex::new(false), std::sync::Condvar::new());
+        struct NotifyUnwind<'a>(&'a (std::sync::Mutex<bool>, std::sync::Condvar));
+        impl Drop for NotifyUnwind<'_> {
+            fn drop(&mut self) {
+                let (lock, cv) = self.0;
+                *lock.lock().unwrap() = true;
+                cv.notify_all();
+            }
+        }
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            worker.join(
+                || -> i32 {
+                    let _notify = NotifyUnwind(&fg_unwound);
+                    panic!("fg boom");
+                },
+                || {
+                    let (lock, cv) = &fg_unwound;
+                    let mut unwound = lock.lock().unwrap();
+                    while !*unwound {
+                        unwound = cv.wait(unwound).unwrap();
+                    }
+                    bg_done.store(true, Ordering::Release);
+                },
+            )
+        }));
+        assert!(bg_done.load(Ordering::Acquire));
+        let payload = caught.expect_err("fg panic should propagate");
+        assert_eq!(payload.downcast_ref::<&str>(), Some(&"fg boom"));
+        assert_eq!(worker.join(|| 10, || 20), (10, 20));
+    }
+
+    #[test]
+    fn margin_worker_bg_panic_propagates_and_stays_usable() {
+        let worker = MarginWorker::new();
+        let main_id = std::thread::current().id();
+        let ((), first_id) = worker.join(|| (), || std::thread::current().id());
+        assert_ne!(first_id, main_id);
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            worker.join(|| 7_i32, || -> i32 { panic!("bg boom") })
+        }));
+        let payload = caught.expect_err("bg panic should propagate");
+        assert_eq!(payload.downcast_ref::<&str>(), Some(&"bg boom"));
+        let (fg_val, (bg_val, second_id)) = worker.join(|| 3, || (4, std::thread::current().id()));
+        assert_eq!((fg_val, bg_val), (3, 4));
+        assert_eq!(second_id, first_id);
+    }
+
+    #[test]
+    fn margin_worker_both_panic_unwinds_cleanly_and_stays_usable() {
+        let worker = MarginWorker::new();
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            worker.join(
+                || -> i32 { panic!("fg double") },
+                || -> i32 { panic!("bg double") },
+            )
+        }));
+        let payload = caught.expect_err("double panic should unwind cleanly");
+        assert_eq!(payload.downcast_ref::<&str>(), Some(&"fg double"));
+        assert_eq!(worker.join(|| 11, || 22), (11, 22));
+    }
+
+    #[test]
+    fn margin_worker_falls_back_inline_when_spawn_fails() {
+        let worker = MarginWorker::with_spawner(|| None);
+        let main_id = std::thread::current().id();
+        let fg_ran = AtomicBool::new(false);
+        let local = 99_i32;
+        let local_ref = &local;
+        let (fg_val, (bg_val, bg_id, saw_fg)) = worker.join(
+            || {
+                fg_ran.store(true, Ordering::SeqCst);
+                1_i32
+            },
+            || {
+                (
+                    *local_ref,
+                    std::thread::current().id(),
+                    fg_ran.load(Ordering::SeqCst),
+                )
+            },
+        );
+        assert_eq!(fg_val, 1);
+        assert_eq!(bg_val, 99);
+        assert_eq!(bg_id, main_id);
+        assert!(saw_fg);
+        assert_eq!(worker.join(|| 5, || 6), (5, 6));
+    }
+
+    #[test]
+    fn margin_worker_drops_cleanly_after_work() {
+        static DESTROYED: AtomicUsize = AtomicUsize::new(0);
+        fn tracked_spawner() -> Option<bevy::tasks::TaskPool> {
+            Some(
+                bevy::tasks::TaskPoolBuilder::new()
+                    .num_threads(1)
+                    .thread_name("margin-drop-test".into())
+                    .on_thread_destroy(|| {
+                        DESTROYED.fetch_add(1, Ordering::SeqCst);
+                    })
+                    .build(),
+            )
+        }
+        let worker = MarginWorker::with_spawner(tracked_spawner);
+        assert_eq!(worker.join(|| 2_i32, || 3_i32), (2, 3));
+        assert_eq!(DESTROYED.load(Ordering::SeqCst), 0);
+        drop(worker);
+        assert_eq!(DESTROYED.load(Ordering::SeqCst), 1);
+
+        let default_worker = MarginWorker::new();
+        assert_eq!(default_worker.join(|| 4_i32, || 5_i32), (4, 5));
+        drop(default_worker);
+    }
+}

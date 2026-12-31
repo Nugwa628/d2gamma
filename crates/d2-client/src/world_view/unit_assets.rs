@@ -9,7 +9,7 @@
 //!
 //! Inputs the model lacks get the first playable preview's fills, each
 //! marked
-//! `D2RUST's own, unverified`: a player has no items (every armor class
+//! `D2Gamma's own, unverified`: a player has no items (every armor class
 //! `lit`, weapon class `hth`), a monster's
 //! component choices are the spawn packet's (`MonsterData::components`).
 //! A COF that fails to load is skipped with a log line, never retried; a
@@ -24,21 +24,23 @@
 //! `bridge::predict`), else the unit's client path direction as the model
 //! turns it ([`UnitArt::observe_facing`]: a monster's path copy;
 //! a player's path turn). A unit the
-//! model has turned by no path yet takes, D2RUST's own, the path
+//! model has turned by no path yet takes, D2Gamma's own, the path
 //! direction toward the target of a player's walk / run mode request
 //! (codes 0x01 / 0x17 to a point, 0x00 / 0x18 to
 //! a unit), else toward its last position change
 //! other than a placement or a move of the local player; 0 when none is
 //! known.
 
+use bevy::platform::collections::HashMap;
 use d2_server::game::appearance::shield_choices;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, RwLock};
 
 use d2_data::bin::{excel_path, BinTable};
 use d2_data::tables::{
-    decode_all, Armor, Composit, Itemtypes, Misc, Monmode, Monstats, Monstats2, Objects, Objmode,
-    Plrmode, Plrtype, Record, States, Weapons,
+    decode_all, Armor, Automagic, Composit, Gems, Itemtypes, Magicprefix, Magicsuffix, Misc,
+    Monmode, Monstats, Monstats2, Objects, Objmode, Plrmode, Plrtype, Record, Setitems, States,
+    Uniqueitems, Weapons,
 };
 use d2_formats::cof::{Cof, CofLayer};
 
@@ -238,6 +240,379 @@ fn item_looks(source: &dyn FileSource) -> Result<BTreeMap<Code, ItemLook>, Strin
     Ok(out)
 }
 
+const ITYPE_GEM: u16 = 20;
+
+/// Item-color and worn-appearance fields for one item code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItemColorRow {
+    pub transform: u8,
+    pub gfx: Code,
+    pub component: u8,
+    pub type_class: u8,
+    pub trans: (u8, u8),
+    pub weapon: bool,
+    pub type_: u16,
+    pub type2: u16,
+    pub has_inv: bool,
+    pub gem_sockets: u8,
+    pub gem_offset: u32,
+}
+
+/// Loaded `.bin` table columns used to resolve world (worn and ground) item colors.
+#[derive(Debug, Clone, Default)]
+pub struct ItemColorTables {
+    pub items: BTreeMap<Code, ItemColorRow>,
+    equiv: Option<Arc<d2_data::fixup::maps::EquivMatrix>>,
+    pub prefix_color: Vec<u8>,
+    pub suffix_color: Vec<u8>,
+    pub automagic_color: Vec<u8>,
+    pub unique_chr_color: Vec<u8>,
+    pub set_chr_color: Vec<u8>,
+    pub gems_color: Vec<u8>,
+    pub state_item_colors: Vec<(u16, u16, u8)>,
+    pub green_states: BTreeSet<u16>,
+}
+
+struct ItemColorBits {
+    quality: u8,
+    auto_affix: Option<u16>,
+    magic: Option<(u16, u16)>,
+    rare_slots: Option<[(u16, u16); 3]>,
+    file_index: Option<u32>,
+}
+
+fn decode_item_color_bits(stream: &[u8]) -> Option<ItemColorBits> {
+    use d2_proto::item_bits::{hflag, BitReader};
+    let mut r = BitReader::new(stream);
+    let flags = r.read(32).ok()?;
+    let _version = r.read(10).ok()?;
+    let mode = r.read(3).ok()? as u8;
+    let loc_bits = if matches!(mode, 3 | 5) { 32 } else { 15 };
+    r.read(loc_bits).ok()?;
+    if flags & (hflag::COMPACT | hflag::ALT_CODE | hflag::EAR) != 0 {
+        return None;
+    }
+    let _code = r.read(32).ok()?;
+    let _filled = r.read(3).ok()?;
+    let _ilvl = r.read(7).ok()?;
+    let quality = r.read(4).ok()? as u8;
+    if r.read(1).ok()? == 1 {
+        r.read(3).ok()?;
+    }
+    let auto_affix = if r.read(1).ok()? == 1 {
+        Some(r.read(11).ok()? as u16)
+    } else {
+        None
+    };
+    let shown = flags & hflag::IDENTIFIED != 0;
+    let mut magic = None;
+    let mut rare_slots = None;
+    let mut file_index = None;
+    match quality {
+        d2_sim::items::q::MAGIC => {
+            if shown {
+                magic = Some((r.read(11).ok()? as u16, r.read(11).ok()? as u16));
+            }
+        }
+        d2_sim::items::q::SET | d2_sim::items::q::UNIQUE => {
+            file_index = Some(if shown { r.read(12).ok()? } else { 0 });
+        }
+        d2_sim::items::q::RARE => {
+            if shown {
+                r.read(16).ok()?;
+            }
+            let mut slots = [(0u16, 0u16); 3];
+            for s in &mut slots {
+                let p = if r.read(1).ok()? == 1 {
+                    r.read(11).ok()? as u16
+                } else {
+                    0
+                };
+                let x = if r.read(1).ok()? == 1 {
+                    r.read(11).ok()? as u16
+                } else {
+                    0
+                };
+                *s = (p, x);
+            }
+            rare_slots = Some(slots);
+        }
+        _ => {}
+    }
+    Some(ItemColorBits {
+        quality,
+        auto_affix,
+        magic,
+        rare_slots,
+        file_index,
+    })
+}
+
+impl ItemColorTables {
+    /// Loads item-color tables from `source`; returns `None` when no item tables exist.
+    pub fn live(source: &dyn FileSource) -> Option<Self> {
+        let equiv = source
+            .read_file(&excel_path("itemtypes.bin"))
+            .and_then(Result::ok)
+            .and_then(|bytes| {
+                let file = excel_path("itemtypes.bin");
+                let types =
+                    BinTable::parse("itemtypes", "archive", &file, &bytes, Itemtypes::SIZE).ok()?;
+                d2_data::fixup::maps::equiv_matrix(
+                    &types,
+                    d2_data::fixup::maps::EquivKind::ItemTypes,
+                )
+                .ok()
+            })
+            .map(Arc::new);
+        let is_weap = |t: u16, t2: u16| match &equiv {
+            Some(eq) => {
+                eq.get(usize::from(t), ITYPE_WEAPON)
+                    || (t2 != 0 && eq.get(usize::from(t2), ITYPE_WEAPON))
+            }
+            None => usize::from(t) == ITYPE_WEAPON || usize::from(t2) == ITYPE_WEAPON,
+        };
+        let gfx = |alt: [u8; 4], c: [u8; 4]| if alt[0] != 0 { code4(alt) } else { code4(c) };
+        let mut items = BTreeMap::new();
+        for w in read_table::<Weapons>(source).unwrap_or_default() {
+            items.entry(code4(w.code)).or_insert(ItemColorRow {
+                transform: w.transform,
+                gfx: gfx(w.alternategfx, w.code),
+                component: w.component,
+                type_class: wclass_type(w.wclass),
+                trans: (w.transparent, w.transtbl),
+                weapon: is_weap(w.type_, w.type2),
+                type_: w.type_,
+                type2: w.type2,
+                has_inv: w.hasinv != 0,
+                gem_sockets: w.gemsockets,
+                gem_offset: w.gemoffset,
+            });
+        }
+        for a in read_table::<Armor>(source).unwrap_or_default() {
+            items.entry(code4(a.code)).or_insert(ItemColorRow {
+                transform: a.transform,
+                gfx: gfx(a.alternategfx, a.code),
+                component: a.component,
+                type_class: wclass_type(a.wclass),
+                trans: (a.transparent, a.transtbl),
+                weapon: is_weap(a.type_, a.type2),
+                type_: a.type_,
+                type2: a.type2,
+                has_inv: a.hasinv != 0,
+                gem_sockets: a.gemsockets,
+                gem_offset: a.gemoffset,
+            });
+        }
+        for m in read_table::<Misc>(source).unwrap_or_default() {
+            items.entry(code4(m.code)).or_insert(ItemColorRow {
+                transform: m.transform,
+                gfx: gfx(m.alternategfx, m.code),
+                component: m.component,
+                type_class: wclass_type(m.wclass),
+                trans: (m.transparent, m.transtbl),
+                weapon: is_weap(m.type_, m.type2),
+                type_: m.type_,
+                type2: m.type2,
+                has_inv: m.hasinv != 0,
+                gem_sockets: m.gemsockets,
+                gem_offset: m.gemoffset,
+            });
+        }
+        if items.is_empty() {
+            return None;
+        }
+        let prefix_color = read_table::<Magicprefix>(source)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|r| r.transformcolor)
+            .collect();
+        let suffix_color = read_table::<Magicsuffix>(source)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|r| r.transformcolor)
+            .collect();
+        let automagic_color = read_table::<Automagic>(source)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|r| r.transformcolor)
+            .collect();
+        let unique_chr_color = read_table::<Uniqueitems>(source)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|r| r.chrtransform)
+            .collect();
+        let set_chr_color = read_table::<Setitems>(source)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|r| r.chrtransform)
+            .collect();
+        let gems_color = read_table::<Gems>(source)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|r| r.transform)
+            .collect();
+        let mut state_item_colors = Vec::new();
+        let mut green_states = BTreeSet::new();
+        for (i, st) in read_table::<States>(source)
+            .unwrap_or_default()
+            .into_iter()
+            .enumerate()
+        {
+            let Ok(id) = u16::try_from(i) else { break };
+            if st.green {
+                green_states.insert(id);
+            }
+            if st.itemtype != 0 && st.itemtrans < crate::rules::shading::ITEM_PALETTE_MAPS {
+                state_item_colors.push((id, st.itemtype, st.itemtrans));
+            }
+        }
+        Some(ItemColorTables {
+            items,
+            equiv,
+            prefix_color,
+            suffix_color,
+            automagic_color,
+            unique_chr_color,
+            set_chr_color,
+            gems_color,
+            state_item_colors,
+            green_states,
+        })
+    }
+
+    pub fn is_type(&self, row: &ItemColorRow, ty: u16) -> bool {
+        match &self.equiv {
+            Some(eq) => {
+                eq.get(usize::from(row.type_), usize::from(ty))
+                    || (row.type2 != 0 && eq.get(usize::from(row.type2), usize::from(ty)))
+            }
+            None => row.type_ == ty || (row.type2 != 0 && row.type2 == ty),
+        }
+    }
+
+    /// Resolves `(transform_file, color_index)` for a worn or ground item.
+    pub fn world_color(
+        &self,
+        world: &ClientWorld,
+        owner: Option<&ClientUnit>,
+        item: &crate::bridge::items::ItemView,
+    ) -> Option<(u8, u8)> {
+        use crate::rules::shading::item_color;
+        let row = self.items.get(&code4(item.code?))?;
+        if let Some(u) = owner {
+            for &(state_id, itemtype, itemtrans) in &self.state_item_colors {
+                if u.states.contains(&state_id) && self.is_type(row, itemtype) {
+                    return item_color(row.transform, itemtrans);
+                }
+            }
+        }
+        let stream = crate::bridge::items::stream(world, item.key)?;
+        let bits = decode_item_color_bits(stream)?;
+        let affix = |table: &[u8], id: u16| {
+            let idx = usize::from(id).checked_sub(1)?;
+            table.get(idx).copied().filter(|&c| c != 0xFF)
+        };
+        let color = match bits.quality {
+            d2_sim::items::q::MAGIC => bits.magic.and_then(|(p, x)| {
+                affix(&self.suffix_color, x).or_else(|| affix(&self.prefix_color, p))
+            }),
+            d2_sim::items::q::RARE => bits.rare_slots.and_then(|slots| {
+                slots
+                    .iter()
+                    .find_map(|&(_, x)| affix(&self.suffix_color, x))
+                    .or_else(|| {
+                        slots
+                            .iter()
+                            .find_map(|&(p, _)| affix(&self.prefix_color, p))
+                    })
+            }),
+            d2_sim::items::q::UNIQUE => {
+                let c = bits
+                    .file_index
+                    .and_then(|i| self.unique_chr_color.get(i as usize).copied())?;
+                return item_color(row.transform, c);
+            }
+            d2_sim::items::q::SET => {
+                let c = bits
+                    .file_index
+                    .and_then(|i| self.set_chr_color.get(i as usize).copied())?;
+                return item_color(row.transform, c);
+            }
+            _ => {
+                if row.has_inv
+                    && row.gem_sockets > 0
+                    && item.flags & d2_proto::item_bits::hflag::SOCKETED != 0
+                {
+                    let gem_color = crate::bridge::items::items(world)
+                        .into_iter()
+                        .find(|child| {
+                            child.mode == crate::bridge::items::mode::SOCKETED
+                                && child.owner == Some(item.key)
+                        })
+                        .and_then(|child| {
+                            let gem_row = self.items.get(&code4(child.code?))?;
+                            self.is_type(gem_row, ITYPE_GEM)
+                                .then(|| self.gems_color.get(gem_row.gem_offset as usize).copied())
+                                .flatten()
+                        });
+                    if let Some(c) = gem_color {
+                        return item_color(row.transform, c);
+                    }
+                }
+                None
+            }
+        }
+        .or_else(|| {
+            bits.auto_affix
+                .and_then(|id| affix(&self.automagic_color, id))
+        })?;
+        item_color(row.transform, color)
+    }
+}
+
+/// Pushes the eight item-palette files into `assets.maps` once if present in `source`.
+pub fn ensure_item_palettes(
+    source: &dyn FileSource,
+    assets: &mut ViewAssets,
+) -> Option<crate::scene::MapId> {
+    use crate::rules::shading::{ITEM_PALETTE_FILES, ITEM_PALETTE_MAPS, MAP_BYTES};
+    if let Some(base) = assets.item_palettes {
+        return Some(base);
+    }
+    let maps = usize::from(ITEM_PALETTE_MAPS);
+    let need = maps * MAP_BYTES;
+    let mut rows = Vec::with_capacity(ITEM_PALETTE_FILES.len() * maps);
+    for name in ITEM_PALETTE_FILES {
+        let archive = super::panel_art::item_palette_name(name);
+        let bytes = source.read_file(&archive)?.ok()?;
+        if bytes.len() < need {
+            return None;
+        }
+        for m in 0..maps {
+            let row: [u8; MAP_BYTES] = bytes[m * MAP_BYTES..(m + 1) * MAP_BYTES]
+                .try_into()
+                .expect("item palette map row");
+            rows.push(row);
+        }
+    }
+    let base = crate::scene::MapId(assets.maps.len() as u32);
+    for row in rows {
+        assets.maps.push(row);
+    }
+    assets.item_palettes = Some(base);
+    Some(base)
+}
+
+/// Resolves an item-color `(t, c)` pair to its `MapId` within `assets.item_palettes`.
+pub fn item_palette_map(base: crate::scene::MapId, t: u8, c: u8) -> Option<crate::scene::MapId> {
+    let (t, c) = crate::rules::shading::item_color(t, c)?;
+    let stride = u32::from(crate::rules::shading::ITEM_PALETTE_MAPS);
+    Some(crate::scene::MapId(
+        base.0 + stride * (u32::from(t) - 1) + u32::from(c),
+    ))
+}
+
 /// The grip test reads the `2handed` column (record
 /// +0x11C) and, for a Barbarian,
 /// `1or2handed` (+0x13D), as `app::weapons::hands_grip`.
@@ -298,7 +673,7 @@ fn monstats2_modes(monstats: &[Monstats], monstats2: &[Monstats2]) -> BTreeMap<u
         .collect()
 }
 
-fn code4(c: [u8; 4]) -> Code {
+pub(super) fn code4(c: [u8; 4]) -> Code {
     // `.bin` codes are zero padded; the composite codes are space padded.
     let n = c.iter().position(|&b| b == 0).unwrap_or(4);
     code(&c[..n])
@@ -458,7 +833,7 @@ fn kind_mode(unit: &ClientUnit) -> Option<(CompositeKind, u8)> {
 }
 
 /// weapon class. Players: `hth` (preview fill: the model holds no
-/// equipped items; `// D2RUST's own, unverified`). Objects: `hth`.
+/// equipped items; `// D2Gamma's own, unverified`). Objects: `hth`.
 fn weapon_class(looks: &UnitLooks, unit: &ClientUnit, kind: CompositeKind, mode: u8) -> Code {
     match kind {
         CompositeKind::Monster => {
@@ -469,7 +844,7 @@ fn weapon_class(looks: &UnitLooks, unit: &ClientUnit, kind: CompositeKind, mode:
                 row.and_then(|r| r.base_w),
             )
         }
-        // D2RUST's own, unverified (the preview): no items, bare hands.
+        // D2Gamma's own, unverified (the preview): no items, bare hands.
         CompositeKind::Player | CompositeKind::Object => HTH,
     }
 }
@@ -614,7 +989,7 @@ pub fn player_look(looks: &UnitLooks, equipped: &[(u8, Code)], in_use: Option<u8
 
 /// The component request of the COF layer `layer`, `None` when it fails (the
 /// slot draws nothing). `equip` is the player's equipped items
-/// ([`player_look`]); without it (preview fill, `// D2RUST's own,
+/// ([`player_look`]); without it (preview fill, `// D2Gamma's own,
 /// unverified`) a player has no items and no body armor; a monster's choices
 /// are the spawn packet's.
 pub fn component_codes(
@@ -687,6 +1062,50 @@ fn layer_weapon_class(layer: &CofLayer) -> Code {
     c
 }
 
+pub(crate) fn format_codes_name<'a>(codes: &ComponentCodes, buf: &'a mut [u8; 40]) -> &'a str {
+    use crate::rules::unit_composite::part;
+    let mut len = 0;
+    for c in [
+        &codes.unit_token,
+        &codes.component_token,
+        &codes.armor_class,
+        &codes.mode_token,
+        &codes.weapon_class,
+    ] {
+        for &b in part(c) {
+            if b.is_ascii() {
+                buf[len] = b;
+                len += 1;
+            } else {
+                let s = char::from(b).encode_utf8(&mut buf[len..]);
+                len += s.len();
+            }
+        }
+    }
+    std::str::from_utf8(&buf[..len]).expect("encoded utf8")
+}
+
+type EnsureStamp = (
+    u64,
+    u64,
+    u64,
+    Option<(UnitKey, u32)>,
+    Option<(UnitKey, u8)>,
+    Option<(UnitKey, usize)>,
+);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct UnitEnsureKey {
+    unit_type: u8,
+    class: u32,
+    drawn_mode: u32,
+    shape_state: Option<u16>,
+    hands: Option<Code>,
+    equip_gen: u64,
+    holyshield: bool,
+    monster_components: [u8; 16],
+}
+
 /// One loaded component file: its format, directions `Df` and frames per
 /// direction `Ff`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -701,18 +1120,18 @@ pub struct FileFacts {
 #[derive(Debug, Clone, Default)]
 pub struct UnitArt {
     /// Loaded COFs (also in [`ViewAssets::cofs`]).
-    pub cofs: BTreeMap<CanonicalPath, Cof>,
+    pub cofs: HashMap<CanonicalPath, Cof>,
     /// Component files by request name (no extension): `None` =
     /// tried and missing or refused (the slot draws nothing).
-    pub files: BTreeMap<String, Option<(CanonicalPath, FileFacts)>>,
+    pub files: HashMap<String, Option<(CanonicalPath, FileFacts)>>,
     /// COF paths tried and missing or refused.
     pub missing_cofs: BTreeSet<CanonicalPath>,
     /// The mode the local player is drawn in while the play preview's
     /// walk prediction moves it (`bridge::predict`: 2 walk,
-    /// 3 run). D2RUST's own, unverified.
+    /// 3 run). D2Gamma's own, unverified.
     pub pose_mode: Option<(UnitKey, u32)>,
     /// The local player's predicted facing `dir64` (`Predict::facing`),
-    /// set with [`Self::pose_mode`]. D2RUST's own, unverified.
+    /// set with [`Self::pose_mode`]. D2Gamma's own, unverified.
     pub pose_dir: Option<(UnitKey, u8)>,
     /// The unit in mode 18 and the sequence frame it draws
     /// (`world_view::skill_motion`: the drawn
@@ -750,6 +1169,14 @@ pub struct UnitArt {
     /// for ([`Self::block_dir64`]); shared so a draw (read lock)
     /// can record its request.
     pub blocks: Arc<Mutex<DccBlocks>>,
+    last_ensure: Option<EnsureStamp>,
+    last_local_mode: Option<(UnitKey, u32)>,
+    last_local_rev: u64,
+    last_assets_cofs_len: usize,
+    last_assets_frames_len: usize,
+    equip_gen: u64,
+    ensured_act_loads: u64,
+    ensured_units: HashMap<UnitKey, UnitEnsureKey>,
 }
 
 /// The direction-block load state of the component DCCs:
@@ -779,6 +1206,32 @@ impl DccBlocks {
             *self.loaded.entry(path).or_default() |= bits;
         }
     }
+
+    /// Asks for the blocks `bits` of `path`.
+    fn ask(&mut self, path: &CanonicalPath, bits: u32) {
+        if !UNASKED.get() {
+            *self.asked.entry(path.clone()).or_default() |= bits;
+        }
+    }
+
+    /// Runs `draw` on this thread without asking for a block: a picture
+    /// between ticks does not decide what the next frame has loaded.
+    pub fn unasked<T>(draw: impl FnOnce() -> T) -> T {
+        /// Puts the flag back, also when `draw` panics.
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                UNASKED.set(self.0);
+            }
+        }
+        let _restore = Restore(UNASKED.replace(true));
+        draw()
+    }
+}
+
+thread_local! {
+    /// Whether this thread draws without asking ([`DccBlocks::unasked`]).
+    static UNASKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The fallback table for (`Df` 8, `n` 4), flag clear.
@@ -833,24 +1286,41 @@ fn request_target(world: &ClientWorld, unit: &ClientUnit) -> Option<(u16, u16)> 
     }
 }
 
+fn drawn_mode_of(pose_mode: Option<(UnitKey, u32)>, unit: &ClientUnit) -> u32 {
+    if let Some(seq) = unit.sequence.as_ref().filter(|s| s.drawn_mode != unit.mode) {
+        return seq.drawn_mode;
+    }
+    match pose_mode {
+        Some((key, mode)) if key == unit.key => mode,
+        _ => unit.mode,
+    }
+}
+
+fn posed_with<'a>(
+    pose_mode: Option<(UnitKey, u32)>,
+    unit: &'a ClientUnit,
+) -> std::borrow::Cow<'a, ClientUnit> {
+    if let Some(seq) = unit.sequence.as_ref().filter(|s| s.drawn_mode != unit.mode) {
+        let mut u = unit.clone();
+        u.mode = seq.drawn_mode;
+        return std::borrow::Cow::Owned(u);
+    }
+    match pose_mode {
+        Some((key, mode)) if key == unit.key && unit.mode != mode => {
+            let mut u = unit.clone();
+            u.mode = mode;
+            std::borrow::Cow::Owned(u)
+        }
+        _ => std::borrow::Cow::Borrowed(unit),
+    }
+}
+
 impl UnitArt {
     /// `unit` with its drawn mode ([`Self::pose_mode`] for its key; a
     /// monster with a sequence: the sequence's drawn mode +0x40;
     /// else the model's).
     pub fn posed<'a>(&self, unit: &'a ClientUnit) -> std::borrow::Cow<'a, ClientUnit> {
-        if let Some(seq) = unit.sequence.as_ref().filter(|s| s.drawn_mode != unit.mode) {
-            let mut u = unit.clone();
-            u.mode = seq.drawn_mode;
-            return std::borrow::Cow::Owned(u);
-        }
-        match self.pose_mode {
-            Some((key, mode)) if key == unit.key && unit.mode != mode => {
-                let mut u = unit.clone();
-                u.mode = mode;
-                std::borrow::Cow::Owned(u)
-            }
-            _ => std::borrow::Cow::Borrowed(unit),
-        }
+        posed_with(self.pose_mode, unit)
     }
 }
 
@@ -922,26 +1392,68 @@ impl UnitArt {
             let k = self.in_use.get(owner)?;
             v.iter().find(|(_, _, i)| i == k).map(|(b, _, _)| *b)
         };
-        self.hands = by_owner
-            .iter()
-            .map(|(k, v)| {
-                let class = world
-                    .view_unit(k)
-                    .map_or(0, |u| u.class.try_into().unwrap_or(0));
-                let items: Vec<(u8, Code)> = v.iter().map(|(b, c, _)| (*b, *c)).collect();
-                (*k, player_hands_class(looks, class, &items, loc(k, v)))
-            })
-            .collect();
-        self.equip = by_owner
-            .iter()
-            .map(|(k, v)| {
-                let items: Vec<(u8, Code)> = v.iter().map(|(b, c, _)| (*b, *c)).collect();
-                (*k, player_look(looks, &items, loc(k, v)))
-            })
-            .collect();
+        let mut new_hands = BTreeMap::new();
+        let mut new_equip = BTreeMap::new();
+        for (k, v) in &by_owner {
+            let class = world
+                .view_unit(k)
+                .map_or(0, |u| u.class.try_into().unwrap_or(0));
+            let items: Vec<(u8, Code)> = v.iter().map(|(b, c, _)| (*b, *c)).collect();
+            let held = loc(k, v);
+            new_hands.insert(*k, player_hands_class(looks, class, &items, held));
+            new_equip.insert(*k, player_look(looks, &items, held));
+        }
+        if self.hands != new_hands || self.equip != new_equip {
+            self.hands = new_hands;
+            self.equip = new_equip;
+            self.equip_gen = self.equip_gen.wrapping_add(1);
+        }
     }
 
-    /// Updates [`Self::facing`] from the model (module doc; D2RUST's own,
+    fn observe_unit_facing(&mut self, world: &ClientWorld, unit: &ClientUnit) {
+        let Some(pos) = unit.position else { return };
+        let old = self.facing.get(&unit.key).copied();
+        let toward = |to: (u16, u16)| facing(cell_centre(pos), cell_centre(to));
+        let dir = world
+            .view_direction(&unit.key)
+            // a server monster draws with the direction its client path copy turns
+            .or_else(|| {
+                (unit.key.unit_type == crate::bridge::world::MONSTER)
+                    .then(|| {
+                        crate::bridge::critter_path::direction(
+                            world,
+                            crate::bridge::critter_path::Who::server(unit.key),
+                        )
+                    })
+                    .flatten()
+            })
+            // a player draws with its client path facing once turned
+            .or_else(|| {
+                (unit.key.unit_type == crate::bridge::world::PLAYER && unit.path_turn.is_some())
+                    .then_some(unit.path_dir)
+                    .flatten()
+            })
+            .or_else(|| request_target(world, unit).and_then(toward))
+            // a 0x15 placement or local-player move does not turn via position delta
+            .or_else(|| {
+                old.filter(|f| f.placements == unit.placements)
+                    .filter(|_| world.local_player != Some(unit.key))
+                    .and_then(|f| facing(cell_centre(f.at), cell_centre(pos)))
+            })
+            .or(old.map(|f| f.dir64))
+            .or(unit.path_dir)
+            .unwrap_or(0);
+        self.facing.insert(
+            unit.key,
+            Facing {
+                at: pos,
+                dir64: dir,
+                placements: unit.placements,
+            },
+        );
+    }
+
+    /// Updates [`Self::facing`] from the model (module doc; D2Gamma's own,
     /// unverified): a C monster's path direction (`ClientWorld::view_direction`,
     /// the base-game unit's own); else toward a player's walk target when it has one and is
     /// not on it, else toward the last position change; otherwise the
@@ -958,57 +1470,7 @@ impl UnitArt {
             self.facing.clear();
         }
         self.facing.retain(|k, _| world.view_unit(k).is_some());
-        for unit in world.view_units() {
-            let unit = &*unit;
-            let Some(pos) = unit.position else { continue };
-            let old = self.facing.get(&unit.key).copied();
-            let toward = |to: (u16, u16)| facing(cell_centre(pos), cell_centre(to));
-            let dir = world
-                .view_direction(&unit.key)
-                // a server monster draws with the direction its client
-                // path copy turns
-                .or_else(|| {
-                    (unit.key.unit_type == crate::bridge::world::MONSTER)
-                        .then(|| {
-                            crate::bridge::critter_path::direction(
-                                world,
-                                crate::bridge::critter_path::Who::server(unit.key),
-                            )
-                        })
-                        .flatten()
-                })
-                // a player draws with its client path facing once the
-                // client turns it (+0x64: the walk's aim and the cast's
-                // face, both turned by the player update)
-                .or_else(|| {
-                    (unit.key.unit_type == crate::bridge::world::PLAYER && unit.path_turn.is_some())
-                        .then_some(unit.path_dir)
-                        .flatten()
-                })
-                .or_else(|| request_target(world, unit).and_then(toward))
-                // a 0x15 placement is a teleport: the base game turns no unit by it.
-                // Nor the local player at all: its drawn direction is its
-                // path's +0x64, which only its walk and the player update
-                // turn (above); the single-player copy that moves it to a
-                // placed point runs before the
-                // 0x15 reaches the client and leaves +0x64 alone.
-                .or_else(|| {
-                    old.filter(|f| f.placements == unit.placements)
-                        .filter(|_| world.local_player != Some(unit.key))
-                        .and_then(|f| facing(cell_centre(f.at), cell_centre(pos)))
-                })
-                .or(old.map(|f| f.dir64))
-                .or(unit.path_dir)
-                .unwrap_or(0);
-            self.facing.insert(
-                unit.key,
-                Facing {
-                    at: pos,
-                    dir64: dir,
-                    placements: unit.placements,
-                },
-            );
-        }
+        world.for_each_view_unit(|unit| self.observe_unit_facing(world, unit));
     }
 
     /// The `dir64` the cel resolver draws a component file
@@ -1043,7 +1505,7 @@ impl UnitArt {
         if b.loaded.get(path).is_some_and(|m| m & bit != 0) {
             return dir64;
         }
-        *b.asked.entry(path.clone()).or_default() |= bit;
+        b.ask(path, bit);
         let step = (usize::from(dir64) * 8) >> 6;
         // dir64 = step' × 64 / Df (< 64).
         BLOCK_STEP_8_4[step & 7] * (64 / 8)
@@ -1063,7 +1525,7 @@ impl UnitArt {
     /// on a full install, open question 8); objects 1. Monsters: 4 when
     /// `monstats2` `d<mode>` is 8 and the frame's recorded graphics-ready
     /// flag of the class and mode is 0 (case 1, the war-cry
-    /// measurement), else `d` (D2RUST's own, unverified: a ready
+    /// measurement), else `d` (D2Gamma's own, unverified: a ready
     /// class takes `d<mode>`, equal to `d` for the classes measured).
     pub fn expected_directions(
         &self,
@@ -1127,7 +1589,11 @@ impl UnitArt {
         let cof = self.cofs.get(&name.path().ok()?)?;
         let layer = cof.layers.iter().find(|l| l.component == component)?;
         let codes = component_codes(looks, unit, &name, layer, self.equip_of(unit.key))?;
-        let (path, facts) = self.files.get(&codes.name())?.as_ref()?;
+        let mut name_buf = [0u8; 40];
+        let (path, facts) = self
+            .files
+            .get(format_codes_name(&codes, &mut name_buf))?
+            .as_ref()?;
         let n = self.expected_directions(looks, unit, name.kind, cof.directions);
         let dir = unit_direction(cof.directions, n, self.dir64(unit), false).ok()?;
         let frame = frame_index(unit.frame as u32);
@@ -1170,13 +1636,82 @@ pub fn cel_offset_fn(
 }
 
 impl UnitArtLoader {
+    /// The load state of the direction blocks.
+    pub fn blocks(&self) -> Arc<Mutex<DccBlocks>> {
+        let art = self.art.read().unwrap_or_else(|e| e.into_inner());
+        art.blocks.clone()
+    }
+
+    fn same_world(art: &UnitArt, world: &ClientWorld, assets_ok: bool) -> bool {
+        // Synthetic tests mutate `ClientWorld::default()` directly without bumping `state_rev`.
+        world.state_rev != 0
+            && assets_ok
+            && matches!(
+                art.last_ensure,
+                Some((rev, ticks, act_loads, ..))
+                    if rev == world.state_rev
+                        && ticks == world.server_ticks
+                        && act_loads == world.act_loads
+            )
+    }
+
+    fn ensure_local_only(
+        &self,
+        art: &mut UnitArt,
+        world: &ClientWorld,
+        assets: &mut ViewAssets,
+        stamp: EnsureStamp,
+        cur_local_mode: Option<(UnitKey, u32)>,
+    ) -> Vec<String> {
+        let mut log = Vec::new();
+        art.local = world.local_player;
+        let mut checked = None;
+        if let Some(key) = world.local_player {
+            if let Some(unit) = world.view_unit(&key) {
+                art.observe_unit_facing(world, &unit);
+                self.ensure_unit(art, &unit, assets, &mut log);
+                checked = Some(key);
+            }
+        }
+        if let Some((key, _)) = art.pose_mode {
+            if checked != Some(key) {
+                if let Some(unit) = world.view_unit(&key) {
+                    art.observe_unit_facing(world, &unit);
+                    self.ensure_unit(art, &unit, assets, &mut log);
+                }
+            }
+        }
+        art.last_ensure = Some(stamp);
+        art.last_local_mode = cur_local_mode;
+        art.last_local_rev = world.local_rev;
+        art.last_assets_cofs_len = assets.cofs.len();
+        art.last_assets_frames_len = assets.frames.len();
+        log
+    }
+
     /// Makes the COF and component files of every unit in `world`
-    /// resident. Preview (`// D2RUST's own, unverified`): a file that fails is
+    /// resident. Preview (`// D2Gamma's own, unverified`): a file that fails is
     /// skipped and remembered; returns one log line per new failure.
     pub fn ensure(&self, world: &ClientWorld, assets: &mut ViewAssets) -> Vec<String> {
-        let mut log = Vec::new();
         let mut art = self.art.write().unwrap_or_else(|e| e.into_inner());
-        // The blocks the last drawn frame asked for are loaded.
+        let stamp = ensure_stamp(world, &art);
+        let cur_local_mode = local_mode(world);
+        let assets_ok = assets.cofs.len() >= art.last_assets_cofs_len
+            && assets.frames.len() >= art.last_assets_frames_len;
+        if Self::same_world(&art, world, assets_ok) {
+            if art.last_ensure == Some(stamp)
+                && art.last_local_mode == cur_local_mode
+                && art.last_local_rev == world.local_rev
+            {
+                return Vec::new();
+            }
+            return self.ensure_local_only(&mut art, world, assets, stamp, cur_local_mode);
+        }
+        let mut log = Vec::new();
+        if !assets_ok || art.ensured_act_loads != world.act_loads {
+            art.ensured_units.clear();
+            art.ensured_act_loads = world.act_loads;
+        }
         art.blocks
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1184,63 +1719,146 @@ impl UnitArtLoader {
         art.observe_facing(world);
         art.observe_equipment(world, &self.looks);
         art.gfx_ready = world.gfx_ready_now().cloned();
-        for unit in world.view_units() {
-            let unit = &*unit;
-            let posed = art.posed(unit).into_owned();
-            let unit = &*self.looks.shapes.identity(&posed);
-            let Some(name) = unit_cof_with(&self.looks, unit, art.hands_of(unit.key)) else {
-                continue;
-            };
-            let Ok(path) = name.path() else { continue };
-            if art.missing_cofs.contains(&path) {
-                continue;
-            }
-            if !art.cofs.contains_key(&path) {
-                match self.read_cof(&name.full()) {
-                    Ok(cof) => {
-                        assets.cofs.insert(path.clone(), cof.clone());
-                        art.cofs.insert(path.clone(), cof);
+        world.for_each_view_unit(|unit| {
+            self.ensure_unit(&mut art, unit, assets, &mut log);
+        });
+        if art.ensured_units.len() > 2 * world.units.len() + 64 {
+            art.ensured_units
+                .retain(|k, _| world.view_unit(k).is_some());
+        }
+        art.last_ensure = Some(stamp);
+        art.last_local_mode = cur_local_mode;
+        art.last_local_rev = world.local_rev;
+        art.last_assets_cofs_len = assets.cofs.len();
+        art.last_assets_frames_len = assets.frames.len();
+        log
+    }
+
+    /// Ensures only the local player when world state is unchanged since [`Self::ensure`], else runs full [`Self::ensure`].
+    pub fn ensure_local_if_changed(
+        &self,
+        world: &ClientWorld,
+        assets: &mut ViewAssets,
+    ) -> Vec<String> {
+        let cur_local_mode = local_mode(world);
+        let mut art = self.art.write().unwrap_or_else(|e| e.into_inner());
+        let stamp = ensure_stamp(world, &art);
+        let assets_ok = assets.cofs.len() >= art.last_assets_cofs_len
+            && assets.frames.len() >= art.last_assets_frames_len;
+        if !Self::same_world(&art, world, assets_ok) {
+            drop(art);
+            return self.ensure(world, assets);
+        }
+        if art.last_ensure == Some(stamp)
+            && art.last_local_mode == cur_local_mode
+            && art.last_local_rev == world.local_rev
+        {
+            return Vec::new();
+        }
+        self.ensure_local_only(&mut art, world, assets, stamp, cur_local_mode)
+    }
+
+    fn ensure_unit(
+        &self,
+        art: &mut UnitArt,
+        unit: &ClientUnit,
+        assets: &mut ViewAssets,
+        log: &mut Vec<String>,
+    ) {
+        let drawn_mode = drawn_mode_of(art.pose_mode, unit);
+        let shape_state = if unit.states.is_empty() {
+            None
+        } else {
+            self.looks
+                .shapes
+                .states
+                .iter()
+                .find(|(s, ..)| unit.states.contains(s))
+                .map(|(s, ..)| *s)
+        };
+        let sig = UnitEnsureKey {
+            unit_type: unit.key.unit_type,
+            class: unit.class,
+            drawn_mode,
+            shape_state,
+            hands: art.hands_of(unit.key),
+            equip_gen: art.equip_gen,
+            holyshield: unit.states.contains(&STATE_HOLYSHIELD),
+            monster_components: match &unit.kind {
+                KindData::Monster(m) => m.components,
+                _ => [0; 16],
+            },
+        };
+        if art.ensured_units.get(&unit.key) == Some(&sig) {
+            return;
+        }
+        let posed = posed_with(art.pose_mode, unit);
+        let drawn = self.looks.shapes.identity(&posed);
+        let unit_ref: &ClientUnit = &drawn;
+        let Some(name) = unit_cof_with(&self.looks, unit_ref, art.hands_of(unit_ref.key)) else {
+            art.ensured_units.insert(unit.key, sig);
+            return;
+        };
+        let Ok(path) = name.path() else {
+            art.ensured_units.insert(unit.key, sig);
+            return;
+        };
+        if art.missing_cofs.contains(&path) {
+            art.ensured_units.insert(unit.key, sig);
+            return;
+        }
+        if !art.cofs.contains_key(&path) {
+            match self.read_cof(&name.full()) {
+                Ok(cof) => {
+                    assets.cofs.insert(path.clone(), cof.clone());
+                    art.cofs.insert(path.clone(), cof);
+                }
+                Err(e) => {
+                    if self.looks.draws_no_body(unit_ref) {
+                        bevy::log::debug!(asset = %name.full(), "{e}");
+                    } else {
+                        bevy::log::warn!(target: "d2_asset_fallback", asset = %name.full(), "{e}");
+                        log.push(format!("unit art: {}: {e}", name.full()));
                     }
-                    Err(e) => {
-                        // An object whose `Draw` is 0 never draws a body, so
-                        // art that is in no archive is expected there.
-                        if self.looks.draws_no_body(unit) {
-                            bevy::log::debug!(asset = %name.full(), "{e}");
-                        } else {
-                            bevy::log::warn!(target: "d2_asset_fallback", asset = %name.full(), "{e}");
-                            log.push(format!("unit art: {}: {e}", name.full()));
-                        }
-                        art.missing_cofs.insert(path);
-                        continue;
-                    }
+                    art.missing_cofs.insert(path);
+                    art.ensured_units.insert(unit.key, sig);
+                    return;
                 }
-            }
-            let cof = art.cofs[&path].clone();
-            for layer in &cof.layers {
-                let Some(codes) =
-                    component_codes(&self.looks, unit, &name, layer, art.equip_of(unit.key))
-                else {
-                    continue;
-                };
-                let key = codes.name();
-                if art.files.contains_key(&key) {
-                    continue;
-                }
-                let format = file_format(&codes, unit.class, unit.mode as u8);
-                let loaded = self.load_file(&codes, format, assets);
-                // A file in no archive is the normal empty slot.
-                if let Err(Some(e)) = &loaded {
-                    bevy::log::warn!(target: "d2_asset_fallback", asset = %codes.file(format), "{e}");
-                    log.push(format!("unit art: {}: {e}", codes.file(format)));
-                }
-                let loaded = loaded.ok().map(|(path, facts, cels)| {
-                    art.cels.insert(path.clone(), cels);
-                    (path, facts)
-                });
-                art.files.insert(key, loaded);
             }
         }
-        log
+        let UnitArt {
+            cofs,
+            files,
+            cels,
+            equip,
+            ensured_units,
+            ..
+        } = &mut *art;
+        let equip_look = equip.get(&unit_ref.key);
+        let cof = &cofs[&path];
+        let mut name_buf = [0u8; 40];
+        for layer in &cof.layers {
+            let Some(codes) = component_codes(&self.looks, unit_ref, &name, layer, equip_look)
+            else {
+                continue;
+            };
+            let key = format_codes_name(&codes, &mut name_buf);
+            if files.contains_key(key) {
+                continue;
+            }
+            let format = file_format(&codes, unit_ref.class, unit_ref.mode as u8);
+            let loaded = self.load_file(&codes, format, assets);
+            if let Err(Some(e)) = &loaded {
+                bevy::log::warn!(target: "d2_asset_fallback", asset = %codes.file(format), "{e}");
+                log.push(format!("unit art: {}: {e}", codes.file(format)));
+            }
+            let loaded = loaded.ok().map(|(path, facts, cel_box)| {
+                cels.insert(path.clone(), cel_box);
+                (path, facts)
+            });
+            files.insert(key.to_owned(), loaded);
+        }
+        ensured_units.insert(unit.key, sig);
     }
 
     /// The COF at `file`, typed: the native
@@ -1332,6 +1950,23 @@ impl UnitArtLoader {
             cels,
         ))
     }
+}
+
+fn ensure_stamp(world: &ClientWorld, art: &UnitArt) -> EnsureStamp {
+    (
+        world.state_rev,
+        world.server_ticks,
+        world.act_loads,
+        art.pose_mode,
+        art.pose_dir,
+        art.sequence,
+    )
+}
+
+fn local_mode(world: &ClientWorld) -> Option<(UnitKey, u32)> {
+    let key = world.local_player?;
+    let unit = world.view_unit(&key)?;
+    Some((key, unit.mode))
 }
 
 /// Largest DCC frame side the sprite cache draws
@@ -1518,6 +2153,28 @@ mod player_look_tests {
             weapon: matches!(type_class, 2 | 3 | 12),
             shield: false,
         }
+    }
+
+    #[test]
+    fn a_picture_between_ticks_asks_for_no_block() {
+        let (a, b) = ["a.dcc", "b.dcc"]
+            .map(|p| CanonicalPath::new(p).unwrap())
+            .into();
+        let blocks = Mutex::new(DccBlocks::default());
+        let ask = |p: &CanonicalPath| blocks.lock().unwrap().ask(p, 2);
+        std::thread::scope(|scope| {
+            DccBlocks::unasked(|| {
+                ask(&b);
+                // Another thread's frame still asks.
+                scope.spawn(|| ask(&a)).join().unwrap();
+            });
+        });
+        // A caught panic does not leave the thread unable to ask.
+        std::panic::catch_unwind(|| DccBlocks::unasked(|| panic!("a draw failed"))).unwrap_err();
+        assert!(!UNASKED.get());
+        let mut state = blocks.into_inner().unwrap();
+        state.settle(1);
+        assert_eq!(state.loaded, BTreeMap::from([(a, 2)]));
     }
 
     #[test]
@@ -1776,5 +2433,251 @@ mod cel_offset_tests {
         assert!(log[0].contains("QPQNhth"), "{log:?}");
         assert_eq!(art.read().unwrap().missing_cofs.len(), 2);
         assert!(loader.ensure(&world, &mut assets).is_empty());
+    }
+
+    #[test]
+    fn ensure_skips_unchanged_stamp_and_rescans_on_state_rev_bump() {
+        let mut src = MemorySource::default();
+        src.insert("data\\global\\objects\\QO\\cof\\QOQNhth.cof", cof());
+        src.insert("data\\global\\objects\\QP\\cof\\QPQNhth.cof", cof());
+        let mut looks = UnitLooks {
+            object_modes: vec![code(b"QN")],
+            components: vec![code(b"QH"), code(b"QT")],
+            ..Default::default()
+        };
+        looks.objects.insert(342, code(b"QO"));
+        looks.objects.insert(344, code(b"QP"));
+        let art = SharedUnitArt::default();
+        let loader = UnitArtLoader {
+            source: Arc::new(src),
+            looks: Arc::new(looks),
+            art: art.clone(),
+        };
+        let mut world = ClientWorld::default();
+        let mut u1 = ClientUnit::new(UnitKey::new(OBJECT, 1));
+        u1.class = 342;
+        u1.position = Some((10, 10));
+        world.units.insert(u1.key, u1);
+        world.bump_state_rev();
+        let mut assets = ViewAssets::new(Palette {
+            colors: [Rgb::default(); 256],
+        });
+
+        assert!(loader.ensure(&world, &mut assets).is_empty());
+        assert_eq!(art.read().unwrap().cofs.len(), 1);
+
+        let mut u2 = ClientUnit::new(UnitKey::new(OBJECT, 2));
+        u2.class = 344;
+        u2.position = Some((12, 10));
+        world.units.insert(u2.key, u2);
+        assert!(loader.ensure(&world, &mut assets).is_empty());
+        assert_eq!(art.read().unwrap().cofs.len(), 1);
+
+        world.bump_state_rev();
+        assert!(loader.ensure(&world, &mut assets).is_empty());
+        assert_eq!(art.read().unwrap().cofs.len(), 2);
+    }
+
+    #[test]
+    fn ensure_local_if_changed_loads_only_local_on_pose_mode_change() {
+        let mut src = MemorySource::default();
+        src.insert("data\\global\\chars\\QA\\cof\\QAQNhth.cof", cof());
+        src.insert("data\\global\\chars\\QA\\cof\\QAQWhth.cof", cof());
+        src.insert("data\\global\\objects\\QO\\cof\\QOQNhth.cof", cof());
+        let mut looks = UnitLooks {
+            player_tokens: vec![code(b"QA")],
+            player_modes: vec![code(b"QD"), code(b"QN"), code(b"QW")],
+            object_modes: vec![code(b"QN")],
+            components: vec![code(b"QH"), code(b"QT")],
+            ..Default::default()
+        };
+        looks.objects.insert(342, code(b"QO"));
+        let art = SharedUnitArt::default();
+        let loader = UnitArtLoader {
+            source: Arc::new(src),
+            looks: Arc::new(looks),
+            art: art.clone(),
+        };
+        let mut world = ClientWorld::default();
+        let local_key = UnitKey::new(PLAYER, 1);
+        let mut local = ClientUnit::new(local_key);
+        local.mode = 1;
+        local.position = Some((10, 10));
+        world.units.insert(local_key, local);
+        world.local_player = Some(local_key);
+        world.bump_state_rev();
+        let mut assets = ViewAssets::new(Palette {
+            colors: [Rgb::default(); 256],
+        });
+
+        assert!(loader.ensure(&world, &mut assets).is_empty());
+        assert_eq!(art.read().unwrap().cofs.len(), 1);
+        assert!(loader
+            .ensure_local_if_changed(&world, &mut assets)
+            .is_empty());
+        assert_eq!(art.read().unwrap().cofs.len(), 1);
+
+        let mut obj = ClientUnit::new(UnitKey::new(OBJECT, 9));
+        obj.class = 342;
+        obj.position = Some((14, 10));
+        world.units.insert(obj.key, obj);
+        art.write().unwrap().pose_mode = Some((local_key, 2));
+        assert!(loader
+            .ensure_local_if_changed(&world, &mut assets)
+            .is_empty());
+        assert_eq!(art.read().unwrap().cofs.len(), 2);
+
+        world.bump_state_rev();
+        assert!(loader
+            .ensure_local_if_changed(&world, &mut assets)
+            .is_empty());
+        assert_eq!(art.read().unwrap().cofs.len(), 3);
+    }
+
+    #[test]
+    fn ensure_local_if_changed_rescans_non_local_units_when_state_rev_is_zero() {
+        let mut src = MemorySource::default();
+        src.insert("data\\global\\chars\\QA\\cof\\QAQNhth.cof", cof());
+        src.insert("data\\global\\objects\\QO\\cof\\QOQNhth.cof", cof());
+        let mut looks = UnitLooks {
+            player_tokens: vec![code(b"QA")],
+            player_modes: vec![code(b"QD"), code(b"QN")],
+            object_modes: vec![code(b"QN")],
+            components: vec![code(b"QH"), code(b"QT")],
+            ..Default::default()
+        };
+        looks.objects.insert(342, code(b"QO"));
+        let art = SharedUnitArt::default();
+        let loader = UnitArtLoader {
+            source: Arc::new(src),
+            looks: Arc::new(looks),
+            art: art.clone(),
+        };
+        let mut world = ClientWorld::default();
+        assert_eq!(world.state_rev, 0);
+        let local_key = UnitKey::new(PLAYER, 1);
+        let mut local = ClientUnit::new(local_key);
+        local.mode = 1;
+        local.position = Some((10, 10));
+        world.units.insert(local_key, local);
+        world.local_player = Some(local_key);
+        let mut assets = ViewAssets::new(Palette {
+            colors: [Rgb::default(); 256],
+        });
+
+        assert!(loader.ensure(&world, &mut assets).is_empty());
+        assert_eq!(art.read().unwrap().cofs.len(), 1);
+
+        let mut obj = ClientUnit::new(UnitKey::new(OBJECT, 9));
+        obj.class = 342;
+        obj.position = Some((14, 10));
+        world.units.insert(obj.key, obj);
+        assert!(loader
+            .ensure_local_if_changed(&world, &mut assets)
+            .is_empty());
+        assert_eq!(art.read().unwrap().cofs.len(), 2);
+    }
+
+    #[test]
+    fn local_rev_bump_uses_local_only_fast_path_in_ensure_and_ensure_local_if_changed() {
+        let mut src = MemorySource::default();
+        src.insert("data\\global\\chars\\QA\\cof\\QAQNhth.cof", cof());
+        src.insert("data\\global\\chars\\QA\\cof\\QAQWhth.cof", cof());
+        src.insert("data\\global\\chars\\QA\\cof\\QAQRhth.cof", cof());
+        src.insert("data\\global\\objects\\QO\\cof\\QOQNhth.cof", cof());
+        let mut looks = UnitLooks {
+            player_tokens: vec![code(b"QA")],
+            player_modes: vec![code(b"QD"), code(b"QN"), code(b"QW"), code(b"QR")],
+            object_modes: vec![code(b"QN")],
+            components: vec![code(b"QH"), code(b"QT")],
+            ..Default::default()
+        };
+        looks.objects.insert(342, code(b"QO"));
+        let art = SharedUnitArt::default();
+        let loader = UnitArtLoader {
+            source: Arc::new(src),
+            looks: Arc::new(looks),
+            art: art.clone(),
+        };
+        let mut world = ClientWorld::default();
+        let local_key = UnitKey::new(PLAYER, 1);
+        let mut local = ClientUnit::new(local_key);
+        local.mode = 1;
+        local.position = Some((10, 10));
+        local.path_dir = Some(0);
+        world.units.insert(local_key, local);
+        world.local_player = Some(local_key);
+        world.bump_state_rev();
+        let mut assets = ViewAssets::new(Palette {
+            colors: [Rgb::default(); 256],
+        });
+
+        assert!(loader.ensure(&world, &mut assets).is_empty());
+        assert_eq!(art.read().unwrap().cofs.len(), 1);
+        assert_eq!(art.read().unwrap().dir64(&world.units[&local_key]), 0);
+
+        let mut obj = ClientUnit::new(UnitKey::new(OBJECT, 9));
+        obj.class = 342;
+        obj.position = Some((14, 10));
+        world.units.insert(obj.key, obj);
+        {
+            let u = world.units.get_mut(&local_key).unwrap();
+            u.mode = 2;
+            u.path_turn = Some((16, 4));
+            u.path_dir = Some(4);
+        }
+        world.bump_local_rev();
+
+        assert!(loader.ensure(&world, &mut assets).is_empty());
+        assert_eq!(art.read().unwrap().cofs.len(), 2);
+        assert_eq!(art.read().unwrap().dir64(&world.units[&local_key]), 4);
+
+        {
+            let u = world.units.get_mut(&local_key).unwrap();
+            u.mode = 3;
+            u.path_dir = Some(8);
+        }
+        world.bump_local_rev();
+
+        assert!(loader
+            .ensure_local_if_changed(&world, &mut assets)
+            .is_empty());
+        assert_eq!(art.read().unwrap().cofs.len(), 3);
+        assert_eq!(art.read().unwrap().dir64(&world.units[&local_key]), 8);
+
+        assert!(loader.ensure(&world, &mut assets).is_empty());
+        assert_eq!(art.read().unwrap().cofs.len(), 3);
+
+        world.bump_state_rev();
+        assert!(loader.ensure(&world, &mut assets).is_empty());
+        assert_eq!(art.read().unwrap().cofs.len(), 4);
+    }
+
+    #[test]
+    fn format_codes_name_matches_component_codes_name() {
+        let ascii = ComponentCodes::new(
+            CompositeKind::Player,
+            code(b"QA"),
+            code(b"QT"),
+            Some(code(b"lit")),
+            code(b"QN"),
+            code(b"hth"),
+        )
+        .unwrap();
+        let mut buf = [0u8; 40];
+        assert_eq!(format_codes_name(&ascii, &mut buf), ascii.name());
+        let empty_weapon = ComponentCodes::new(
+            CompositeKind::Object,
+            code(b"QO"),
+            code(b"QT"),
+            Some(code(b"lit")),
+            code(b"QN"),
+            *b"    ",
+        )
+        .unwrap();
+        assert_eq!(
+            format_codes_name(&empty_weapon, &mut buf),
+            empty_weapon.name()
+        );
     }
 }

@@ -138,7 +138,7 @@ fn authoritative_share_phase_is_independent_of_client_join_time() {
 }
 
 /// F5: attack (A1) and cast (SC) animations end after the same real time
-/// at 25 Hz and at the game's 60 Hz: 20 frames at one a base tick end on
+/// at 25 Hz and at 60 Hz: 20 frames at one a base tick end on
 /// the update whose advanced frame reaches the count (760 ms at 25 Hz),
 /// within one base tick at 60 Hz.
 #[test]

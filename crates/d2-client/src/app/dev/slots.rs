@@ -1,4 +1,4 @@
-// D2RUST's own: dev tools.
+// D2Gamma's own: dev tools.
 //! Named save slots (`save <name>` / `load <name>`): the character save
 //! the server writes, plus where the player stood, in
 //! `<save folder>/dev-slots/<name>/` (`char.d2s`, `slot.txt`). A load
@@ -15,7 +15,7 @@ use d2_proto::dev::DevSwitchState;
 /// The slot format's version (METHODS M20).
 pub const SLOT_VERSION: u32 = 1;
 /// The first word of a slot file.
-pub const HEADER: &str = "d2rust-dev-slot";
+pub const HEADER: &str = "d2gamma-dev-slot";
 /// The first word earlier builds wrote (legacy-name): still read, so slots
 /// saved before the rename keep loading; never written.
 pub const LEGACY_HEADER: &str = "d2rs-dev-slot";
@@ -200,7 +200,7 @@ mod tests {
         assert_eq!(Slot::parse(&s.to_text()), Ok(s));
         let bad = s
             .to_text()
-            .replace("d2rust-dev-slot 1", "d2rust-dev-slot 2");
+            .replace("d2gamma-dev-slot 1", "d2gamma-dev-slot 2");
         assert!(Slot::parse(&bad).unwrap_err().contains("version"));
         // A slot saved before the rename still loads.
         let old = s.to_text().replace(HEADER, LEGACY_HEADER);
@@ -210,7 +210,7 @@ mod tests {
         assert!(check_name("town-2_a").is_ok());
         assert!(check_name("../x").is_err() && check_name("").is_err());
 
-        let base = std::env::temp_dir().join(format!("d2rust-slots-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("d2gamma-slots-{}", std::process::id()));
         let save = base.join("Dev.d2s");
         std::fs::create_dir_all(&base).unwrap();
         std::fs::write(&save, b"d2s bytes").unwrap();

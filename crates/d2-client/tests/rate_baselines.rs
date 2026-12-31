@@ -1,4 +1,4 @@
-//! Deterministic simulation and CPU frame baselines for base play at 60 Hz.
+//! Deterministic simulation and CPU frame baselines for base play at the game rate.
 //! All art, tables and saves in this test are synthetic.
 use bevy::prelude::*;
 use d2_client::app::{
@@ -18,7 +18,7 @@ fn hash(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn base_game_sixty_hz_baselines_and_save_clock_independence() {
+fn base_game_baselines_and_save_clock_independence() {
     let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("rate-baselines-{}", std::process::id()));
     test_fixtures::install::build(&dir, &test_fixtures::play::playable()).unwrap();
@@ -72,9 +72,9 @@ fn base_game_sixty_hz_baselines_and_save_clock_independence() {
             .unwrap();
         }
     }
-    let got = json!({"tick_rate": 60, "rows": rows});
+    let got = json!({"tick_rate": TickRate::GAME.hz(), "rows": rows});
     let baseline =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/baselines/base-60hz.json");
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/baselines/base-25hz.json");
     if std::env::var_os("D2_UPDATE_RATE_BASELINES").is_some() {
         std::fs::write(
             &baseline,

@@ -1171,22 +1171,43 @@ fn start_mana() {
     assert_eq!(fx.stat(8), 4000 - 3840);
     assert_eq!(fx.log(), [started(fx.sim.game.frame, 1, 12)]);
 
-    // Blood mana: the cost is paid with life.
+    // Blood mana: the cost is paid with life, leaving mana untouched.
     let mut fx = Fx::new(0);
     let p = fx.player;
     fx.with_skill(MULTI);
     fx.set_stats(p, &[(8, 4000), (6, 4000)]);
     fx.set_state(p, 114);
     fx.handle(&point(0x0C, 110, 90));
-    assert_eq!(
-        fx.log(),
-        [started(fx.sim.game.frame, 1, 10), "life 3328".to_string()]
-    );
+    assert_eq!(fx.stat(6), 4000 - 3328);
+    assert_eq!(fx.stat(8), 4000);
+    assert_eq!(fx.log(), [started(fx.sim.game.frame, 1, 10)]);
 
-    // An item skill (owner GUID ≠ −1) with charges.
+    // An item skill (owner GUID ≠ −1) with charges decrements the item's charged-skill stat.
     let mut fx = Fx::new(0);
+    let item = fx.item;
+    let item_guid = fx.guid(item);
+    let layer = ((MULTI as u16) << 6) | 10;
+    let list = {
+        let s = &mut fx.sim.events.sys;
+        let list = s.stats.alloc(
+            d2_sim::items::LIST_FLAGS,
+            0,
+            UnitType::Item.index() as u32,
+            item_guid,
+        );
+        s.stats.attach(&mut s.hooks, item, list, true);
+        s.stats.set(
+            &mut s.hooks,
+            list,
+            d2_sim::items::recharge::CHARGED_SKILL,
+            (10 << 8) | 3,
+            layer,
+            Some(item),
+        );
+        list
+    };
     let e = SkillEntry {
-        owner_guid: 77,
+        owner_guid: item_guid as i32,
         charges: 3,
         ..entry(MULTI, 10)
     };
@@ -1197,9 +1218,14 @@ fn start_mana() {
     }
     fx.handle(&point(0x0C, 110, 90));
     assert_eq!(
-        fx.log(),
-        [started(fx.sim.game.frame, 1, 10), "charges 1".to_string()]
+        fx.sim
+            .events
+            .sys
+            .stats
+            .base(list, d2_sim::items::recharge::CHARGED_SKILL, layer),
+        (10 << 8) | 2
     );
+    assert_eq!(fx.log(), [started(fx.sim.game.frame, 1, 10)]);
 }
 
 // ---- do, cooldown, auras (through 0x3C) ------------------------------------------------------

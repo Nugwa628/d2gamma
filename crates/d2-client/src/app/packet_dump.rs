@@ -40,7 +40,7 @@ impl PacketDump {
         let header = json!({
             "type": "header",
             "format": FORMAT,
-            "side": "d2rust",
+            "side": "d2gamma",
             "tool": info.tool,
             "date": info.date,
             "command": info.command,

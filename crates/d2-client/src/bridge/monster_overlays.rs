@@ -3,7 +3,7 @@
 //! by class and kind (a unique's or a boss's aura, a class's glow), not a
 //! state's.
 //!
-//! D2RUST's own monsters have none: without a hook nothing is made.
+//! D2Gamma's own monsters have none: without a hook nothing is made.
 
 use std::fmt;
 use std::sync::Arc;

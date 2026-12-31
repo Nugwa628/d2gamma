@@ -8,8 +8,8 @@
 //!         [--only chat,whisper,friends,guild,ladder,market,users,games,flap]
 //! ```
 //!
-//! Starts a main server (`d2rust-realm`) and its game server
-//! (`d2rust-node`), both next to this binary, with the game data of
+//! Starts a main server (`d2gamma-realm`) and its game server
+//! (`d2gamma-node`), both next to this binary, with the game data of
 //! `--game-dir` or `D2_GAME_DIR`; logs every bot in, lets them act for
 //! `--secs`, then writes `load.md`, `load.json` and `samples.csv` to
 //! `--out` and prints the markdown. `--set` adds a main server config key
@@ -101,13 +101,13 @@ fn parse() -> Result<Opts, String> {
     }
     let game_dir = game_dir.ok_or("the real servers need --game-dir or D2_GAME_DIR")?;
     let target = Target::Topology {
-        realm: Box::new(Target::D2rustRealm {
-            bin: sibling("d2rust-realm"),
+        realm: Box::new(Target::D2gammaRealm {
+            bin: sibling("d2gamma-realm"),
             game_dir: game_dir.clone(),
         }),
         nodes: Nodes {
-            program: NodeProgram::D2rustNode {
-                bin: sibling("d2rust-node"),
+            program: NodeProgram::D2gammaNode {
+                bin: sibling("d2gamma-node"),
                 game_dir,
             },
             setup,

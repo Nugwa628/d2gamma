@@ -148,7 +148,7 @@ pub const KURAST_DOCKS: u32 = 75;
 pub const STASH_CLASS: u32 = 267;
 pub const PANDEMONIUM_FORTRESS: u32 = 103;
 /// Catacombs Level 4, Andariel's lair (act 0; a flat level in the
-/// synthetic world, reached by a level warp: D2RUST's own, unverified).
+/// synthetic world, reached by a level warp: D2Gamma's own, unverified).
 pub const CATACOMBS_4: u32 = 37;
 /// The default game seed.
 pub const DEFAULT_SEED: u32 = 1234;
@@ -475,7 +475,7 @@ pub fn new_character(class: &str, name: &str) -> Result<Character, NewCharacterE
     if name.is_empty() || name.len() > MAX_NAME_LEN {
         return Err(bad("must be 1 to 15 bytes"));
     }
-    // D2RUST's own, unverified: the create screen's name rules are not
+    // D2Gamma's own, unverified: the create screen's name rules are not
     // specified (no menu spec); ASCII letters, digits, `-` and `_` keep
     // the name printable in every font and safe in a file name.
     if !name
@@ -493,7 +493,7 @@ pub fn new_character(class: &str, name: &str) -> Result<Character, NewCharacterE
     }))
 }
 
-/// D2RUST diagnostic when player allocation fails. Save-load failures use
+/// D2Gamma diagnostic when player allocation fails. Save-load failures use
 /// the format loader's result instead. The flow records a load refusal
 /// and removes the staged character.
 pub const LOAD_FAILED: u32 = u32::MAX;
@@ -564,7 +564,7 @@ impl GameParts {
     /// Hands a mod game's rules to the item tables, the game's own and
     /// the drops' (`docs/plans/mods/seams.md` MS7): item creation and
     /// properties read a mod game's item overrides from there. Under
-    /// [`Ruleset::Original`] the tables keep D2RUST's rules and the drop
+    /// [`Ruleset::Original`] the tables keep D2Gamma's rules and the drop
     /// tables stay shared with [`LiveData`].
     fn set_rules(&mut self, rules: &Ruleset) {
         if rules.is_original() {
@@ -886,12 +886,12 @@ pub(super) fn build_game(
         world.state.use_rules(&rules, &world.npc, &globals);
     }
     // Monster init does not embed the interaction lists yet: the host
-    // registers the `interact` NPC units (D2RUST's own, unverified).
+    // registers the `interact` NPC units (D2Gamma's own, unverified).
     world.interact_classes = interact_classes;
     // The play host's inventory model (`play-server` seam, D1 preview
     // fills in `PreviewMoveRest`): the new character's start items.
     world.inventory = parts.inventory.map(preview_inv_parts);
-    // The cube (D2RUST's own, unverified): the user's `cubemain`.
+    // The cube (D2Gamma's own, unverified): the user's `cubemain`.
     world.cube = parts.cube.map(preview_cube_parts);
     // New characters receive only their charstats start-item slots.
     let mut s: Sim = SimGame::with_world(game, sim, world);

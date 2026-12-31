@@ -1,4 +1,4 @@
-// D2RUST's own: the market browser's table view.
+// D2Gamma's own: the market browser's table view.
 //! The results one listing a row: the item (in its quality's colour),
 //! its key stats, its level requirement, the price, the seller and how
 //! long ago it was listed. A click on a column's header sorts by it (a

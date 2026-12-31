@@ -5,7 +5,7 @@ map of it without being told anything about that game. The data comes from the
 game's own tables; a short hand-written override file adds only what the tables
 cannot say.
 
-The plan is `docs/plans/tools/game-explorer.md`.
+The plan is [`docs/plans/tools/game-explorer.md`](../plans/tools/game-explorer.md).
 This guide is for a developer or AI session working on the tool or on a mod.
 
 ## Build the map
@@ -15,7 +15,7 @@ This guide is for a developer or AI session working on the tool or on a mod.
 D2Gamma-Game map --game-dir "C:/D2Gamma/game" --out map-out
 
 # A converted native folder and one mod on top of it:
-D2Gamma-Game map --native native --mod mymod --out map-out
+D2Gamma-Game map --native E:/work/native --mod mymod --out map-out
 ```
 
 `--game-dir` defaults to `D2_GAME_DIR`. The command writes:

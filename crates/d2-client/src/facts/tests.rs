@@ -81,7 +81,7 @@ fn every_changed_draw_cell_is_reported_at_its_row_and_column() {
                     (d.stage, d.row, d.column.as_str()),
                     (Stage::Draws, 1, *name)
                 );
-                assert_eq!(d.d2rust.unwrap()[c], "77");
+                assert_eq!(d.d2gamma.unwrap()[c], "77");
             }
             other => panic!("column {name}: {other:?}"),
         }
@@ -109,7 +109,7 @@ fn a_shorter_list_diverges_at_the_first_missing_row() {
     match compare(&a, &b, &[]) {
         Outcome::Diverged(d) => {
             assert_eq!((d.stage, d.row), (Stage::Draws, 1));
-            assert!(d.original.is_some() && d.d2rust.is_none());
+            assert!(d.original.is_some() && d.d2gamma.is_none());
         }
         other => panic!("{other:?}"),
     }
@@ -138,20 +138,20 @@ fn unknown_cells_and_missing_sprites_are_partial() {
 #[test]
 fn unmeasured_maximap_cels_are_left_out() {
     const MAXI: &str = "1 CelDrawClipped data/global/ui/automap/maximap.dc6 0 3 - 283 -29 ? ? ? ? ? ? ? - 0x4596d9";
-    let d2rust = "1 CelDrawClipped data/global/ui/automap/maximap.dc6 0 3 - 283 -29 16 32 0 32 5 0xff 0 - automap";
+    let d2gamma = "1 CelDrawClipped data/global/ui/automap/maximap.dc6 0 3 - 283 -29 16 32 0 32 5 0xff 0 - automap";
     let a = set(&[ROW0, MAXI], &[], Some(&[SPRITE]));
-    let b = set(&[ROW0, d2rust], &[], Some(&[SPRITE]));
+    let b = set(&[ROW0, d2gamma], &[], Some(&[SPRITE]));
     assert_eq!(compare(&a, &b, &[]), Outcome::Match);
-    // A D2RUST minimap sprite the reference lacks is not counted either.
+    // A D2Gamma minimap sprite the reference lacks is not counted either.
     let s = set(
-        &[ROW0, d2rust],
+        &[ROW0, d2gamma],
         &[],
         Some(&[SPRITE, "data/global/ui/automap/maximap.dc6 0 3 16 32 0 32"]),
     );
     assert_eq!(compare(&a, &s, &[]), Outcome::Match);
     // The measured cells still have to match.
     let c = set(
-        &[ROW0, &d2rust.replace(" 283 ", " 284 ")],
+        &[ROW0, &d2gamma.replace(" 283 ", " 284 ")],
         &[],
         Some(&[SPRITE]),
     );
@@ -160,7 +160,7 @@ fn unmeasured_maximap_cels_are_left_out() {
     let other = MAXI.replace("maximap.dc6", "minimap.dc6");
     let e = set(&[ROW0, &other], &[], Some(&[SPRITE]));
     let f = set(
-        &[ROW0, &d2rust.replace("maximap.dc6", "minimap.dc6")],
+        &[ROW0, &d2gamma.replace("maximap.dc6", "minimap.dc6")],
         &[],
         Some(&[SPRITE]),
     );
@@ -282,7 +282,7 @@ fn header_round_trips() {
 fn directories_compare_with_the_shared_sprites_file() {
     let root = std::env::temp_dir().join(format!("facts-compare-{}", std::process::id()));
     let scene = root.join("render/scenes/s1");
-    let ours = root.join("d2rust");
+    let ours = root.join("d2gamma");
     let write = |dir: &Path, name: &str, text: String| {
         std::fs::create_dir_all(dir).unwrap();
         std::fs::write(dir.join(name), text).unwrap();
@@ -326,7 +326,7 @@ fn store() -> FrameStore {
     .unwrap();
     let pixel = IndexFrame::new(1, 1, 0, 0, vec![1]).unwrap();
     s.insert(
-        key("d2rust/weather/pixel", FramePart::Tile(0)),
+        key("d2gamma/weather/pixel", FramePart::Tile(0)),
         FrameSet {
             frames: vec![pixel],
         },
@@ -422,7 +422,7 @@ fn exported_frame_rows_have_every_key_in_order() {
     let h = Header {
         tool: "t".into(),
         command: "c".into(),
-        game: "d2rust".into(),
+        game: "d2gamma".into(),
     };
     let t = parse("f", &write(&h, &FRAME_COLUMNS, &rows), &FRAME_COLUMNS).unwrap();
     check_frame_keys("f", &t).unwrap();
@@ -980,7 +980,7 @@ fn a_no_pixel_call_skips_overlay_cels() {
     assert_ne!(xy("x/sh.dcc"), xy("data/global/overlays/aura.dcc"));
 }
 
-/// `--skip-weather`: the reference's pass 9 rows (by call site) and D2RUST's (`at` = `pass9`)
+/// `--skip-weather`: the reference's pass 9 rows (by call site) and D2Gamma's (`at` = `pass9`)
 /// drop out on both sides; other lines and boxes stay.
 #[test]
 fn skip_weather_drops_pass9_rows_only() {
@@ -1017,7 +1017,7 @@ fn skip_weather_drops_pass9_rows_only() {
     assert!(matches!(compare(&a, &b, &[]), Outcome::Diverged(d) if d.row == 1));
 }
 
-/// Pass 4's pool cels (the reference's `CelDraw` from the pool draw, D2RUST's `at` = `pools`)
+/// Pass 4's pool cels (the reference's `CelDraw` from the pool draw, D2Gamma's `at` = `pools`)
 /// drop out with the weather; other cels and pool-range lines stay.
 #[test]
 fn skip_weather_drops_the_pool_cels() {
@@ -1044,7 +1044,7 @@ fn skip_weather_drops_the_pool_cels() {
     assert_eq!(compare(&a, &b, &[]), Outcome::Match);
 }
 
-/// A UI rectangle (a `d2rust/ui/rect/WxH` item) is a `DrawBox` row: left, top and the colour (its
+/// A UI rectangle (a `d2gamma/ui/rect/WxH` item) is a `DrawBox` row: left, top and the colour (its
 /// colour row minus the first one); without the colour rows the colour is `?`.
 #[test]
 fn ui_rectangles_are_drawbox_rows() {

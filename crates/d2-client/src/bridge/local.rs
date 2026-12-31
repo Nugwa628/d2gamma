@@ -164,7 +164,7 @@ where
     }
 
     /// The server's mod extensions, where a mod game registers its own
-    /// (`d2_server::extension`). D2RUST's own game has none.
+    /// (`d2_server::extension`). D2Gamma's own game has none.
     pub fn extensions_mut(&mut self) -> &mut d2_server::extension::Extensions<G> {
         &mut self.hub.extensions
     }

@@ -13,7 +13,7 @@ fn state(req: u64, last_req: u64) -> FromRealm {
         req,
         on: true,
         off_reason: OffReason::On,
-        mod_id: "d2rust".into(),
+        mod_id: "d2gamma".into(),
         hardcore: false,
         ladder: 0,
         expansion: true,

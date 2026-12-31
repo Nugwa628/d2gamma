@@ -9,7 +9,7 @@ use super::weather::{LevelWeather, PoolDraw, SkyDraw, Thunder};
 
 /// What the passes need besides the weather state: the frame, the open
 /// mode, `shiftX`, the local player's level and the
-/// pass-9 inputs the model does not hold (`D2RUST's own, unverified` in the
+/// pass-9 inputs the model does not hold (`D2Gamma's own, unverified` in the
 /// preview).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SkyFrame {

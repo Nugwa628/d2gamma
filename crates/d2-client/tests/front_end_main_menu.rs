@@ -50,7 +50,7 @@ fn expansion_layout_matches_table() {
                 true
             ),
             (5108, 264, 433, 272, 35, true),
-            // D2RUST's Display Options button (a wide button, literal label).
+            // D2Gamma's Display Options button (a wide button, literal label).
             (0, 264, OPTIONS_Y, 272, 35, true),
             (5110, 332, 528, 135, 25, true),
             (5109, 264, 568, 272, 35, true),
@@ -102,7 +102,7 @@ fn version_text_and_draw_order() {
     assert!(matches!(&d[13], DrawItem::Blend { mode: 3, .. }));
     assert!(matches!(&d[14], DrawItem::Art { file, .. } if *file == LOGO_RIGHT));
     assert!(matches!(&d[15], DrawItem::Blend { mode: 3, .. }));
-    // The last two draws are the version lines: the D2RUST build version,
+    // The last two draws are the version lines: the D2Gamma build version,
     // then the game data version below it.
     let n = d.len();
     match &d[n - 2] {
@@ -115,7 +115,7 @@ fn version_text_and_draw_order() {
     }
 }
 
-/// The two version lines: the D2RUST build version in the old version
+/// The two version lines: the D2Gamma build version in the old version
 /// line's box and font, the game data version in the smaller font, on a
 /// lower baseline, both inside the 800 x 600 menu and clear of the buttons.
 #[test]
@@ -148,7 +148,7 @@ fn version_lines_show_both_versions() {
     // The smaller font's glyph cels are shorter than Font16's.
     let font = |id: u16| d2_client::ui::text::font_info(id).unwrap();
     assert!(font(small.font).frame_h < font(top.font).frame_h);
-    // The game data line sits below the D2RUST line, and both baselines
+    // The game data line sits below the D2Gamma line, and both baselines
     // are inside the frame.
     assert!(baseline(small) > baseline(top));
     assert!(baseline(top) > 0 && baseline(top) < 600);

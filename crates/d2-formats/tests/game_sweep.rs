@@ -700,7 +700,7 @@ fn animdata_matches_every_cof() {
     assert!(mismatched.is_empty(), "{mismatched:?}");
 }
 
-// `expfield.d2`, data facts only (D2RUST has no expfield reader, so nothing here exercises
+// `expfield.d2`, data facts only (D2Gamma has no expfield reader, so nothing here exercises
 // one): only in d2data.mpq, 65,546
 // bytes, u16 266, 256 rows × 256 columns, the cell counts, centre (128,
 // 128) = 8, row 128 columns 120–127 = 2 and 129–136 = 6.

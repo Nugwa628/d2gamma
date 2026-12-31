@@ -90,7 +90,7 @@ fn the_old_message_rule_still_runs() {
     t.sim().rules = Ruleset::Mod(rules.clone());
     assert!(t.sim().mod_message(0, &[7], &mut Sink));
     assert_eq!(*rules.0.lock().unwrap(), [vec![7]]);
-    // D2RUST's rules take no mod message.
+    // D2Gamma's rules take no mod message.
     t.sim().rules = Ruleset::Original;
     assert!(!t.sim().mod_message(0, &[8], &mut Sink));
     assert_eq!(rules.0.lock().unwrap().len(), 1);

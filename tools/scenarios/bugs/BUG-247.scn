@@ -1,0 +1,29 @@
+scenario 2
+tick_rate 25
+# BUG-247: after Baal's death Tyrael makes the last portal; it brings the
+# player to Harrogath and the ending is sent.
+name bug-247-last-portal
+seed 1234
+end 1400
+char class 4
+char level 90
+char area 4 132
+at 0 dev god on
+at 2 poke goto unit 1:544
+at 150 dev kill level
+at 300 check quest(40, 13) == true
+# He comes when the light of Baal's death is almost over.
+by 850 check count(monster, 521) == 1
+at 910 poke goto unit 1:521
+at 1020 msg InteractWithEntity type=1 id=@1:521
+at 1060 key-if 32 client.dialog_lines != null
+at 1070 key-if 32 client.dialog_lines != null
+at 1080 key-if 32 client.dialog_lines != null
+at 1100 msg TerminateEntityChat id=@1:521
+at 1140 check count(object, 565) == 1
+at 1150 poke goto unit 2:565
+at 1251 msg InteractWithEntity type=2 id=@2:565
+at 1300 check player.area == 109
+at 1300 check received(0x61) == 1
+at 1300 check quest(40, 0) == true
+at 1300 check quest(40, 10) == true

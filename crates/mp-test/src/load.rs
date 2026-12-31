@@ -50,7 +50,7 @@ use crate::topology::{NodeOpts, TopoRun};
 /// What one run does.
 #[derive(Clone, Debug)]
 pub struct Opts {
-    /// The setup (`split:1` of `d2rust-realm` and `d2rust-node`).
+    /// The setup (`split:1` of `d2gamma-realm` and `d2gamma-node`).
     pub target: Target,
     pub bots: usize,
     /// How long the bots act, after every bot is in.

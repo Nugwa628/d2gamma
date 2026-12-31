@@ -25,14 +25,14 @@ for editor in foundation assets states graphs script-net skills maps rules ai qu
         set -- "$TOUR_HOME/mods/showcase"
     fi
     xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 HOME="$TOUR_OUTPUT/settings" \
-        D2RUST_HOME="$TOUR_HOME" "$STUDIO_BIN" "$@" \
+        D2GAMMA_HOME="$TOUR_HOME" "$STUDIO_BIN" "$@" \
         --input-script "$TOUR_OUTPUT/input/$editor.json" \
         --captures "$TOUR_OUTPUT/captures/$editor"
     echo "$editor: exit 0"
 done
 compare_showcase
 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 HOME="$TOUR_OUTPUT/settings" \
-    D2RUST_HOME="$TOUR_HOME" "$STUDIO_BIN" "$TOUR_HOME/mods/showcase" \
+    D2GAMMA_HOME="$TOUR_HOME" "$STUDIO_BIN" "$TOUR_HOME/mods/showcase" \
     --input-script "$TOUR_OUTPUT/input/finish.json" \
     --captures "$TOUR_OUTPUT/captures/finish"
 # A real Play session adds player files beside the installed project.

@@ -170,7 +170,7 @@ pub struct BubbleBox {
     pub h: i32,
     pub lines: Vec<Vec<u16>>,
     /// Field +0x16: 3 not drawn, 0 → 1 at the first draw (open question 2:
-    /// D2RUST uses 0).
+    /// D2Gamma uses 0).
     pub flag: u8,
 }
 

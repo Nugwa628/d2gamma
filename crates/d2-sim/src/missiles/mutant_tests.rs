@@ -44,7 +44,7 @@ fn sub_missile_helper_creates_the_given_class() {
 
 #[test]
 fn store_lists_and_removes_missiles() {
-    // D2RUST store API (no game rule): `missiles` lists every missile with
+    // D2Gamma store API (no game rule): `missiles` lists every missile with
     // data in slot order; `remove` hands the data back and drops it.
     let mut w = World::new(row());
     let a = w.create(&w.params()).unwrap();
@@ -295,7 +295,7 @@ fn soft_hit_without_get_hit() {
 
 #[test]
 fn result_flags_are_distinct_bits() {
-    // D2RUST-local values (the rules name the flags, not their bits): each
+    // D2Gamma-local values (the rules name the flags, not their bits): each
     // must be its own non-zero bit or a set flag is lost.
     use super::hit::result_flag as rf;
     let all = [rf::HIT, rf::GETHIT, rf::SOFTHIT, rf::KNOCKBACK];

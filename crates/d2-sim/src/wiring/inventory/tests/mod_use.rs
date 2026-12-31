@@ -1,6 +1,6 @@
 //! A mod game's item use functions (`docs/plans/mods/seams.md` MS7c):
 //! asked first for the entries its item provider answers, also past
-//! D2RUST's 30; `None` runs D2RUST's body.
+//! D2Gamma's 30; `None` runs D2Gamma's body.
 
 use std::sync::Arc;
 
@@ -8,7 +8,7 @@ use super::*;
 use crate::items::provider::{ItemProvider, UseCall, UseHost};
 use crate::rules::{ModRules, Ruleset};
 
-/// A use function id D2RUST has none for.
+/// A use function id D2Gamma has none for.
 const MOD_ENTRY: u32 = 40;
 /// Town Portal.
 const TOWN_PORTAL: u32 = 2;
@@ -67,9 +67,9 @@ fn stored(w: &mut World, record: usize, x: u32, y: u32) -> Guid {
     g
 }
 
-/// Under D2RUST's rules entry 40 is no use entry: the key is not used.
+/// Under D2Gamma's rules entry 40 is no use entry: the key is not used.
 #[test]
-fn an_entry_past_d2rusts_is_none_under_original() {
+fn an_entry_past_d2gammas_is_none_under_original() {
     let mut w = world(None, false);
     let k = stored(&mut w, KEY, 0, 0);
     assert_eq!(w.desk(|d| d.use_entry(k)), None);
@@ -80,7 +80,7 @@ fn an_entry_past_d2rusts_is_none_under_original() {
 /// A mod's entry 40 runs its function: the player's strength is set,
 /// and the used key is consumed as any used item is.
 #[test]
-fn a_mod_entry_past_d2rusts_runs() {
+fn a_mod_entry_past_d2gammas_runs() {
     let mut w = world(None, true);
     let k = stored(&mut w, KEY, 0, 0);
     assert_eq!(w.desk(|d| d.use_entry(k)), Some((MOD_ENTRY, -1)));
@@ -91,7 +91,7 @@ fn a_mod_entry_past_d2rusts_runs() {
 }
 
 /// A mod's refusal of entry 2 keeps the scroll and casts nothing; its
-/// `None` runs D2RUST's cast.
+/// `None` runs D2Gamma's cast.
 #[test]
 fn a_mod_overrides_town_portal_or_falls_through() {
     let mut w = world(Some(false), true);

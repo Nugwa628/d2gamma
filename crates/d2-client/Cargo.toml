@@ -3,7 +3,7 @@ autotests = false
 name = "d2-client"
 description = "Bevy client: rendering, input, UI, audio, and the bridge to the server."
 # The game's version (0.1.1). A release adds a 4th part, the build number
-# ($D2RUST_BUILD), in the exe's version resource (build.rs).
+# ($D2GAMMA_BUILD), in the exe's version resource (build.rs).
 version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
@@ -51,7 +51,7 @@ serde_json.workspace = true
 # Baked animation packs are deflate streams (`unit_rules::animation_baked`).
 flate2 = "1.1"
 # HD Text's outline glyphs (`world_view::ui_art::hd_fonts`): a pure-Rust
-# TrueType/OpenType rasterizer (Apache-2.0), drawing the font D2RUST ships.
+# TrueType/OpenType rasterizer (Apache-2.0), drawing the font D2Gamma ships.
 ab_glyph = "0.2.32"
 # Controls file parser (`specs/client/ui.md` §A6): same toml_edit Bevy's
 # macros already build, so no new crate is downloaded.

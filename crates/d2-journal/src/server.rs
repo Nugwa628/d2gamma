@@ -1,4 +1,4 @@
-//! D2RUST's own game on both sides of the journal: how the game server
+//! D2Gamma's own game on both sides of the journal: how the game server
 //! builds a game, hashes its state and digests its saves, and the
 //! [`ServerReplay`] the audit re-runs a journal on. Both sides use these
 //! same functions, so a re-run builds, hashes and saves exactly as the

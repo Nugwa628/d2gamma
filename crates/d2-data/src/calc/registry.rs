@@ -6,7 +6,7 @@
 //! registers more keywords per family here; they get the function indices right after
 //! the family's built-ins, in the order they were added. The compiler reads the registry
 //! only when a word followed by `(` is not a built-in keyword, so formulas that use no
-//! mod keyword compile to the same bytes as with an empty registry, and D2RUST's own
+//! mod keyword compile to the same bytes as with an empty registry, and D2Gamma's own
 //! loader always passes an empty one.
 //!
 //! The registry holds names and arities only. What a mod function returns is the mod
@@ -55,7 +55,7 @@ pub enum RegistryError {
 }
 
 /// The keywords a mod game adds, per family. [`CalcRegistry::new`] (also the default)
-/// is empty: D2RUST's own formula language.
+/// is empty: D2Gamma's own formula language.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CalcRegistry {
     skills: Vec<ModKeyword>,
@@ -63,7 +63,7 @@ pub struct CalcRegistry {
     items: Vec<ModKeyword>,
 }
 
-/// An empty registry, for loaders that compile D2RUST's own formulas.
+/// An empty registry, for loaders that compile D2Gamma's own formulas.
 pub static NO_KEYWORDS: CalcRegistry = CalcRegistry::new();
 
 impl CalcRegistry {
@@ -269,7 +269,7 @@ mod tests {
     }
 
     #[test]
-    fn d2rust_formulas_compile_the_same() {
+    fn d2gamma_formulas_compile_the_same() {
         let r = registry();
         let cases = [
             (

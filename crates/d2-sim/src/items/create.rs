@@ -26,7 +26,7 @@ pub enum CreateError {
     /// An ear's request unit is not a player with player data.
     #[error("ear without a player")]
     NotPlayer,
-    /// The base game exits the process here; D2RUST returns the error.
+    /// The base game exits the process here; D2Gamma returns the error.
     #[error(transparent)]
     Fatal(#[from] Fatal),
 }
@@ -687,7 +687,8 @@ pub fn ethereal_roll<S: ItemStats>(t: &ItemTables, item: &mut Item<S>, rq: &Item
         if has_durability(t, item) {
             let m = item.stats.base(stat::MAXDURABILITY, 0) / 2 + 1;
             item.stats.set_base(stat::MAXDURABILITY, 0, m);
-            item.stats.set_base(stat::DURABILITY, 0, m);
+            let cur = item.stats.stat(stat::MAXDURABILITY, 0);
+            item.stats.set_base(stat::DURABILITY, 0, cur);
         }
     }
 }
@@ -800,4 +801,33 @@ pub fn replenish_timer_at<S: ItemStats>(
         .map(|s| stats.stat(s, 0))
         .find(|&v| v != 0)
         .map(|v| frame.wrapping_add(rate.ticks(2500 / v + 1) as u32))
+}
+
+#[cfg(test)]
+mod items_08_tests {
+    use super::*;
+    use crate::items::tests::{item, item_rec, push_item, tables, AXE};
+    use crate::items::ListKey;
+
+    #[test]
+    fn ethereal_durability_includes_bonus_max_durability() {
+        let mut t = tables();
+        let mut rec = item_rec(AXE, b"axe ");
+        rec.durability = 25;
+        let axe = push_item(&mut t, rec);
+        let mut it = item(axe, 4);
+        it.quality = q::SUPERIOR;
+        it.stats.set_base(stat::DURABILITY, 0, 25);
+        it.stats.set_base(stat::MAXDURABILITY, 0, 25);
+        it.stats.list_set(ListKey::ITEM, stat::MAXDURABILITY, 0, 10);
+        let rq = ItemRequest {
+            flags2: req::ALWAYS_ETHEREAL,
+            ..Default::default()
+        };
+        ethereal_roll(&t, &mut it, &rq);
+        assert_ne!(it.flags & flag::ETHEREAL, 0);
+        assert_eq!(it.stats.base(stat::MAXDURABILITY, 0), 13);
+        assert_eq!(it.stats.stat(stat::MAXDURABILITY, 0), 23);
+        assert_eq!(it.stats.base(stat::DURABILITY, 0), 23);
+    }
 }

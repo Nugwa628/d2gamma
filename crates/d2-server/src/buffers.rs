@@ -47,7 +47,7 @@ pub enum QueueError {
     #[error("message of {0} bytes does not fit a 0x200-byte client buffer")]
     TooLarge(usize),
     /// The first byte is not a table S→C id (or is the reserved envelope
-    /// id on D2RUST's own wire).
+    /// id on D2Gamma's own wire).
     #[error("S->C id {0:#04x} is not a table id in local delivery")]
     BadId(u8),
     /// The message is empty or longer than the transport maximum.
@@ -185,7 +185,7 @@ impl Inbox {
         }
         match msg[0] {
             envelope::SERVER_ID if wire.envelopes() => self.game.push_back(msg.to_vec()),
-            // The envelope id is not a game message on D2RUST's own wire.
+            // The envelope id is not a game message on D2Gamma's own wire.
             envelope::SERVER_ID => return Err(QueueError::BadId(envelope::SERVER_ID)),
             wide_state::ID if wide_state::valid_on(wire) => self.game.push_back(msg.to_vec()),
             wide_state::ID => return Err(QueueError::BadId(wide_state::ID)),

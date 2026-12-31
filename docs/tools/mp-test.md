@@ -2,9 +2,9 @@
 
 `mp-test` tests online play the way players use it: headless bot clients (up to 64) connect to a real server
 process over loopback, register, pick characters, use the lobby and play together, while a relay between each bot
-and the server adds latency, jitter and loss. Every failure names the **stated rule** it breaks (a bug is a
-broken stated rule). It is the suite's multiplayer layer and
-the required gate for every multiplayer PR.
+and the server adds latency, jitter and loss. Every failure names the **stated rule** it breaks (owner rule: a bug
+is a broken stated rule, see [`test-suite.md`](test-suite.md) section 1). It is the suite's multiplayer layer and
+the required gate for every multiplayer PR ([contracts section 10](../plans/server/multiplayer-contracts.md)).
 
 - Code: `crates/mp-test/` (library, `mp-test`, the stand-in server `mp-test-synth` and the stand-in game server
   `mp-test-stub-node`).
@@ -13,22 +13,25 @@ the required gate for every multiplayer PR.
 
 ## 1. The gate (every multiplayer PR)
 
+`REMOTE_SH` is your script that runs a command on the remote test machine.
+
 ```sh
-sh tools/mp-test/gate.sh
+sh REMOTE_SH sh tools/mp-test/gate.sh
 ```
 
-It builds `mp-test`, `mp-test-synth`, `d2rust-realm` and `d2rust-node` (at low CPU priority), then
-runs every scenario of `tools/mp-test/scenarios` twice:
+It builds `mp-test`, `mp-test-synth`, `d2gamma-realm` and `d2gamma-node` on the CI server (niced: multiplayer work
+runs below the game-bug lanes and test tools), then runs every scenario of `tools/mp-test/scenarios` twice:
 
 - **`synth`**: the stand-in (the synthetic town of the M1d multi-client harness behind a real QUIC endpoint and the
   server's hub; no game files). It serves `connect` and `game` only.
-- **`d2rust-realm`**: the real programs with the game data in `D2_GAME_DIR`, as
-  the setup `split:1` (section 8): the main server `d2rust-realm` and one game server `d2rust-node`, two
+- **`d2gamma-realm`**: the real programs with the game data in `D2_GAME_DIR` (`/work/game` on the CI server), as
+  the setup `split:1` (section 8): the main server `d2gamma-realm` and one game server `d2gamma-node`, two
   processes. A scenario without a `setup` line runs on any setup, so the v1 scenarios run there unchanged.
 
 Exit 0 when no rule broke; 1 when one did; 2 when the build failed or a scenario doesn't parse. Paste the summary
 lines (`N passed, N failed, N pending`, per server) and every broken rule in the PR. Reports:
-`target/mp-test/synth/` and `target/mp-test/d2rust-realm/`, each with `mp-test.md` and `mp-test.json`.
+`target/mp-test/synth/` and `target/mp-test/d2gamma-realm/`, each with `mp-test.md` and `mp-test.json` (fetch
+with `remote.sh --fetch`).
 
 A **pending** scenario never fails the gate. It is pending when the tool has no driver yet for one of its verbs,
 or when the server's ready line doesn't list a capability it needs, or when the server can't run games yet. The
@@ -40,11 +43,11 @@ verb's driver (section 5), the server lists the capability, and the scenario mus
 ```sh
 mp-test [--server synth] [--server-bin PATH] [--game-dir DIR]
         [--scenarios DIR|FILE].. [--filter TEXT] [--out DIR] [--work DIR] [--seed N] [--list] [--verbs]
-mp-test --setup split:1 --realm d2rust-realm --node d2rust-node --scenarios tools/mp-test/scenarios ...
+mp-test --setup split:1 --realm d2gamma-realm --node d2gamma-node --scenarios tools/mp-test/scenarios ...
 ```
 
 `--server` runs one process, the stand-in. The real servers are two programs and always run as a setup
-(section 8); `--server d2rust-realm` says so and stops.
+(section 8); `--server d2gamma-realm` says so and stops.
 
 - `--list`: every scenario and whether it runs or why it is pending, without running anything.
 - `--verbs`: every verb, its capability, built or pending, and its arguments and facts.
@@ -52,7 +55,7 @@ mp-test --setup split:1 --realm d2rust-realm --node d2rust-node --scenarios tool
 - `--work DIR`: keep each scenario's server folder (config, logs, data) for a look afterwards. Without it the
   work folder is removed after a run with no failure.
 
-Run it on a build machine, never against anything but loopback: the relay and the server both bind
+Run it on the CI server (`remote.sh`), never against anything but loopback: the relay and the server both bind
 127.0.0.1, and no packet leaves the machine (owner rule: no network tests).
 
 ## 3. Scenario format (`.mps`)
@@ -176,7 +179,7 @@ its area or a new file.
 **The server's ready line** (what the stand-in prints once it listens; the real programs' are in section 8):
 
 ```text
-ready listen=127.0.0.1:50123 cert_sha256=<64 hex> game=d2rust build=0.1.2.0 protocol=1 tick=60 caps=connect,accounts,lobby
+ready listen=127.0.0.1:50123 cert_sha256=<64 hex> game=d2gamma build=0.1.2.0 protocol=1 tick=25 caps=connect,accounts,lobby
 ```
 
 Only `listen` is required. `cert` (a DER file) or `cert_sha256` are pinned by the bots; `game`, `build`, `protocol`,
@@ -205,19 +208,19 @@ same traffic loses the same datagrams. The report counts datagrams relayed and d
 
 ## 8. v2 setups: separate processes, NAT modes, fault verbs (plan N1)
 
-Multiplayer v2 splits the server into a main server (`d2rust-realm`) and game servers (`d2rust-node`), **each its
+Multiplayer v2 splits the server into a main server (`d2gamma-realm`) and game servers (`d2gamma-node`), **each its
 own program and its own process** (owner rule: never one program with roles). `--setup` runs a scenario on such a
 setup:
 
 ```sh
-mp-test --setup split|split:N|host [--realm d2rust-realm|synth] [--realm-bin PATH]
-        [--node d2rust-node|stub] [--node-bin PATH] [--list] ...
+mp-test --setup split|split:N|host [--realm d2gamma-realm|synth] [--realm-bin PATH]
+        [--node d2gamma-node|stub] [--node-bin PATH] [--list] ...
 ```
 
 - `split`: the main server and one official game server `n1`; `split:N`: `n1` .. `nN` (N up to 8).
 - `host`: the main server and one player-hosted game server, started the way the game client starts it
-  (`d2rust-node --host`, its start line on stdin, contracts 11.12), named after its hosting bot `b0`.
-- The default programs are `d2rust-realm` and `d2rust-node`, the binaries next to `mp-test`. Without game files
+  (`d2gamma-node --host`, its start line on stdin, contracts 11.12), named after its hosting bot `b0`.
+- The default programs are `d2gamma-realm` and `d2gamma-node`, the binaries next to `mp-test`. Without game files
   the setup runs against the stand-ins: `--realm synth` and `--node stub` (`mp-test-stub-node`), a stand-in game
   server that links with a v1 session handshake, prints the ready lines, notices a lost link and links again, and
   follows the hosting stdin lines. It runs no games.
@@ -226,22 +229,22 @@ mp-test --setup split|split:N|host [--realm d2rust-realm|synth] [--realm-bin PAT
   runs the main server's offline commands with its config.
 - With `--setup`, the default scenarios are `tools/mp-test/scenarios/v2`.
 
-**Gate:** `sh tools/mp-test/gate-v2.sh` runs every v2
+**Gate:** `sh REMOTE_SH sh tools/mp-test/gate-v2.sh` runs every v2
 scenario on `split:2` and on `host`, against `synth` with `stub` game servers and (with `D2_GAME_DIR`)
-`d2rust-realm` with `d2rust-node`. `MP_REALM` and `MP_NODE` pick one pair instead. Reports:
+`d2gamma-realm` with `d2gamma-node`. `MP_REALM` and `MP_NODE` pick one pair instead. Reports:
 `target/mp-test-v2/<realm>-<setup>/`. `gate.sh` doesn't run the v2 scenarios.
 
-**Command lines**. Each runs in its own folder; stop is
+**Command lines** (agreed with lane mp-n0a, which builds the programs). Each runs in its own folder; stop is
 SIGTERM, kill is SIGKILL.
 
 ```text
-d2rust-realm --config d2rust-realm.cfg   listen, game_data, data, logs, dev = test, bundle_dir = bundles,
+d2gamma-realm --config d2gamma-realm.cfg   listen, game_data, data, logs, dev = test, bundle_dir = bundles,
                                          test_nodes = n1,n2 (it writes bundles/node-ID.bundle and
                                          bundles/node-ID.identity/ before its ready line)
-d2rust-node --config d2rust-node.cfg     bundle, identity, listen, game_data, logs, realm_addr (the
+d2gamma-node --config d2gamma-node.cfg     bundle, identity, listen, game_data, logs, realm_addr (the
                                          fabric's address for it), dev = test (dev commands on its
                                          stdin), hostile (test build only)
-d2rust-node --host                       stdin: start realm=ADDR realm_cert=HEX64 token=HEX32 version=V port=0
+d2gamma-node --host                       stdin: start realm=ADDR realm_cert=HEX64 token=HEX32 version=V port=0
 ```
 
 Ready lines (contracts 11.10): `ready program=realm listen=.. cert_sha256=.. game=.. build=.. protocol=.. tick=..
@@ -249,7 +252,7 @@ caps=..` and `ready program=node node=ID listen=.. cert_sha256=.. realm=.. linke
 `link lost reason=..` when its link drops and its ready line again when it links again. A hosting process prints
 `ready node=.. listen=.. cert_sha256=..`, then `closed reason=..` and `error code=.. text=..` (contracts 11.12).
 The setup's capabilities are the main server's, the game servers' `caps`, `hosting` once a hosting process is
-ready, and `setup` (the tool's own: the setup verbs below). `d2rust-node` lists `node-games` once its game data
+ready, and `setup` (the tool's own: the setup verbs below). `d2gamma-node` lists `node-games` once its game data
 loaded: its games are the main server's (seat offers, `JoinNode`). Scenarios of remote games say `needs node-games`,
 so they stay pending on a main server that runs its games itself.
 

@@ -1,7 +1,7 @@
 //! Reader of reference frame captures: frames of the reference game written by
 //! `tools/trace-recorder/record_frames.py` as a raw JSON-lines file (formats `frames-raw-2` and
 //! the older `frames-raw-1`) next to 8-bit palettized PNGs of each frame. The `scene` verify
-//! cases ([`super::capture_case`]) compare D2RUST's own frames against these.
+//! cases ([`super::capture_case`]) compare D2Gamma's own frames against these.
 //!
 //! The reader is strict: a missing or other `format`, an unknown record kind, a record or field
 //! of the other format version, a missing field, a wrong type, a `seq` out of order, a key that

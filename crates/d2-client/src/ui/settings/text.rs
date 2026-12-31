@@ -1,4 +1,4 @@
-// D2RUST's own: the text of the settings screens.
+// D2Gamma's own: the text of the settings screens.
 //! How the settings menu, the Ctrl+O overlay and the FPS counter draw a
 //! string: by its role, never by a font name.
 //!
@@ -7,7 +7,7 @@
 //! (descriptions and long text) and `Button` (the words on the
 //! stone-coloured buttons). The text images ([`TextImages`],
 //! `world_view::ui_art::text_image`) pick the font for each and follow the
-//! HD Text setting live: on, D2RUST's shipped outline font; off, the game's
+//! HD Text setting live: on, D2Gamma's shipped outline font; off, the game's
 //! own bitmap fonts as the game uses them (Font30, Font16, FontFormal10,
 //! and the engraved FontExocet10 on buttons).
 //!

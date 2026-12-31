@@ -337,7 +337,7 @@ fn display_options_apply_live_and_are_saved() {
     };
     use d2_client::app::vsync::SyncChoice;
     use d2_client::controls::Bindings;
-    let dir = std::env::temp_dir().join(format!("d2rust-frontopt-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("d2gamma-frontopt-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let s = Settings::default();
     let mut a = app(false);

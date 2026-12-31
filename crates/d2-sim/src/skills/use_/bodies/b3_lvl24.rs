@@ -546,7 +546,7 @@ pub fn iron_golem<W: BodyWorld>(
 
 /// Steps 2–6 of the body with `tg` as the item. The join's re-summon
 /// calls it with no item unit: the saved item is not
-/// made as a unit yet, so the golem is spawned without it (D2RUST's own,
+/// made as a unit yet, so the golem is spawned without it (D2Gamma's own,
 /// unverified).
 pub fn golem_summon<W: BodyWorld>(
     w: &mut W,

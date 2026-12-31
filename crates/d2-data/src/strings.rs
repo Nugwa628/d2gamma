@@ -9,7 +9,7 @@
 //! `crate::patch`), never with copies of the string tables: the edits form
 //! a [`StringLayer`] over the loaded tables. A changed key keeps its id
 //! and reads its new text; an added key gets the next id from
-//! [`MOD_BASE`]. With no layer (D2RUST's own game) every lookup is the
+//! [`MOD_BASE`]. With no layer (D2Gamma's own game) every lookup is the
 //! tables' own.
 
 use std::collections::BTreeMap;
@@ -78,7 +78,7 @@ pub struct StringTables {
     /// Present exactly when the expansion is installed ("LoD").
     pub expansion: Option<StringTable>,
     /// The strings a mod game's patch layers added or changed (empty for
-    /// D2RUST's own game); read before the tables.
+    /// D2Gamma's own game); read before the tables.
     pub layer: StringLayer,
 }
 
@@ -111,7 +111,7 @@ pub enum StringEditError {
 }
 
 /// The strings a mod game's layers added or changed, over the loaded
-/// tables. Empty for D2RUST's own game.
+/// tables. Empty for D2Gamma's own game.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StringLayer {
     /// Every edited key and its id (a table's id for a changed key, an id

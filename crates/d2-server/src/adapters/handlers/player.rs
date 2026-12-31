@@ -295,7 +295,7 @@ pub trait PlayerWorld {
     /// A mod game's chat command hook
     /// (`d2_sim::rules::EventHooks::chat_command`): `true` takes the open
     /// chat line `text` of player `p`, which then goes to no one. Always
-    /// `false` under D2RUST's own rules.
+    /// `false` under D2Gamma's own rules.
     fn chat_command(&mut self, p: UnitId, text: &[u8]) -> bool;
 
     // ---- 0x41
@@ -679,7 +679,7 @@ pub fn merc_command<W: PlayerWorld>(
         return 1;
     }
     // The command is five dwords; params 3 and 4 have no
-    // defined value, and D2RUST stores 0, 0.
+    // defined value, and D2Gamma stores 0, 0.
     w.replace_ai_commands(m, [cmd, a, b, 0, 0]);
     w.sound(m, SOUND_MERC_ACK, Some(p));
     0

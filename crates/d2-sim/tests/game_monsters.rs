@@ -1,4 +1,4 @@
-//! Checks D2RUST monster initialization, population and AI APIs against
+//! Checks D2Gamma monster initialization, population and AI APIs against
 //! expected vectors and constraints over the player's extracted tables.
 //! `D2_GAME_DIR` supplies the data through `game_common`; the tests are
 //! ignored by default.

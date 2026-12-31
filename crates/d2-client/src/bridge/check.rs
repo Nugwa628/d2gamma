@@ -23,7 +23,7 @@ pub enum Checked {
     Asked,
     /// The local player while the play preview predicts its walk: step 8
     /// takes the server's point (the prediction snaps to it), no C→S 0x5F
-    /// ([`correct`]). D2RUST's own, PROVISIONAL.
+    /// ([`correct`]). D2Gamma's own, PROVISIONAL.
     Followed,
     /// Another unit moved to (x, y) (step 8).
     Moved,
@@ -32,7 +32,7 @@ pub enum Checked {
 }
 
 /// `L` of step 4: `(+ 0x32) >> 7`, read from the model's
-/// ping round trip (D2RUST sends no ping, so 0).
+/// ping round trip (D2Gamma sends no ping, so 0).
 fn latency(world: &ClientWorld) -> u32 {
     world.ping.rtt.wrapping_add(0x32) >> 7
 }
@@ -174,7 +174,7 @@ fn correct(world: &mut ClientWorld, key: UnitKey, x: u16, y: u16) -> Checked {
         .predicted(&world.units[&key])
         .is_some_and(|w| w.mode.is_some())
     {
-        // D2RUST's own, unverified. PROVISIONAL:
+        // D2Gamma's own, unverified. PROVISIONAL:
         // the base-game client's own position is its own path,
         // stepped by the same path code as the server's over the same
         // rooms, so the two end together and step 8 asks only when they

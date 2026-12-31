@@ -27,7 +27,7 @@
 //! the model does not animate (no 0xAC set-up: synthetic fixtures) keeps
 //! the raw AnimData speed from f = 0.
 //!
-//! D2RUST's own choices where the rule is not pinned down:
+//! D2Gamma's own choices where the rule is not pinned down:
 //!
 //! - **Order of units in one update:** ascending unit key (the game
 //!   walks the room unit lists).
@@ -1030,7 +1030,7 @@ fn monster_ends_walk(class: i32, old: u8, new: u32) -> bool {
 /// is kept by the state toggle (`bridge::disguise::toggle`); the player
 /// sound passes 3 when it is set.
 ///
-/// D2RUST's own choice: the pass sees only the last request of a frame,
+/// D2Gamma's own choice: the pass sees only the last request of a frame,
 /// so a 0x13 followed by another request before the next audio frame
 /// makes no sound (one server tick per frame in play).
 fn explicit_mode_sound(u: &ClientUnit, first: bool, seen: u32) -> Option<u8> {

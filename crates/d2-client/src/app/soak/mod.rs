@@ -2,14 +2,14 @@
 //! `MinimalPlugins`, as the play smoke test runs it), driven faster than real
 //! time by seeded random input or by a replayed input log, with the soak's
 //! checks after every frame: panics, hangs (no server tick), the server state's
-//! invariants and the client model against the server. D2RUST only; a finding
-//! is a D2RUST bug or a D2RUST gap, never a fidelity claim.
+//! invariants and the client model against the server. D2Gamma only; a finding
+//! is a D2Gamma bug or a D2Gamma gap, never a fidelity claim.
 //!
 //! Every input goes through the client: UI events (the same the window
 //! sends), the bridge's interaction, or the C→S intents the client's
 //! panels send. The start pokes (`warp`, the item kit) are the poke
 //! tool's, run before the first input. The game
-//! clock steps at the game rate (60 Hz, with rational millisecond deadlines);
+//! clock steps at the game rate (with rational millisecond deadlines);
 //! nothing reads the wall clock but the hang guard's report.
 
 pub mod checks;
@@ -581,7 +581,7 @@ pub fn soak(
         detail,
     };
     let save_dir = args.save_dir.clone().unwrap_or_else(|| {
-        std::env::temp_dir().join(format!("d2rust-soak-{}", std::process::id()))
+        std::env::temp_dir().join(format!("d2gamma-soak-{}", std::process::id()))
     });
     if let Err(e) = std::fs::create_dir_all(&save_dir) {
         out.findings.push(finding(

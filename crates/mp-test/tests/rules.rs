@@ -135,12 +135,12 @@ fn difficulties_read_as_scenarios_say() {
 #[test]
 fn the_ready_line() {
     let fp = "ab".repeat(32);
-    let line = format!("ready listen=127.0.0.1:5000 cert=/x/c.der cert_sha256={fp} game=d2rust caps=connect,game build=0.1 protocol=2 tick=60");
+    let line = format!("ready listen=127.0.0.1:5000 cert=/x/c.der cert_sha256={fp} game=d2gamma caps=connect,game build=0.1 protocol=2 tick=60");
     let r = parse_ready(&line).unwrap().unwrap();
     assert_eq!(r.listen.port(), 5000);
     assert_eq!(r.cert.unwrap().to_string_lossy(), "/x/c.der");
     assert_eq!(r.caps.unwrap().len(), 2);
-    assert_eq!(r.game.as_deref(), Some("d2rust"));
+    assert_eq!(r.game.as_deref(), Some("d2gamma"));
     assert_eq!(r.build.as_deref(), Some("0.1"));
     assert_eq!(r.protocol, Some(2));
     assert_eq!(r.tick, Some(60));

@@ -4,9 +4,8 @@ D2Gamma is Diablo II: Lord of Destruction rebuilt in Rust. The player brings the
 reads them at run time. Before any architectural change, read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 Players see the game as **D2Gamma**: the exe `D2Gamma-Game.exe`, the window title and version line
-(`launch::NAME`), and the player's folder `Documents\D2Gamma`. Crate names, code identifiers, `D2RUST_*`
-environment variables, file formats and the multiplayer protocol ids keep the earlier name, d2rust. Older code
-comments and docs still say D2Gamma, and mean D2Gamma.
+(`launch::NAME`), the player's folder `Documents\D2Gamma`, `D2GAMMA_*` environment variables, and
+the `d2gamma-realm` / `d2gamma-node` servers.
 
 ## The code describes itself
 
@@ -40,7 +39,7 @@ Code comments cite these by number ("rule 6").
    affecting outcomes, no floating point in game logic (integer / fixed-point math). All randomness flows through
    the seeded game RNG, in a fixed draw order. `crates/d2-sim/clippy.toml` and `tools/depcheck` enforce it.
 7. **Server-authoritative.** Even single player runs as a local in-process server (`d2-server` over the in-memory
-   transport); online games run on a game server (`d2rust-node`). The client never decides
+   transport); online games run on a game server (`d2gamma-node`). The client never decides
    outcomes (damage, drops, item stats, movement validity); it sends intents and renders state. Every decoder of
    outside input (messages, saves, mod packs) must refuse bad input without panicking; property tests and the
    fuzz targets in `fuzz/` check it.

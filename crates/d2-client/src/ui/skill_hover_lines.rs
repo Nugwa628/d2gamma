@@ -462,9 +462,9 @@ pub enum Arg<'a> {
 /// that still uses up one argument slot). A `%s` whose text is empty or does
 /// not fit copies what fits and ends the formatting. Any other character after
 /// `%` is a fatal error in the game; here the formatting
-/// ends there instead (D2RUST's own, no live cell has one). A missing argument
+/// ends there instead (D2Gamma's own, no live cell has one). A missing argument
 /// reads as 0 / an empty text, and a text where a number is expected as 0
-/// (D2RUST's own: the game would print the pointer).
+/// (D2Gamma's own: the game would print the pointer).
 pub fn wsp(size: usize, fmt: &[u16], args: &[Arg]) -> Vec<u16> {
     let cap = size.saturating_sub(1);
     let mut out: Vec<u16> = Vec::new();
@@ -1408,7 +1408,7 @@ impl<'a> ModelInputs<'a> {
 }
 
 /// The client's Lflag is the game's flag only for game types 2 and 3, else 1;
-/// the D2RUST client plays the single-player game, so 1.
+/// the D2Gamma client plays the single-player game, so 1.
 const CLIENT_L_FLAG: bool = true;
 
 impl HoverInputs for ModelInputs<'_> {

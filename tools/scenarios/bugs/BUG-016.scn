@@ -42,6 +42,7 @@ at 280 poke stat @1:338 6 0 256
 # player waits. Then to Greiz; his menu row 1 is now Resurrect.
 at 400 poke warp 40
 at 920 poke goto unit 1:198
+at 958 poke goto unit 1:198
 at 960 msg InteractWithEntity type=1 id=@1:198
 at 970 key-if 32 client.dialog_lines != null
 at 974 key-if 32 client.dialog_lines != null

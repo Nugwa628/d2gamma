@@ -61,7 +61,7 @@ fn ticks(a: &mut App, n: u32) {
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("d2rust-fhs-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("d2gamma-fhs-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

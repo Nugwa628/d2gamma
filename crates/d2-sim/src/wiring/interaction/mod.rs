@@ -164,7 +164,7 @@ pub struct InteractionState {
     /// Queued interactions: (player, NPC GUID), run again when the
     /// player's run ends.
     pub queued: Vec<(UnitId, u32)>,
-    /// D2RUST's own plumbing: when `defer_chat_end` is set
+    /// D2Gamma's own plumbing: when `defer_chat_end` is set
     /// the chat-close quest call (the quests'
     /// chat-end callbacks) is queued here as (player, NPC)
     /// instead of running on the plain economy, so the host can run it on

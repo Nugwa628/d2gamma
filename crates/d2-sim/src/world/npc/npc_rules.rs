@@ -2,7 +2,7 @@
 //! NPC says at a chat open, the hire list and the hire offer, and a
 //! hireling's experience and stat growth.
 //!
-//! Each hook answers first and D2RUST's rule runs when it doesn't. The
+//! Each hook answers first and D2Gamma's rule runs when it doesn't. The
 //! offer hook is asked both at the hire (the price, the row and the level)
 //! and at the mercenary's init (its level and experience), with the same
 //! request, so the two always agree.
@@ -38,7 +38,7 @@ pub struct MercGrowth {
 }
 
 /// The experience of hireling level `level` on row `r`: the mod's, else
-/// D2RUST's threshold.
+/// D2Gamma's threshold.
 pub fn merc_exp(rules: &Ruleset, r: &HirelingRow, level: i32) -> i32 {
     let value = rules
         .npcs()
@@ -47,7 +47,7 @@ pub fn merc_exp(rules: &Ruleset, r: &HirelingRow, level: i32) -> i32 {
     scale_merc_exp(rules, value)
 }
 
-/// The mod's hire offer for `req`; `None`: D2RUST's.
+/// The mod's hire offer for `req`; `None`: D2Gamma's.
 pub fn mod_offer(rules: &Ruleset, req: &HireRequest) -> Option<Option<Offer>> {
     rules.npcs()?.hire_offer(req)
 }

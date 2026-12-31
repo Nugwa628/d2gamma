@@ -5,7 +5,7 @@
 //! category tabs) over the game's stash panel, and gets the panel's input
 //! as [`StashInput`]s; the engine's stash logic keeps running around it
 //! (opening and closing with the stash, the close button, the gold
-//! dialogs, the item on the cursor). D2RUST's shared stash parts (its tabs,
+//! dialogs, the item on the cursor). D2Gamma's shared stash parts (its tabs,
 //! pages and the inventory's send button) are not shown while a mod panel
 //! is registered: the mod's panel takes their place.
 //!
@@ -30,7 +30,7 @@
 //!
 //! The panel decides nothing about goods. Its answers ([`StashOut`]) are
 //! mod messages to the mod game's server (an envelope each, `ModRules`
-//! decides), UI sounds, asks of D2RUST's shared stash store, or the
+//! decides), UI sounds, asks of D2Gamma's shared stash store, or the
 //! market window's open ([`StashOut::OpenMarket`]).
 
 use crate::bridge::world::ClientWorld;
@@ -155,7 +155,7 @@ pub enum StashOut {
     Send(Vec<u8>),
     /// A UI sound by id.
     Sound(i32),
-    /// An ask of D2RUST's shared stash store (when one is open).
+    /// An ask of D2Gamma's shared stash store (when one is open).
     Ask(StashAsk),
     /// Shows `Shown` of the shared stash store (an item page or a slot
     /// page) and reads it again: [`StashCtx::shared`] has it after the

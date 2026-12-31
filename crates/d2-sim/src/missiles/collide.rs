@@ -2,7 +2,7 @@
 //! game's bodies run with a collide mask.
 //!
 //! A `missiles.txt` `CollideType` picks an entry of [`super::COLLIDE_MODES`]
-//! (types 0-8). D2RUST's data clamps the column to 8 at load; a mod
+//! (types 0-8). D2Gamma's data clamps the column to 8 at load; a mod
 //! game's data keeps it (`d2_data::fixup`), and the mod's
 //! [`MissileProvider::collide_mode`] gives the entries of its own types.
 //! A type neither answers reads as type 8, the entry the clamp gave it.

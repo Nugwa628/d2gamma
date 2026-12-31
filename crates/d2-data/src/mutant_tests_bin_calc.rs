@@ -251,7 +251,7 @@ fn code_buffers_compiled_from() {
 
 /// Each code buffer is read right after its
 /// table (skilldesccode right after skillscode), before the next table;
-/// D2RUST treats a missing code file as a load error. With the buffer
+/// D2Gamma treats a missing code file as a load error. With the buffer
 /// missing and the next table broken, the load fails on the buffer.
 #[test]
 fn code_buffers_load_right_after_their_table() {

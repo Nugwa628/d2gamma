@@ -1,4 +1,4 @@
-//! Robustness properties (`CONTRIBUTING.md` hard rule 7) of the intent handlers on the
+//! Robustness properties (`CLAUDE.md` hard rule 7) of the intent handlers on the
 //! wired host: every C→S game id, with payload fields drawn from the real unit
 //! GUIDs and from out-of-range values (unit types, GUIDs, skill and stat ids,
 //! coordinates, item positions), goes through the dispatcher into

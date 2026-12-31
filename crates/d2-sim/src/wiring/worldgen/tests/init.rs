@@ -369,3 +369,386 @@ fn an_event_host_spawns_a_monster_next_to_a_unit() {
         .expect("allocated");
     assert_eq!(fx.game.lists.unit(plain).and_then(|e| e.room()), Some(a));
 }
+
+#[test]
+fn umod_is_undead_and_finder_read_monstats() {
+    use crate::monsters::init::find::{find_flag, FindQuery};
+    use crate::monsters::init::InitHost;
+
+    let mut fx = Fx::with_tables(isle_ds1s(), |t| {
+        t.monstats[0].lundead = true;
+        let mut living = monster_class();
+        living.lundead = false;
+        living.hundead = false;
+        t.monstats.push(living);
+        t.monstats2.push(blank());
+        t.monstats_extra.push(MonstatsExtra::default());
+        t.components.push([0; 16]);
+        t.pop = PopTables::from_records(&t.levels, &t.monstats, &t.monstats2, &[]);
+    });
+    let m0 = fx.sim.action.sys.data.monsters[0];
+    fx.sim.action.sys.data.monsters.push(m0);
+    let (a, _) = isle(&mut fx);
+    fx.sim.create_regions();
+    let undead = fx
+        .sim
+        .population(&mut fx.game, |cx| {
+            crate::monsters::population::placement::place_at(cx, a, None, 40010, 40010, 0, 1, -1, 0)
+                .unit()
+        })
+        .expect("undead");
+    let living = fx
+        .sim
+        .population(&mut fx.game, |cx| {
+            crate::monsters::population::placement::place_at(cx, a, None, 40015, 40010, 1, 1, -1, 0)
+                .unit()
+        })
+        .expect("living");
+    let (is_u, is_l, found) = fx.sim.host(&mut fx.game, |h| {
+        let q = FindQuery {
+            x: 40010,
+            y: 40010,
+            r: 20,
+            flags: find_flag::MONSTERS | find_flag::UNDEAD,
+            exclude: None,
+            limit: 0,
+            line_from: (0, 0),
+        };
+        (
+            h.is_undead(undead),
+            h.is_undead(living),
+            h.find_units(undead, q),
+        )
+    });
+    assert!(is_u);
+    assert!(!is_l);
+    assert_eq!(found, vec![undead]);
+}
+
+#[test]
+fn umod_missile_range_reads_missiles_table_and_radament_uses_347() {
+    use crate::monsters::init::{callbacks, InitHost};
+    use d2_data::tables::Missiles;
+
+    let mut fx = Fx::with_tables(isle_ds1s(), |t| {
+        t.monstats2[0].isatt = true;
+        t.pop = PopTables::from_records(&t.levels, &t.monstats, &t.monstats2, &[]);
+    });
+    let (a, _) = isle(&mut fx);
+    fx.sim.create_regions();
+    let mut missiles: Vec<Missiles> = vec![blank(); 350];
+    missiles[347].range = 400;
+    missiles[348].range = 21;
+    let mut tables = (*fx.sim.action.sys.hooks.tables).clone();
+    tables.missiles = missiles;
+    fx.sim.action.sys.hooks.tables = Arc::new(tables);
+
+    let (r347, r348, r_oob) = fx.sim.host(&mut fx.game, |h| {
+        (
+            h.missile_range(347),
+            h.missile_range(348),
+            h.missile_range(999),
+        )
+    });
+    assert_eq!(r347, Some(400));
+    assert_eq!(r348, Some(21));
+    assert_eq!(r_oob, None);
+
+    // Radament death callback reads row 347 range 400 -> max(400 - 100, 100) = 300.
+    let radament = fx
+        .sim
+        .population(&mut fx.game, |cx| {
+            crate::monsters::population::placement::place_at(cx, a, None, 40010, 40010, 0, 1, -1, 0)
+                .unit()
+        })
+        .expect("radament");
+    let victim = fx
+        .sim
+        .population(&mut fx.game, |cx| {
+            crate::monsters::population::placement::place_at(cx, a, None, 40015, 40010, 0, 1, -1, 0)
+                .unit()
+        })
+        .expect("victim");
+    let mut seed = fx.sim.action.sys.units.get(radament).unwrap().seed;
+    let frame = fx.game.frame;
+    fx.sim.init(&mut fx.game, |cx, h| {
+        callbacks::quest_death(cx, h, radament, 0x005D_FE20);
+    });
+    let expected_at = frame + 40 + seed.roll(260) as i32;
+    assert!(
+        fx.game.timers.unit_timers(victim).into_iter().any(|id| {
+            fx.game.timers.event(id).map(|e| e.0) == Some(crate::monsters::init::EVENT_UMOD as u8)
+                && fx.game.timers.expire(id) == Some(expected_at)
+        }),
+        "expected Radament purge timer at {expected_at}"
+    );
+}
+
+#[test]
+fn umod_ai_param0_and_set_ai_param0_use_ai_control() {
+    use crate::monsters::init::InitHost;
+
+    let mut fx = Fx::new(isle_ds1s());
+    let (a, _) = isle(&mut fx);
+    fx.sim.create_regions();
+    fx.sim
+        .population(&mut fx.game, |cx| preset::place_presets(cx, a));
+    let u = monsters(&fx)[0];
+    let (before, after) = fx.sim.host(&mut fx.game, |h| {
+        let b = h.ai_param0(u);
+        h.set_ai_param0(u, 2);
+        (b, h.ai_param0(u))
+    });
+    assert_eq!(before, 0);
+    assert_eq!(after, 2);
+    assert_eq!(
+        fx.sim
+            .action
+            .sys
+            .hooks
+            .ai_store()
+            .control(u)
+            .unwrap()
+            .params[0],
+        2
+    );
+}
+
+#[test]
+fn umod_can_raise_matches_corpse_consumable_rules() {
+    use crate::monsters::init::{mode, InitHost};
+
+    let mut fx = Fx::with_tables(isle_ds1s(), |t| {
+        t.monstats[0].velocity = 6;
+        t.monstats2[0].corpsesel = true;
+        let mut immob = monster_class();
+        immob.velocity = 0;
+        t.monstats.push(immob);
+        let mut m2 = blank::<Monstats2>();
+        m2.corpsesel = true;
+        t.monstats2.push(m2);
+        t.monstats[1].monstatsex = 1;
+        t.monstats_extra.push(MonstatsExtra::default());
+        t.components.push([0; 16]);
+        t.pop = PopTables::from_records(&t.levels, &t.monstats, &t.monstats2, &[]);
+    });
+    let m0 = fx.sim.action.sys.data.monsters[0];
+    fx.sim.action.sys.data.monsters.push(m0);
+    let (a, _) = isle(&mut fx);
+    fx.sim.create_regions();
+    fx.sim
+        .population(&mut fx.game, |cx| preset::place_presets(cx, a));
+    let u = monsters(&fx)[0];
+
+    // Alive (NEUTRAL) and DEATH (0) are not consumable; DEAD (12) is.
+    let alive = fx.sim.host(&mut fx.game, |h| h.can_raise(u));
+    assert!(!alive);
+    fx.sim.action.sys.units.get_mut(u).unwrap().mode = mode::DEATH;
+    let dying = fx.sim.host(&mut fx.game, |h| h.can_raise(u));
+    assert!(!dying);
+    fx.sim.action.sys.units.get_mut(u).unwrap().mode = mode::DEAD;
+    let dead = fx.sim.host(&mut fx.game, |h| h.can_raise(u));
+    assert!(dead);
+
+    // Zero velocity blocks raising.
+    let immob = fx
+        .sim
+        .population(&mut fx.game, |cx| {
+            crate::monsters::population::placement::place_at(
+                cx,
+                a,
+                None,
+                40015,
+                40010,
+                1,
+                mode::DEAD as u8,
+                -1,
+                0,
+            )
+            .unit()
+        })
+        .expect("immob");
+    assert!(!fx.sim.host(&mut fx.game, |h| h.can_raise(immob)));
+}
+
+#[test]
+fn umod_ai_use_skill_starts_skill_mode() {
+    use crate::monsters::init::{mode, InitHost};
+
+    let mut fx = Fx::new(isle_ds1s());
+    let (a, _) = isle(&mut fx);
+    fx.sim.create_regions();
+    fx.sim
+        .population(&mut fx.game, |cx| preset::place_presets(cx, a));
+    let u = monsters(&fx)[0];
+    fx.sim.host(&mut fx.game, |h| {
+        h.ai_use_skill(u, mode::SKILL1, 340);
+    });
+    let want = format!("skill {} 340", u.0);
+    assert!(
+        fx.sim.action.sys.hooks.x.log.iter().any(|l| l == &want),
+        "log: {:?}",
+        fx.sim.action.sys.hooks.x.log
+    );
+    let rec = fx.sim.action.sys.units.get(u).unwrap();
+    assert_ne!(rec.flags & crate::units::record::flags::ATTACK_PENDING, 0);
+    assert_ne!(rec.flags & crate::units::record::flags::MODE_CHANGING, 0);
+}
+
+#[test]
+fn umod_skill_level_reads_owner_skill_list() {
+    use crate::monsters::init::InitHost;
+    use crate::skills::list::{ListEntry, SkillList, NATIVE};
+    use crate::units::lifecycle::AllocRequest;
+    use crate::units::UnitType;
+
+    let mut fx = Fx::new(isle_ds1s());
+    let (a, _) = isle(&mut fx);
+    let mut tables = (*fx.sim.action.sys.hooks.tables).clone();
+    let mut skills = vec![skill_rec(); 280];
+    skills[268].charclass = 6;
+    skills[268].skilldesc = 0;
+    tables.skills = skill_tables(skills);
+    tables.skills.skilldesc.push(blank());
+    fx.sim.action.sys.hooks.tables = Arc::new(tables);
+
+    let req = AllocRequest {
+        ty: UnitType::Player,
+        class: 6,
+        room: Some(a),
+        add: true,
+        fixed_guid: None,
+        mode: 1,
+        allied: true,
+    };
+    let owner = fx
+        .sim
+        .action
+        .with(&mut fx.game, |g, v| v.allocate(g, &req, 40010, 40010))
+        .expect("player");
+    let mut list = SkillList::default();
+    list.entries.push(ListEntry {
+        skill: 268,
+        base: 10,
+        level_bonus: 2,
+        owner: NATIVE,
+        ..ListEntry::default()
+    });
+    fx.sim.action.sys.hooks.skill_lists.insert(owner, list);
+
+    let (sw, missing) = fx.sim.host(&mut fx.game, |h| {
+        (h.skill_level(owner, 268), h.skill_level(owner, 269))
+    });
+    assert_eq!(sw, Some(12));
+    assert_eq!(missing, None);
+}
+
+#[test]
+fn umod_spawn_near_places_monster_in_room() {
+    use crate::monsters::init::{mode, InitHost};
+
+    let mut fx = Fx::new(isle_ds1s());
+    let (a, _) = isle(&mut fx);
+    fx.sim.create_regions();
+    fx.sim
+        .population(&mut fx.game, |cx| preset::place_presets(cx, a));
+    let before = monsters(&fx);
+    assert_eq!(before.len(), 1);
+    let u = before[0];
+    fx.sim.host(&mut fx.game, |h| {
+        h.spawn_near(u, 0, mode::NEUTRAL, 1, 0);
+    });
+    fx.assert_clean();
+    let after = monsters(&fx);
+    assert_eq!(after.len(), 2);
+}
+
+#[test]
+fn chaos_blocks_population_reads_quest_host() {
+    use crate::monsters::population::PopWorld;
+    use crate::wiring::action::{ObjectRoute, QuestObjectCall, QuestObjectHost, View};
+
+    struct ChaosHost(bool);
+    impl QuestObjectHost<TestPending> for ChaosHost {
+        fn run(
+            &mut self,
+            _: &mut Game,
+            _: &mut View<'_, TestPending>,
+            _: QuestObjectCall,
+        ) -> Option<ObjectRoute> {
+            None
+        }
+        fn chaos_sanctum_cleared(&self) -> bool {
+            self.0
+        }
+        fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+            self
+        }
+    }
+
+    let mut fx = Fx::new(isle_ds1s());
+    fx.sim.action.sys.hooks.quest_host = Some(Box::new(ChaosHost(true)));
+    assert!(fx.sim.host(&mut fx.game, |h| h.chaos_blocks_population()));
+    fx.sim.action.sys.hooks.quest_host = Some(Box::new(ChaosHost(false)));
+    assert!(!fx.sim.host(&mut fx.game, |h| h.chaos_blocks_population()));
+}
+
+#[test]
+fn monster_teardown_clears_combat_ai_minions_and_inventory() {
+    use crate::combat::{CombatEntry, DamageRecord};
+    use crate::monsters::init::InitHost;
+    use crate::units::lifecycle::AllocRequest;
+    use crate::units::UnitType;
+
+    let mut fx = Fx::new(isle_ds1s());
+    let (a, _) = isle(&mut fx);
+    fx.sim.create_regions();
+    fx.sim
+        .population(&mut fx.game, |cx| preset::place_presets(cx, a));
+    let u = monsters(&fx)[0];
+    let item_req = AllocRequest {
+        ty: UnitType::Item,
+        class: 0,
+        room: Some(a),
+        add: true,
+        fixed_guid: None,
+        mode: 0,
+        allied: false,
+    };
+    let item_keep = fx
+        .sim
+        .action
+        .with(&mut fx.game, |g, v| v.allocate(g, &item_req, 40010, 40010))
+        .expect("item");
+    let entry = CombatEntry {
+        attacker: (UnitType::Player, 1),
+        defender: (UnitType::Monster, 1),
+        record: DamageRecord::default(),
+    };
+
+    // With free_inventory = false (interact NPC), combat/AI/minions clear while equip stays.
+    fx.sim.action.sys.hooks.combat_lists.insert(u, vec![entry]);
+    fx.sim.world.minions.insert(u, vec![u]);
+    fx.sim.world.owners.insert(u, u);
+    fx.sim
+        .action
+        .sys
+        .hooks
+        .monster_equip
+        .entry(u)
+        .or_default()
+        .insert(1, item_keep);
+    assert!(fx.sim.action.sys.hooks.ai_store().control(u).is_some());
+    fx.sim.host(&mut fx.game, |h| h.monster_teardown(u, false));
+    assert!(!fx.sim.action.sys.hooks.combat_lists.contains_key(&u));
+    assert!(fx.sim.action.sys.hooks.ai_store().control(u).is_none());
+    assert!(!fx.sim.world.minions.contains_key(&u));
+    assert!(!fx.sim.world.owners.contains_key(&u));
+    assert!(fx.sim.action.sys.hooks.monster_equip.contains_key(&u));
+    assert!(fx.sim.action.sys.units.get(item_keep).is_some());
+
+    // With free_inventory = true, equip holdings and their item units are freed too.
+    fx.sim.host(&mut fx.game, |h| h.monster_teardown(u, true));
+    assert!(!fx.sim.action.sys.hooks.monster_equip.contains_key(&u));
+    assert!(fx.sim.action.sys.units.get(item_keep).is_none());
+}

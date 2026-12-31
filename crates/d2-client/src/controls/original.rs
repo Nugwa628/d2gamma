@@ -1442,7 +1442,7 @@ pub enum Button {
     X2,
 }
 
-/// What a pointer button means for D2RUST's input.
+/// What a pointer button means for D2Gamma's input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PointerMeaning {
     /// The left button is a fixed world button, never rebindable (see [`super::click`]).

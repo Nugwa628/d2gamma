@@ -59,7 +59,7 @@ pub const SIDE_TILE_W: i32 = 134;
 /// The side bars' own frame set, made in code from [`SIDE_ART`] when the
 /// art loader first needs it ([`side_bar_frames`]): frame 0 the left bar,
 /// frame 1 the right bar. It never comes from an archive.
-pub const SIDE_FILE: &str = "d2rust\\sidebar";
+pub const SIDE_FILE: &str = "d2gamma\\sidebar";
 
 /// One vertical slice of a control panel frame: `frame` of [`SIDE_ART`], its
 /// columns `x.. x + w`.

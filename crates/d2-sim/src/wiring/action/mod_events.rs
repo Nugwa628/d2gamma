@@ -1,7 +1,7 @@
 //! The action wiring's side of a mod game's event hooks (MS11,
 //! [`crate::rules::EventHooks`]): [`CombatView`] is the hooks'
 //! [`EventHost`], and [`fire`] / [`ActionSim::mod_event`] ask the game's
-//! hooks at each event point. Without hooks (every D2RUST game) nothing
+//! hooks at each event point. Without hooks (every D2Gamma game) nothing
 //! is asked: one check of the ruleset.
 
 use crate::game::Game;
@@ -225,7 +225,7 @@ impl<X: Pending> EventHost for CombatView<'_, X> {
 }
 
 /// Asks the game's event hooks with the view as their host; nothing under
-/// D2RUST's own rules or when the mod game has no event hooks.
+/// D2Gamma's own rules or when the mod game has no event hooks.
 pub fn fire<X: Pending, R>(
     cv: &mut CombatView<'_, X>,
     f: impl FnOnce(&dyn EventHooks, &mut dyn EventHost) -> R,
@@ -238,7 +238,7 @@ pub fn fire<X: Pending, R>(
 }
 
 /// Whether `player` may move to level `to` `by` a warp tile, waypoint or
-/// portal ([`EventHooks::may_enter`]); always under D2RUST's own rules.
+/// portal ([`EventHooks::may_enter`]); always under D2Gamma's own rules.
 pub fn may_enter<X: Pending>(
     game: &mut Game,
     v: &mut View<'_, X>,
@@ -415,7 +415,7 @@ mod tests {
         log
     }
 
-    /// A kill tells the hooks the killer and the victim, after D2RUST's
+    /// A kill tells the hooks the killer and the victim, after D2Gamma's
     /// kill (the monster is in its death mode by then).
     #[test]
     fn a_kill_reaches_the_hooks_after_the_kill() {
@@ -479,7 +479,7 @@ mod tests {
     }
 
     /// The move gate asks the hooks with the player's level; under
-    /// D2RUST's own rules every move is let through.
+    /// D2Gamma's own rules every move is let through.
     #[test]
     fn the_move_gate_asks_the_hooks() {
         let mut fx = Fx::new();
@@ -512,7 +512,7 @@ mod tests {
         let a = fx.a;
         let p = fx.spawn(UnitType::Player, 0, a, 10, 10);
         let m = fx.spawn(UnitType::Monster, 0, a, 12, 10);
-        // D2RUST's own rules queue nothing.
+        // D2Gamma's own rules queue nothing.
         fx.sim.sys.hooks.hireling_ready(p, m);
         assert!(fx.sim.sys.hooks.mod_hirelings.is_empty());
         let log = modded(&mut fx, 0);
@@ -675,9 +675,9 @@ mod tests {
             .any(|s| s.skill == 5 && s.base == 3));
     }
 
-    /// Under D2RUST's own rules nothing is asked.
+    /// Under D2Gamma's own rules nothing is asked.
     #[test]
-    fn d2rusts_own_rules_ask_nothing() {
+    fn d2gammas_own_rules_ask_nothing() {
         let mut fx = Fx::new();
         let a = fx.a;
         let p = fx.spawn(UnitType::Player, 0, a, 10, 10);

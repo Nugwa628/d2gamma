@@ -45,7 +45,7 @@ pub const MANIFEST_FILE: &str = "mod.toml";
 pub const TARGET_D2GAMMA: &str = "d2gamma";
 
 /// Ids no mod may use: they name the base game.
-const RESERVED_IDS: &[&str] = &[TARGET_D2GAMMA, "d2rust", "base", "default", "none"];
+const RESERVED_IDS: &[&str] = &[TARGET_D2GAMMA, "base", "default", "none"];
 const MAX_ID: usize = 40;
 const MIN_ID: usize = 3;
 const MAX_NAME: usize = 64;
@@ -905,7 +905,7 @@ for = "ember-age"
 
     #[test]
     fn online_services_default_enabled_and_full_mod_can_disable_them() {
-        assert!(Manifest::parse(&FULL.replace("id = \"ember-age\"", "id = \"d2rust\"")).is_err());
+        assert!(Manifest::parse(&FULL.replace("id = \"ember-age\"", "id = \"d2gamma\"")).is_err());
         let original = Manifest::parse(FULL).unwrap();
         assert!(original.market && original.ladder);
         let text = FULL.replace(

@@ -1,7 +1,7 @@
 //! The reads of a mod game's missile creation fill
 //! ([`crate::missiles::fill::MissileFill`]) and the skill formula columns
 //! its bodies evaluate ([`crate::missiles::SkillCalc`]) on the wired
-//! world: the same values D2RUST's own fill reads.
+//! world: the same values D2Gamma's own fill reads.
 
 use std::sync::Arc;
 
@@ -79,7 +79,7 @@ fn skill_calc_reads_calc3_and_the_aura_stat_formulas() {
 }
 
 #[test]
-fn fill_reads_answer_what_d2rust_fill_reads() {
+fn fill_reads_answer_what_d2gamma_fill_reads() {
     let (mut fx, p) = fx();
     let (line, direct, weapon, mastery) = fx
         .sim

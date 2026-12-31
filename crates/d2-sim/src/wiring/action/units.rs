@@ -56,7 +56,7 @@ pub const ALIGNMENT_CALLBACKS: [u32; 4] = {
 
 /// The remove callback of a list a mod game's skill body applied for its
 /// own [`crate::rules::SkillProvider::state_removed`]
-/// ([`crate::rules::StateRemove::Mod`]); D2RUST's own lists never carry
+/// ([`crate::rules::StateRemove::Mod`]); D2Gamma's own lists never carry
 /// it. It runs on the skill use view, as a
 /// [`super::SkillEvent::ListRemoved`].
 pub const MOD_STATE_REMOVED: u32 = 0x4D4F_4401;
@@ -365,8 +365,7 @@ impl<X: Pending> ActionHooks<X> {
             _ => false,
         };
         let tc = self
-            .x
-            .attack_weapon(unit)
+            .attack_weapon_of(unit)
             .map(|w| self.x.item_type_class(w));
         crate::units::anim_rate::frame_bonus_with(
             t as u8,
@@ -388,17 +387,37 @@ impl<X: Pending> ActionHooks<X> {
         }
     }
 
+    /// The damage weapon chosen by the unit's used skill (`weapsel` and hand flag).
+    pub(crate) fn skill_weapon_of(&self, unit: UnitId) -> Option<Option<UnitId>> {
+        let e = self.used_skill_of(unit)?;
+        let r = self.tables.skills.skill(e.skill)?;
+        let flags = self
+            .skill_lists
+            .get(&unit)
+            .and_then(|l| l.entries.get(l.current?))
+            .map_or_else(|| self.x.entry_flags(unit, &e), |entry| entry.flags);
+        self.x.damage_weapon(unit, r.weapsel, flags & 0x2000 != 0)
+    }
+
+    /// The attack weapon for the unit's current skill, falling back to the host's weapon.
+    pub(crate) fn attack_weapon_of(&self, unit: UnitId) -> Option<UnitId> {
+        match self.skill_weapon_of(unit) {
+            Some(w) => w,
+            None => self.x.attack_weapon(unit),
+        }
+    }
+
     /// The dual-wield stat toggle: which weapon's stat list is live while
     /// the attack rate is read. "Active" is the list attached to the unit;
     /// "on" / "off" attach / detach the item's list.
     fn dual_wield_stat_toggle(&mut self, sim: &mut Sim<'_>, unit: UnitId) {
-        let s = self.x.attack_weapon(unit);
-        let w = self.x.weapon(unit);
+        let s = self.attack_weapon_of(unit);
+        let w = self.x.weapon_in_use(unit).or_else(|| self.x.weapon(unit));
         let other = w.and_then(|w| {
             [4u8, 5]
                 .into_iter()
                 .filter_map(|l| self.x.item_at(unit, l))
-                .find(|&i| i != w)
+                .find(|&i| i != w && self.x.item_is(i, WEAP_TYPE))
         });
         let active = |sim: &Sim<'_>, i: UnitId| {
             sim.stats
@@ -423,15 +442,15 @@ impl<X: Pending> ActionHooks<X> {
                     set(self, sim, o, false);
                 }
             }
-            (Some(s), Some(w)) => {
+            (Some(s), w) => {
                 if active(sim, s) {
                     set(self, sim, s, true);
                 }
-                if active(sim, w) {
+                if let Some(w) = w.filter(|&w| active(sim, w)) {
                     set(self, sim, w, false);
                 }
             }
-            _ => {}
+            (None, None) => {}
         }
     }
 
@@ -482,7 +501,7 @@ impl<X: Pending> ActionHooks<X> {
             && r_flags2 & flags2::DISGUISE != 0
             && sim.stats.has_group(unit, MELEE_ONLY))
         .then(|| {
-            let n = match self.x.attack_weapon(unit) {
+            let n = match self.attack_weapon_of(unit) {
                 Some(w) => self.x.attack_frames(unit, w).unwrap_or(0),
                 None => 19,
             };
@@ -614,12 +633,14 @@ pub fn anim_record(r: &d2_formats::animdata::AnimRecord) -> AnimRecord {
 }
 
 impl<X: Pending> UnitHooks for ActionHooks<X> {
-    fn classic_animation(&self) -> bool {
-        self.rules.global_rules().animation.classic_25hz
-    }
-
     fn before_expiry(&mut self, sim: &mut Sim<'_>, unit: UnitId, frame: i32) {
         self.decay_stacks(sim, unit, frame);
+    }
+
+    fn cooldown_end(&mut self, _sim: &mut Sim<'_>, unit: UnitId, _a1: u32, _a2: u32) {
+        if let Some(p) = self.paths.as_mut() {
+            p.last_placed.remove(&unit);
+        }
     }
 
     /// Timer event 11: the pet
@@ -1066,6 +1087,10 @@ impl<X: Pending> UnitHooks for ActionHooks<X> {
         }
     }
 
+    fn monster_clear_skill(&mut self, unit: UnitId) {
+        self.clear_current_skill(unit);
+    }
+
     /// The monster mode's damage step ([`Pending::monster_mode_damage`]).
     fn monster_mode_damage(&mut self, sim: &mut Sim<'_>, unit: UnitId, mode: u32) {
         X::monster_mode_damage(self, sim, unit, mode);
@@ -1335,6 +1360,37 @@ impl<X: Pending> UnitHooks for ActionHooks<X> {
         }
         self.missiles = Some(store);
     }
+
+    fn player_item_row_flagged(&mut self, _sim: &Sim<'_>, unit: UnitId) -> bool {
+        let Some(used) = self.used_skill_of(unit) else {
+            return false;
+        };
+        let Some(idx) = usize::try_from(used.skill).ok() else {
+            return false;
+        };
+        self.tables
+            .skills
+            .skills
+            .get(idx)
+            .is_some_and(|r| r.durability)
+    }
+
+    fn player_attack_cleanup(&mut self, sim: &mut Sim<'_>, unit: UnitId) {
+        let guid = sim.units.get(unit).map_or(0, |r| r.guid);
+        let mut atk = [super::ATTACK_CLEANUP_MARK; 5];
+        atk[1..].copy_from_slice(&guid.to_le_bytes());
+        self.x.send(unit, &atk);
+        let mut wep = [super::WEAPON_CLEANUP_MARK; 5];
+        wep[1..].copy_from_slice(&guid.to_le_bytes());
+        self.x.send(unit, &wep);
+    }
+
+    fn item_replenish(&mut self, sim: &mut Sim<'_>, unit: UnitId) {
+        let guid = sim.units.get(unit).map_or(0, |r| r.guid);
+        let mut mark = [super::ITEM_REPLENISH_MARK; 5];
+        mark[1..].copy_from_slice(&guid.to_le_bytes());
+        self.x.send(unit, &mark);
+    }
 }
 
 /// Flags 2 bit 0x10000: the S→C 0x15 of the
@@ -1344,6 +1400,27 @@ const PET_WARP_REASSIGN: u32 = 0x10000;
 impl<X: Pending> LifecycleHooks for ActionHooks<X> {
     fn mod_respec(&mut self, sim: &mut Sim<'_>, player: UnitId) -> bool {
         self.rules.skills().is_some() && X::mod_respec(self, sim, player)
+    }
+    fn reset_player_skills(&mut self, sim: &mut Sim<'_>, player: UnitId) -> bool {
+        self.clear_player_skills(sim, player)
+    }
+    fn reset_player_stats(&mut self, sim: &mut Sim<'_>, player: UnitId) -> bool {
+        let Some(vitals) = self.vitals.clone() else {
+            return false;
+        };
+        let mut cv = super::combat::CombatView {
+            game: sim.game,
+            v: View::of(sim.units, sim.stats, sim.data, self),
+        };
+        crate::combat::vitals::reset_stats(&mut cv, &vitals, player);
+        let _ = cv.game.lists.queue_update(player);
+        true
+    }
+    fn take_skill_list(&mut self, player: UnitId) -> Option<crate::skills::list::SkillList> {
+        self.skill_lists.remove(&player)
+    }
+    fn put_skill_list(&mut self, player: UnitId, list: crate::skills::list::SkillList) {
+        self.skill_lists.insert(player, list);
     }
     fn skill_tables(&self) -> Option<&crate::skills::SkillTables> {
         Some(&self.tables.skills)
@@ -1386,6 +1463,19 @@ impl<X: Pending> LifecycleHooks for ActionHooks<X> {
     }
     fn skill_entries(&self, unit: UnitId) -> Vec<crate::skills::SkillEntry> {
         self.skill_entries_of(unit)
+    }
+    fn player_pets(&self, game: &Game, player: UnitId) -> Vec<UnitId> {
+        let Some(lists) = self.pet_lists.get(&player) else {
+            return Vec::new();
+        };
+        lists
+            .entries
+            .iter()
+            .skip(1)
+            .flat_map(|e| e.nodes.iter())
+            .filter(|n| n.flags & crate::player::pets::NODE_SKIP == 0)
+            .filter_map(|n| game.lists.find_unit(UnitType::Monster, n.guid as u32))
+            .collect()
     }
     fn path_xy(&self, unit: UnitId) -> Option<(i32, i32)> {
         self.path_has(unit).then(|| self.path_position(unit))
@@ -1536,7 +1626,7 @@ impl<X: Pending> LifecycleHooks for ActionHooks<X> {
     /// with the call's game seed lent to the hooks for the allocation's
     /// unit-seed step. `None` when nothing was placed.
     /// Without the lent monster world: a plain allocation at (+2, +2)
-    /// from the point (D2RUST's own, unverified: hosts with no population
+    /// from the point (D2Gamma's own, unverified: hosts with no population
     /// state).
     fn spawn_near(
         &mut self,
@@ -1753,6 +1843,7 @@ impl<X: Pending> LifecycleHooks for ActionHooks<X> {
         if ty == Some(UnitType::Monster) {
             crate::wiring::economy::free_monster_inventory(self, sim, unit, class);
         }
+        self.x.unit_freed(unit);
         self.monster_skills.remove(&unit);
         self.natural_skills.remove(&unit);
         self.unit_source.remove(&unit);
@@ -1774,6 +1865,247 @@ impl<X: Pending> LifecycleHooks for ActionHooks<X> {
             st.control.data.remove(&unit);
         }
         self.with_monster_world(|w, _| w.forget(unit));
+    }
+}
+
+struct RespecPets<'a, X>(super::combat::CombatView<'a, X>);
+
+impl<X: Pending> crate::player::pets::PetWorld for RespecPets<'_, X> {
+    type Unit = UnitId;
+
+    fn is_player(&self, u: UnitId) -> bool {
+        self.0
+            .v
+            .units
+            .get(u)
+            .is_some_and(|r| r.ty == UnitType::Player)
+    }
+    fn has_player_data(&self, player: UnitId) -> bool {
+        self.is_player(player)
+    }
+    fn pet_lists(&mut self, player: UnitId) -> Option<&mut crate::player::pets::PetLists> {
+        self.0.v.h.pet_lists.get_mut(&player)
+    }
+    fn pettype_count(&self) -> i32 {
+        self.0.v.h.bodies.as_deref().map_or(0, |b| b.pettype_count)
+    }
+    fn pettype_group(&self, t: i32) -> i16 {
+        let b = self.0.v.h.bodies.as_deref();
+        usize::try_from(t)
+            .ok()
+            .and_then(|t| b?.pettype_group.get(t).copied())
+            .unwrap_or(0)
+    }
+    fn monster_by_guid(&self, guid: i32) -> Option<UnitId> {
+        self.0.game.lists.find_unit(UnitType::Monster, guid as u32)
+    }
+    fn unit_guid(&self, u: UnitId) -> i32 {
+        self.0.v.units.get(u).map_or(-1, |r| r.guid as i32)
+    }
+    fn unit_class(&self, u: UnitId) -> u16 {
+        self.0.v.units.get(u).map_or(0, |r| r.class as u16)
+    }
+    fn flag_c8_bit8(&self, u: UnitId) -> bool {
+        self.0.v.units.get(u).is_some_and(|r| r.flags2 & 0x100 != 0)
+    }
+    fn unit_flags(&self, u: UnitId) -> u32 {
+        self.0.v.units.get(u).map_or(0, |r| r.flags)
+    }
+    fn set_unit_flags(&mut self, u: UnitId, flags: u32) {
+        if let Some(r) = self.0.v.units.get_mut(u) {
+            r.flags = flags;
+        }
+    }
+    fn killable(&self, u: UnitId) -> bool {
+        let class = self.unit_class(u) as usize;
+        self.0
+            .v
+            .h
+            .tables
+            .combat
+            .monstats
+            .get(class)
+            .is_some_and(|m| m.killable)
+    }
+    fn kill(&mut self, u: UnitId) {
+        let by = self.owner(u).unwrap_or(u);
+        super::reaction::kill(&mut self.0, u, by);
+    }
+    fn owner(&self, u: UnitId) -> Option<UnitId> {
+        let guid = self.unit_guid(u);
+        self.0
+            .v
+            .h
+            .pet_lists
+            .iter()
+            .find(|(_, l)| {
+                l.entries
+                    .iter()
+                    .any(|e| e.nodes.iter().any(|n| n.guid == guid))
+            })
+            .map(|(&p, _)| p)
+    }
+    fn request_death_mode(&mut self, u: UnitId, _: Option<UnitId>) {
+        self.0
+            .v
+            .monster_set_mode(self.0.game, u, crate::units::modes::monster_mode::DT);
+    }
+    fn resync(&mut self, _: UnitId) {}
+    fn players(&self) -> Vec<UnitId> {
+        self.0.game.lists.units_of_type(UnitType::Player)
+    }
+    fn has_state(&self, u: UnitId, state: u16) -> bool {
+        self.0.v.stats.has_state(u, u32::from(state))
+    }
+    fn send(&mut self, client_player: UnitId, msg: crate::player::pets::PetMsg) {
+        if let Some(b) = msg.bytes() {
+            self.0.v.h.x.send(client_player, &b);
+        }
+    }
+}
+
+impl<X: Pending> ActionHooks<X> {
+    fn clear_player_skills(&mut self, sim: &mut Sim<'_>, player: UnitId) -> bool {
+        let Some((ty, class, guid)) = sim
+            .units
+            .get(player)
+            .map(|r| (r.ty, r.class as i32, r.guid))
+        else {
+            return false;
+        };
+        if ty != UnitType::Player {
+            return true;
+        }
+        if !self.skill_lists.contains_key(&player) {
+            return false;
+        }
+        let tables = self.tables.clone();
+        let class_skills = crate::skills::list::class_skills(&tables.skills.skills, class);
+        let cap = tables.skills.level_cap.max(0);
+        let mut refund = 0i32;
+        let mut removed = Vec::new();
+        let mut clear_states = Vec::new();
+        if let Some(list) = self.skill_lists.get_mut(&player) {
+            for &skill in &class_skills {
+                let Some(i) = list.native(skill) else {
+                    continue;
+                };
+                let hard = list.entries[i].base.clamp(0, cap);
+                refund = refund.wrapping_add(hard);
+                if let Some(r) = tables.skills.skill(skill) {
+                    let ps = r.passivestate as i16;
+                    if ps > 0 {
+                        clear_states.push(ps as u16);
+                    }
+                    if list.right == Some(i) && r.aura {
+                        let aura = r.aurastate as i16;
+                        if aura > 0 {
+                            clear_states.push(aura as u16);
+                        }
+                    }
+                }
+                let attack = list.native(0);
+                if list.left == Some(i) {
+                    list.left = attack;
+                }
+                if list.right == Some(i) {
+                    list.right = attack;
+                }
+                if list.current == Some(i) {
+                    list.current = None;
+                }
+                list.remove(i);
+                removed.push(skill);
+            }
+        }
+        for st in clear_states {
+            sim.stats.free_state_list(&mut *self, player, u32::from(st));
+            View::of(sim.units, sim.stats, sim.data, self).set_state(player, st, false);
+        }
+        let shrine = sim.stats.has_state(player, 134);
+        for skill in removed {
+            let bonus = if tables.skills.skill(skill).is_some_and(|r| {
+                tables.skills.skilldesc_of(r).is_some()
+                    || tables.skills.data_rules == d2_data::bin::DataRules::Mod
+            }) {
+                crate::skills::levels::bonus_level_of(
+                    &tables.skills,
+                    (skill, 0, 0),
+                    Some(class),
+                    shrine,
+                    |s, l| sim.stats.unit_total(player, s, l),
+                )
+            } else {
+                0
+            };
+            let msg = crate::units::messages::update_oskill(
+                0,
+                true,
+                guid,
+                skill as u16,
+                0,
+                bonus.clamp(0, 0xFF) as u8,
+            );
+            self.x.send(player, &msg);
+        }
+        X::passive_refresh_all(self, sim, player);
+        self.resync_player_pets(sim, player);
+        sim.stats.unit_add(&mut *self, player, 5, refund, 0);
+        if self.item_marks {
+            let mut mark = [super::reaction::LEVEL_UP_ITEMS_MARK; 5];
+            mark[1..].copy_from_slice(&guid.to_le_bytes());
+            self.x.send(player, &mark);
+        }
+        let _ = sim.game.lists.queue_update(player);
+        if let Some(r) = sim.units.get_mut(player) {
+            r.flags2 |= 3;
+        }
+        true
+    }
+
+    fn resync_player_pets(&mut self, sim: &mut Sim<'_>, player: UnitId) {
+        let Some(lists) = self.pet_lists.get(&player) else {
+            return;
+        };
+        let remaining: Vec<i32> = self
+            .skill_lists
+            .get(&player)
+            .into_iter()
+            .flat_map(|l| l.entries.iter())
+            .filter_map(|e| self.tables.skills.skill(i32::from(e.skill)))
+            .map(|r| i32::from(r.pettype as i8))
+            .filter(|&pt| pt > 0)
+            .collect();
+        let basemax: Vec<i16> = self
+            .bodies
+            .as_deref()
+            .map(|b| b.pettype_basemax.clone())
+            .unwrap_or_default();
+        let trim: Vec<(i32, i32)> = lists
+            .entries
+            .iter()
+            .enumerate()
+            .filter_map(|(pt, e)| {
+                let pt_i = pt as i32;
+                if pt_i == 7 || e.count <= 0 || remaining.contains(&pt_i) {
+                    return None;
+                }
+                let max = basemax.get(pt).map_or(0, |&b| i32::from(b));
+                (e.count > max).then_some((pt_i, max))
+            })
+            .collect();
+        if trim.is_empty() {
+            return;
+        }
+        let mut w = RespecPets(super::combat::CombatView {
+            game: sim.game,
+            v: View::of(sim.units, sim.stats, sim.data, self),
+        });
+        for (pt, max) in trim {
+            if let Err(err) = crate::player::pets::set_max(&mut w, player, pt, max) {
+                w.0.v.h.errors.push(WiringError::Pet(err));
+            }
+        }
     }
 }
 
@@ -2222,6 +2554,22 @@ impl<X: Pending> View<'_, X> {
             }
         }
     }
+
+    /// A mode change that ends the skill in use: a monster killed in the middle
+    /// of a cast announces its death, not the skill.
+    pub fn monster_request_mode(&mut self, game: &mut Game, u: UnitId, mode: u32) -> bool {
+        if !matches!(
+            mode,
+            crate::units::modes::monster_mode::DT
+                | crate::units::modes::monster_mode::NU
+                | crate::units::modes::monster_mode::GH
+                | crate::units::modes::monster_mode::DD
+                | crate::units::modes::monster_mode::KB
+        ) {
+            crate::monsters::ai::AiModes::clear_current_skill(self, u);
+        }
+        self.monster_set_mode(game, u, mode)
+    }
 }
 
 /// Clears state 54 and, for players, state 92 (the check before a think,
@@ -2522,5 +2870,288 @@ mod speed_tests {
             bad.len(),
             &bad[..bad.len().min(8)]
         );
+    }
+}
+
+#[cfg(test)]
+mod respec_tests {
+    use std::sync::Arc;
+
+    use d2_data::tables::{Charstats, Record, Skills};
+
+    use super::super::reaction::LEVEL_UP_ITEMS_MARK;
+    use super::super::tests::{Fx, TestPending};
+    use super::*;
+    use crate::combat::vitals::{stat as vs, VitalsTables};
+    use crate::player::pets::{PetLists, PetNode};
+    use crate::skills::list::{ListEntry, SkillList, NATIVE};
+    use crate::skills::use_::bodies::BodyTables;
+
+    fn hooks_on<R>(
+        fx: &mut Fx,
+        f: impl FnOnce(&mut ActionHooks<TestPending>, &mut Sim<'_>) -> R,
+    ) -> R {
+        fx.sim.with(&mut fx.game, |g, v| {
+            let mut sim = Sim {
+                game: g,
+                units: &mut *v.units,
+                stats: &mut *v.stats,
+                data: v.data,
+            };
+            f(&mut *v.h, &mut sim)
+        })
+    }
+
+    fn barbarian_vitals() -> VitalsTables {
+        let mut cs = vec![Charstats::decode(&[0u8; Charstats::SIZE]); 5];
+        let b = &mut cs[4];
+        b.str = 30;
+        b.dex = 20;
+        b.int = 10;
+        b.vit = 25;
+        b.lifepervitality = 4;
+        b.staminapervitality = 1;
+        b.manapermagic = 1;
+        VitalsTables {
+            charstats: cs,
+            experience: Vec::new(),
+        }
+    }
+
+    fn skill_row(charclass: i8, passive: i16, aura: bool, aurastate: i16, pettype: i8) -> Skills {
+        let mut r = Skills::decode(&[0u8; Skills::SIZE]);
+        r.charclass = charclass as u8;
+        r.passivestate = passive as u16;
+        r.aura = aura;
+        r.aurastate = aurastate as u16;
+        r.pettype = pettype as u8;
+        r
+    }
+
+    #[test]
+    fn respec_resets_class_skills_states_hands_and_stats() {
+        let mut fx = Fx::new();
+        let h = fx.sim.hooks();
+        h.vitals = Some(Arc::new(barbarian_vitals()));
+        h.item_marks = true;
+        let t = Arc::make_mut(&mut h.tables);
+        t.skills.level_cap = 99;
+        t.skills.skills = vec![
+            skill_row(-1, -1, false, -1, 0),
+            skill_row(4, -1, false, -1, 0),
+            skill_row(4, 30, false, -1, 0),
+            skill_row(4, -1, true, 40, 0),
+            skill_row(1, -1, false, -1, 0),
+        ];
+
+        let p = fx.spawn(UnitType::Player, 4, fx.a, 10, 10);
+        let guid = fx.sim.sys.units.get(p).unwrap().guid;
+        fx.stats(
+            p,
+            &[
+                (vs::STRENGTH, 130),
+                (vs::ENERGY, 30),
+                (vs::DEXTERITY, 50),
+                (vs::VITALITY, 75),
+                (vs::STATPTS, 5),
+                (vs::NEWSKILLS, 2),
+                (vs::MAXHP, 400 << 8),
+                (vs::HITPOINTS, 400 << 8),
+                (vs::MAXMANA, 100 << 8),
+                (vs::MANA, 100 << 8),
+                (vs::MAXSTAMINA, 200 << 8),
+                (vs::STAMINA, 200 << 8),
+            ],
+        );
+
+        let list = SkillList {
+            entries: vec![
+                ListEntry {
+                    skill: 0,
+                    base: 1,
+                    owner: NATIVE,
+                    ..Default::default()
+                },
+                ListEntry {
+                    skill: 1,
+                    base: 15,
+                    owner: NATIVE,
+                    ..Default::default()
+                },
+                ListEntry {
+                    skill: 2,
+                    base: 5,
+                    owner: NATIVE,
+                    ..Default::default()
+                },
+                ListEntry {
+                    skill: 3,
+                    base: 3,
+                    owner: NATIVE,
+                    ..Default::default()
+                },
+                ListEntry {
+                    skill: 4,
+                    base: 1,
+                    owner: NATIVE,
+                    ..Default::default()
+                },
+            ],
+            left: Some(1),
+            right: Some(3),
+            current: Some(1),
+            ..Default::default()
+        };
+        fx.sim.hooks().skill_lists.insert(p, list);
+
+        fx.sim.with(&mut fx.game, |_, v| {
+            v.create_state_list(p, 30, None, 0);
+            v.set_state(p, 30, true);
+            v.create_state_list(p, 40, None, 0);
+            v.set_state(p, 40, true);
+        });
+
+        assert!(hooks_on(&mut fx, |h, sim| h.reset_player_skills(sim, p)));
+        assert!(hooks_on(&mut fx, |h, sim| h.reset_player_stats(sim, p)));
+
+        // Non-class skills stay; all class-4 skills removed and hands reset to Attack.
+        let list = &fx.sim.hooks().skill_lists[&p];
+        let ids: Vec<u16> = list.entries.iter().map(|e| e.skill).collect();
+        assert_eq!(ids, [0, 4]);
+        assert_eq!(
+            (list.left, list.right, list.current),
+            (Some(0), Some(0), None)
+        );
+
+        // Skill points refunded: 2 + (15 + 5 + 3) = 25.
+        assert_eq!(fx.stat(p, vs::NEWSKILLS), 25);
+
+        // Passive state 30 and active aura state 40 cleared and detached.
+        assert!(!fx.sim.sys.stats.has_state(p, 30));
+        assert!(!fx.sim.sys.stats.has_state(p, 40));
+        let root = fx.sim.sys.stats.unit_list(p).unwrap();
+        assert!(fx.sim.sys.stats.list_of_state(root, 30).is_none());
+        assert!(fx.sim.sys.stats.list_of_state(root, 40).is_none());
+
+        // Three 0x21 removals plus the item-recalc mark went out.
+        let sent = &fx.sim.hooks().x.sent;
+        let removes: Vec<u16> = sent
+            .iter()
+            .filter(|(u, b)| *u == p && b.len() == 12 && b[0] == 0x21 && b[2] == 1 && b[9] == 0)
+            .map(|(_, b)| u16::from_le_bytes([b[7], b[8]]))
+            .collect();
+        assert_eq!(removes, [1, 2, 3]);
+        let mut mark = vec![LEVEL_UP_ITEMS_MARK];
+        mark.extend_from_slice(&guid.to_le_bytes());
+        assert!(sent.iter().any(|(u, b)| *u == p && *b == mark));
+
+        // Base stats reset to Barbarian starts and 100+20+30+50 = 200 stat points refunded.
+        assert_eq!(fx.stat(p, vs::STRENGTH), 30);
+        assert_eq!(fx.stat(p, vs::ENERGY), 10);
+        assert_eq!(fx.stat(p, vs::DEXTERITY), 20);
+        assert_eq!(fx.stat(p, vs::VITALITY), 25);
+        assert_eq!(fx.stat(p, vs::STATPTS), 205);
+
+        // Vitals drop by (vit_delta*lifepervit/4, ene_delta*manapermagic/4, vit_delta*stampervit/4).
+        assert_eq!(fx.stat(p, vs::MAXHP), (400 - 50) << 8);
+        assert_eq!(fx.stat(p, vs::HITPOINTS), (400 - 50) << 8);
+        assert_eq!(fx.stat(p, vs::MAXMANA), (100 - 5) << 8);
+        assert_eq!(fx.stat(p, vs::MANA), (100 - 5) << 8);
+        assert_eq!(fx.stat(p, vs::MAXSTAMINA), (200 << 8) - 50 * 64);
+        assert_eq!(fx.stat(p, vs::STAMINA), (200 << 8) - 50 * 64);
+    }
+
+    #[test]
+    fn respec_zero_spent_and_non_player_are_safe() {
+        let mut fx = Fx::new();
+        let h = fx.sim.hooks();
+        h.vitals = Some(Arc::new(barbarian_vitals()));
+        let t = Arc::make_mut(&mut h.tables);
+        t.skills.level_cap = 99;
+        t.skills.skills = vec![
+            skill_row(-1, -1, false, -1, 0),
+            skill_row(4, -1, false, -1, 0),
+        ];
+
+        let p = fx.spawn(UnitType::Player, 4, fx.a, 10, 10);
+        let m = fx.spawn(UnitType::Monster, 0, fx.a, 12, 10);
+        fx.stats(
+            p,
+            &[
+                (vs::STRENGTH, 30),
+                (vs::ENERGY, 10),
+                (vs::DEXTERITY, 20),
+                (vs::VITALITY, 25),
+                (vs::STATPTS, 0),
+                (vs::NEWSKILLS, 0),
+            ],
+        );
+        fx.stats(m, &[(vs::STRENGTH, 99)]);
+        fx.sim.hooks().skill_lists.insert(p, SkillList::default());
+
+        assert!(hooks_on(&mut fx, |h, sim| h.reset_player_skills(sim, p)));
+        assert!(hooks_on(&mut fx, |h, sim| h.reset_player_stats(sim, p)));
+        assert_eq!(fx.stat(p, vs::STATPTS), 0);
+        assert_eq!(fx.stat(p, vs::NEWSKILLS), 0);
+        assert!(fx.sim.hooks().x.sent.iter().all(|(_, b)| b[0] != 0x21));
+
+        assert!(hooks_on(&mut fx, |h, sim| h.reset_player_skills(sim, m)));
+        assert!(hooks_on(&mut fx, |h, sim| h.reset_player_stats(sim, m)));
+        assert_eq!(fx.stat(m, vs::STRENGTH), 99);
+    }
+
+    #[test]
+    fn respec_trims_summoned_pets_but_keeps_hireling() {
+        let mut fx = Fx::new();
+        let h = fx.sim.hooks();
+        h.bodies = Some(Arc::new(BodyTables {
+            pettype_count: 10,
+            pettype_basemax: vec![0; 10],
+            pettype_group: vec![0; 10],
+            ..BodyTables::default()
+        }));
+        let t = Arc::make_mut(&mut h.tables);
+        t.skills.level_cap = 99;
+        t.skills.skills = vec![
+            skill_row(-1, -1, false, -1, 0),
+            skill_row(2, -1, false, -1, 3),
+        ];
+
+        let p = fx.spawn(UnitType::Player, 2, fx.a, 10, 10);
+        let golem = fx.spawn(UnitType::Monster, 0, fx.a, 11, 10);
+        let merc = fx.spawn(UnitType::Monster, 0, fx.a, 12, 10);
+        let golem_guid = fx.sim.sys.units.get(golem).unwrap().guid as i32;
+        let merc_guid = fx.sim.sys.units.get(merc).unwrap().guid as i32;
+
+        let mut list = SkillList::default();
+        list.entries.push(ListEntry {
+            skill: 1,
+            base: 4,
+            owner: NATIVE,
+            ..Default::default()
+        });
+        fx.sim.hooks().skill_lists.insert(p, list);
+
+        let mut pets = PetLists::new(10);
+        pets.entries[3].max = 1;
+        pets.entries[3].count = 1;
+        pets.entries[3].nodes.push(PetNode {
+            flags: 0,
+            guid: golem_guid,
+            extra: [0; 3],
+        });
+        pets.entries[7].max = 1;
+        pets.entries[7].count = 1;
+        pets.entries[7].nodes.push(PetNode {
+            flags: 0,
+            guid: merc_guid,
+            extra: [0; 3],
+        });
+        fx.sim.hooks().pet_lists.insert(p, pets);
+
+        assert!(hooks_on(&mut fx, |h, sim| h.reset_player_skills(sim, p)));
+        let pets = &fx.sim.hooks().pet_lists[&p];
+        assert_eq!(pets.entries[3].count, 0);
+        assert_eq!(pets.entries[7].count, 1);
     }
 }

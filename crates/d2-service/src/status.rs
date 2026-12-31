@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn a_second_server_on_the_same_data_is_refused() {
-        let dir = std::env::temp_dir().join(format!("d2rust-lock-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("d2gamma-lock-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let lock = ServerLock::take(&dir).unwrap();
         // This process's own lock doesn't count as "another server"; a lock

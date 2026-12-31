@@ -1,4 +1,4 @@
-//! Game explorer G0/G1: reads any game on D2RUST into `game-map.json`,
+//! Game explorer G0/G1: reads any game on D2Gamma into `game-map.json`,
 //! applies the game's override file, writes `GAME.md` and runs the T-static
 //! checks. Everything is read from the game's own tables; the override file
 //! holds only what the data cannot say.
@@ -6,7 +6,7 @@
 mod game_md;
 mod goals;
 mod model;
-mod overrides;
+pub(crate) mod overrides;
 mod reader;
 mod static_checks;
 
@@ -571,7 +571,7 @@ mod tests {
     fn the_base_game_builds_and_passes_t_static() {
         let o = Options {
             game_dir: std::env::var_os("D2_GAME_DIR").map(PathBuf::from),
-            out: std::env::temp_dir().join("d2rust-game-map-test"),
+            out: std::env::temp_dir().join("d2gamma-game-map-test"),
             ..Options::default()
         };
         if o.game_dir.is_none() {

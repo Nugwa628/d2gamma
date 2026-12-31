@@ -1494,7 +1494,7 @@ fn runtime_fields_sample_load_state_and_last_use() {
 
 #[test]
 fn mixer_modes_1_and_2_play_as_mode_0() {
-    // D2RUST reproduces mixer mode 0 only: a positioned start sends the same
+    // D2Gamma reproduces mixer mode 0 only: a positioned start sends the same
     // volume and pan whatever `Sound Mixer` holds.
     let run = |mode: u8| {
         let mut sys = system(rows(3));
@@ -2146,7 +2146,7 @@ fn slider_sounds() {
 #[test]
 fn slider_setting_is_heard_from_the_next_sound_tick() {
     use super::sliders::*;
-    // D2RUST: 21 stops of 5 over the integer 0–100 setting; the setter
+    // D2Gamma: 21 stops of 5 over the integer 0–100 setting; the setter
     // result feeds the volume chain, which reads the setting every update.
     let stops: Vec<i32> = (0..SLIDER_N).map(value_of).collect();
     assert_eq!(stops.len(), 21);
@@ -2629,7 +2629,7 @@ impl crate::mods::AudioGains for HalfEffects {
 }
 
 // A mod game's gains scale a sound by its category; without them the
-// volume is D2RUST's.
+// volume is D2Gamma's.
 #[test]
 fn mod_audio_gains_scale_by_category() {
     let start = |mods: Option<crate::mods::ClientMods>| {

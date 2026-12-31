@@ -169,7 +169,7 @@ pub fn centred(x: i32, y: i32, w: u16, h: u16, font: u16, text: impl Into<String
         .with_text(text, WHITE)
 }
 
-/// A button with a literal label (D2RUST's own buttons write their
+/// A button with a literal label (D2Gamma's own buttons write their
 /// labels in capitals, as the stock ones are).
 pub fn button(x: i32, y: i32, w: u16, h: u16, art: &'static str, text: &str, id: u32) -> Control {
     Control::new(ControlKind::Button, x, y, w, h)

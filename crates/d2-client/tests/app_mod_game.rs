@@ -98,7 +98,7 @@ impl d2_client::bridge::ModMessages for IgnoreModMessages {
 fn run_mod_game(with_messages: bool) {
     let data = app_support::game_data();
     let dir = std::env::temp_dir().join(format!(
-        "d2rust-windowed-mod-{}-{with_messages}",
+        "d2gamma-windowed-mod-{}-{with_messages}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);

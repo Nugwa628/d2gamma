@@ -15,8 +15,9 @@ use crate::audio::driver::SoundRequest;
 use crate::bridge::msg::ui::{quest_row, QuestRow};
 use crate::bridge::msg::ui_npc::DialogCase;
 use crate::bridge::output::{Consumer, NpcDialog, Output};
-use crate::bridge::world::{ClientWorld, UnitKey, PLAYER};
+use crate::bridge::world::{ClientWorld, UnitKey, OBJECT, PLAYER};
 use crate::rules::lighting::environment::act_index;
+use crate::ui::messages::dialog::DialogOpen;
 
 /// `SetUIState` modes.
 const ON: u32 = 0;
@@ -225,11 +226,11 @@ impl OriginalUi {
         world: &ClientWorld,
     ) -> Result<(), OriginalUiError> {
         self.refresh_facts(world);
-        self.imbue_output(o);
+        self.imbue_output(o, world)?;
         if matches!(o, Output::ChatLine { .. }) {
             // The screen message; the overhead record
             // of type 5 is `chat_line`'s.
-            self.game_message(o, world.frames);
+            self.game_message(o, world.frames)?;
             return Ok(());
         }
         if let Output::NpcIntro { slots } = *o {
@@ -256,8 +257,10 @@ impl OriginalUi {
                 dead_or_absent,
             } => self.trade_action(code, dead_or_absent, world),
             Output::NpcText {
-                ref bytes, present, ..
-            } => self.npc_text_record(bytes, present),
+                ref bytes,
+                present,
+                object_class,
+            } => self.npc_text_record(bytes, present, object_class),
             Output::NpcDialog(ref d) => self.npc_dialog(d, world),
             Output::NpcTransaction { ref bytes, .. } => {
                 self.npc_transaction(bytes);
@@ -312,17 +315,36 @@ impl OriginalUi {
 
     /// At delivery: the list part of the NPC text record; what is shown is
     /// skipped.
-    fn npc_text_record(&mut self, bytes: &[u8; 40], present: bool) -> Result<(), OriginalUiError> {
+    fn npc_text_record(
+        &mut self,
+        bytes: &[u8; 40],
+        present: bool,
+        object_class: u32,
+    ) -> Result<(), OriginalUiError> {
         let list = NpcTextList::from_record(bytes);
+        let guid = u32::from_le_bytes([bytes[2], bytes[3], bytes[4], bytes[5]]);
         match bytes[1] {
             // r2.1: an overhead number, the list stays.
             1 if present && list.count() == 1 && list.kind(0) == 3 => {
-                let guid = u32::from_le_bytes([bytes[2], bytes[3], bytes[4], bytes[5]]);
                 let text = list.string(0).to_string();
                 self.set_overhead(UnitKey::new(1, guid), text.as_bytes(), self.more.own_lang);
             }
             1 => self.npc_text = Some(list.checked()?),
-            // r2.2: the box or the panel; the list stays.
+            // r2.2: an object's text in the dialog panel; the list stays.
+            2 if list.count() > 0 && list.kind(0) != 3 => {
+                let id = u32::from(list.string(0));
+                self.npcm.borrow_mut().talk.pending_open = Some(DialogOpen::Quest {
+                    id,
+                    place: 0,
+                    flag: true,
+                });
+                self.outcome.sounds.push(SoundRequest::NpcDialogLine {
+                    npc: UnitKey::new(OBJECT, guid),
+                    class: object_class,
+                    key: id as i32,
+                });
+                return Ok(());
+            }
             2 => {}
             // r2.3.
             _ => self.npc_text = None,
@@ -401,7 +423,10 @@ impl OriginalUi {
             // B2 plays the dialog line and the
             // menu opens when it ends.
             let mut st = self.npcm.borrow_mut();
-            st.talk.pending_open = Some((d.guid, m as u16));
+            st.talk.pending_open = Some(DialogOpen::Npc {
+                unit: Some(d.guid),
+                id: u32::from(m as u16),
+            });
             st.talk.menu_after = Some((d.guid, d.class, level, n));
             // The current B2 line:= m and m is the first played line.
             st.talk.cur = m as u16;

@@ -8,14 +8,14 @@
 //!
 //! The new-stats / new-skills buttons (800 × 600) draw `Panel\Level`: the
 //! glowing button while stat (skill) points are unspent, frame 2 otherwise; a
-//! click opens the character panel (state 2) / skill tree (state 4). D2RUST's
+//! click opens the character panel (state 2) / skill tree (state 4). D2Gamma's
 //! own, unverified: states 6 and 7 are not driven by the level-up; the unspent
 //! points (stats 4 and 5 of the model) stand for them.
 //!
 //! The belt is `hud_belt`. Not drawn: the 640 × 480 variant of the buttons; the
 //! tool tips, globe numbers and the stamina tip are `hud_tips`.
 //!
-//! Preview fills (decision D1), each `// D2RUST's own, unverified`:
+//! Preview fills (decision D1), each `// D2Gamma's own, unverified`:
 //! - the bars' lines and rectangle are cels of a synthetic one-colour file
 //!   ([`FILL_FILE`]) clipped to the bar (no line / rectangle draw in the
 //!   UI draw list); the stamina colour is the palette's nearest index;
@@ -60,7 +60,7 @@ pub const UI_SKILL_SELECT: u8 = 3;
 pub const BELT_FILL_BASE: u32 = 5;
 /// The fill frame of the unidentified tint (tint index 4).
 pub const UNIDENTIFIED_FILL: u32 = 9;
-pub const FILL_FILE: &str = "d2rust\\hudfill";
+pub const FILL_FILE: &str = "d2gamma\\hudfill";
 /// Each fill frame is this wide and high (covers both bars).
 pub const FILL_W: u32 = 128;
 pub const FILL_H: u32 = 18;
@@ -100,7 +100,7 @@ pub fn optional_file(name: &str) -> bool {
     hud_files().iter().any(|f| f == name) || super::esc_art::is_esc_file(name)
 }
 
-/// The fill frames for `palette` (module doc). D2RUST's own, unverified.
+/// The fill frames for `palette` (module doc). D2Gamma's own, unverified.
 pub fn fill_frames(palette: &d2_formats::palette::Palette) -> Vec<crate::frames::IndexFrame> {
     let nearest = |(r, g, b): (u8, u8, u8)| -> u8 {
         let mut best = (u32::MAX, 0u8);
@@ -595,7 +595,7 @@ pub struct HudUi {
 
 /// The primary and secondary key names of command `cmd` (the command
 /// numbering of the key bindings) for the run and mini-panel tips.
-/// D2RUST's own, unverified: the play bindings' first two inputs and their
+/// D2Gamma's own, unverified: the play bindings' first two inputs and their
 /// names, not the short / long key name strings (as the belt
 /// `CfgHelp` (command 6): the help button's caption
 /// keys.
@@ -1391,9 +1391,9 @@ impl Panel for HudUi {
                     .unwrap_or_default()
             };
             let bindings = hud.bindings.as_ref();
-            // D2RUST's own, unverified: the default Ctrl / Alt / Shift of the
+            // D2Gamma's own, unverified: the default Ctrl / Alt / Shift of the
             // original are the generic keys (VK_CONTROL …), named without
-            // the side; D2RUST binds the left ones.
+            // the side; D2Gamma binds the left ones.
             let key = |cmd: i32| {
                 let n = key_names(bindings, cmd)[0].clone().unwrap_or_default();
                 let s = String::from_utf16_lossy(&n);
@@ -1522,6 +1522,16 @@ impl Panel for HudUi {
         {
             out.push(UiElement::new("hud.help", HelpButton::rect(w, h)));
         }
+        if sh.states.is_open(UI_SKILL_SELECT) {
+            for i in select_icons(ctx.world, &sh.hud.tables, sh.hud.select_left, w, h) {
+                let side = super::hud_hotkeys::SIDE;
+                let r = Rect::new(i.at.0, i.at.1 - side, side as u16, side as u16);
+                out.push(UiElement::new(
+                    format!("skill_select.skill({})", i.skill),
+                    r,
+                ));
+            }
+        }
         let rect = self.rect();
         out.retain(|e| rect.contains(e.at));
         out
@@ -1572,7 +1582,7 @@ impl Panel for HudUi {
             }
         }
         // The select panel's left button down,
-        // ahead of the HUD; the release is consumed too (D2RUST's own).
+        // ahead of the HUD; the release is consumed too (D2Gamma's own).
         if select_open && at.y <= h - 48 {
             if down {
                 let icons = select_icons(world, &sh.hud.tables, sh.hud.select_left, w, h);
@@ -1626,7 +1636,7 @@ impl Panel for HudUi {
             let cursor_item = crate::bridge::items::cursor_item(world).is_some();
             let (extra, rows) = belt_rows(&sh.hud);
             let state9 = open(9);
-            // D2RUST's own, unverified: the cursor mode is read as 7 (no
+            // D2Gamma's own, unverified: the cursor mode is read as 7 (no
             // cursor mode in the model; with no cursor item the reset
             // has nothing to do).
             let (acts, consumed) = if down {
@@ -1653,7 +1663,7 @@ impl Panel for HudUi {
                     MiniAction::InputReset => sh.input_reset = true,
                     // The quest log toggles like the Q
                     // key, asking for the quest data when it opens
-                    // (`quest_log_ui`; D2RUST's own, unverified).
+                    // (`quest_log_ui`; D2Gamma's own, unverified).
                     MiniAction::QuestLog => {
                         let ui = super::quest_log_ui::UI_QUEST_SCREEN;
                         let opening = !sh.states.is_open(ui);
@@ -1805,7 +1815,7 @@ impl ExtendOne for dyn UiDrawSink + '_ {
 }
 
 /// The frame set the panel art loader makes itself for `name` (D1,
-/// D2RUST's own, unverified): the fill cels ([`fill_frames`]); for a HUD file
+/// D2Gamma's own, unverified): the fill cels ([`fill_frames`]); for a HUD file
 /// no archive holds (`missing`) 256 transparent 1 × 1 frames, logged.
 /// `None`: read the file from the archives.
 pub fn preview_set(
@@ -1819,7 +1829,7 @@ pub fn preview_set(
         });
     }
     if optional_file(name) && missing() {
-        bevy::log::warn!("hud (D2RUST's own, unverified): {name}.dc6 in no archive, drawn empty");
+        bevy::log::warn!("hud (D2Gamma's own, unverified): {name}.dc6 in no archive, drawn empty");
         let blank = crate::frames::IndexFrame::new(1, 1, 0, 0, vec![0]).expect("1 × 1");
         return Some(crate::frames::FrameSet {
             frames: vec![blank; 256],

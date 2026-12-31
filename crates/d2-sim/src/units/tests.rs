@@ -275,7 +275,7 @@ fn handlers_agree_with_tick_tables() {
     assert_eq!(HANDLERS.len(), 5);
 }
 
-/// Scheduler sites D2RUST reproduces, with the TSV columns its code
+/// Scheduler sites D2Gamma reproduces, with the TSV columns its code
 /// follows: site, api, type, classes, expire, a1, a2, callback.
 const IMPLEMENTED_SITES: &[[&str; 8]] = &[
     ["0x00534b02", "timed", "3", "player", "f+1", "0", "0", "0"],

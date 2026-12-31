@@ -9,7 +9,7 @@
 //! same file. Then the same at Nightmare, a hardcore death and the
 //! dead-hardcore load refusal, and the `.bak` of a second save.
 //!
-//! Everything here is D2RUST's own, unverified: the synthetic tables are
+//! Everything here is D2Gamma's own, unverified: the synthetic tables are
 //! fixtures, and no outside byte layout is compared.
 
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -283,7 +283,12 @@ impl Run {
         }
         assert!(
             self.app.should_exit().is_some(),
-            "Save and Exit Game stops the app on the server's answer"
+            "Save and Exit Game stops the app on the server's answer: {:?}",
+            self.with(|s| {
+                let log = s.events.action.hooks().x.log.clone();
+                let faults = s.session().map(|f| format!("{:?}", f.faults));
+                (faults, log.into_iter().rev().take(8).collect::<Vec<_>>())
+            })
         );
         let (gone, faults) = self.with(|s| {
             let faults = s.session().map(|f| format!("{:?}", f.faults));
@@ -860,6 +865,78 @@ fn a_corpse_with_its_items_survives_save_and_reload() {
         want,
         "the corpse section of the next save"
     );
+}
+
+/// The bodies of the player: unit, the level it lies in, its items.
+fn bodies(run: &Run) -> Vec<(UnitId, Option<u32>, usize)> {
+    run.with(|s| {
+        let (p, _) = single_player::local_player(s).unwrap();
+        let bodies = s.events.action.bodies_of(p);
+        let found = bodies.into_iter().map(|c| {
+            let room = s.game.lists.unit(c).and_then(|e| e.room());
+            let level = room.and_then(|r| s.events.action.sys.hooks.drlg.level_id(&s.game, r));
+            let inv = s.world.inventory.as_ref().unwrap();
+            (c, level, inv.state.items_of(c).len())
+        });
+        found.collect()
+    })
+}
+
+/// The save keeps the most valuable of three bodies. Every load of that
+/// file lays it down in town once; the owner gets its items back with a
+/// click, and the next save has them on the owner only.
+#[test]
+#[ignore = "real data: needs D2_GAME_DIR (tools/realdata-gate.sh)"]
+fn the_best_body_waits_in_town_and_gives_its_items_back_once() {
+    const TOWN: u32 = 1;
+    let dir = temp("bodies");
+    let file = dir.join("Bodies.d2s");
+    let character = single_player::new_character("paladin", "Bodies").unwrap();
+    let mut run = Run::start(&character, &file);
+    run.with(|s| {
+        let (p, _) = single_player::local_player(s).unwrap();
+        for (code, loc) in [(*b"cap ", 1), (*b"aar ", 3), (*b"cap ", 1)] {
+            let c = s.events.action.load_corpse(&mut s.game, p).unwrap();
+            equip(s, c, code, loc);
+        }
+    });
+    run.step(2);
+    let plate = run.with(|s| {
+        let (p, _) = single_player::local_player(s).unwrap();
+        let c = s.events.action.bodies_of(p)[1];
+        s.world
+            .save_items(&mut s.game, &mut s.events, c)
+            .expect("items")
+    });
+    let own = run.live().extra.items.unwrap().len();
+    run.save_and_exit();
+    let first = read(&file, 0).unwrap();
+    let saved = &first.body.as_ref().unwrap().corpses;
+    assert_eq!(saved.len(), 1, "one body is saved");
+    assert_eq!(saved[0].items, plate, "the plate is worth more than a cap");
+
+    for round in 0..2 {
+        let file2 = dir.join(format!("Bodies-{round}.d2s"));
+        let mut again = Run::start(&loaded(first.clone(), 0), &file2);
+        let found = bodies(&again);
+        assert_eq!(found.len(), 1, "round {round}");
+        let (body, level, items) = found[0];
+        assert_eq!((level, items), (Some(TOWN), 1), "round {round}");
+        let guid = again.with(move |s| s.events.action.sys.units.get(body).unwrap().guid);
+        let mut take = vec![0x16];
+        for v in [0, guid, 0] {
+            take.extend_from_slice(&u32::to_le_bytes(v));
+        }
+        let mut bridge = again.app.world_mut().resource_mut::<BridgeResource>();
+        bridge.0.send_bytes(&take).unwrap();
+        again.step(5);
+        assert_eq!(bodies(&again), [], "the emptied body is gone");
+        assert_eq!(again.live().extra.items.unwrap().len(), own + 1);
+        again.save_and_exit();
+        let after = read(&file2, 0).unwrap().body.unwrap();
+        assert!(after.corpses.is_empty(), "no second copy on a body");
+        assert_eq!(after.items.len(), own + 1);
+    }
 }
 
 /// The app stops without Save and Exit (window close, `--frames`) and

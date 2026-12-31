@@ -1467,3 +1467,397 @@ fn function_35_drops_a_glob_every_fourth_frame_left() {
     }
     assert_eq!(globs(&w).len(), before + due);
 }
+
+#[test]
+fn volcano_baal_taunt_and_blade_shield_do_functions_run() {
+    use crate::bridge::world::{ClientUnit, MONSTER};
+    use d2_data::tables::Skills;
+
+    // Function 50 (Volcano): spawns arcing sub-missile inside (p3, p4) window and advances d28 seed.
+    let mut vol = row(50);
+    vol.range = 60;
+    vol.clt_sub = [2, -1, -1];
+    vol.clt_param = [0, 0, 5, 55, 35];
+    let mut sub = row(FN_DEFAULT_STEP);
+    sub.vel = 8;
+    let rows = vec![ClientMissileRow::default(), vol, sub];
+    let mut st = tables();
+    let mut sk = blank::<Skills>();
+    sk.aurarangecalc = 0; // evaluates to 2
+    sk.calc4 = 0; // evaluates to 2
+    st.skills = vec![sk];
+    st.skills_code = vec![0x07, 2, 0x00];
+    let e = Env {
+        skills: Some(&st),
+        ..env(&rows)
+    };
+    let (mut w, _, k) = owned(&rows);
+    {
+        let m = w.objclient.missiles.get_mut(&k).unwrap();
+        m.current = 40;
+        m.d28 = 12345;
+    }
+    update_with(&mut w, &e, k).unwrap();
+    let spawned = kids(&w, 2);
+    assert_eq!(spawned.len(), 1, "volcano (do 50) must spawn sub-missile");
+    assert_ne!(
+        w.objclient.missiles[&k].d28, 12345,
+        "volcano must update d28 seed"
+    );
+
+    // Function 56 (Baal Taunt Control): picks valid sub-missile, spawns and ends it immediately.
+    let mut bt = row(56);
+    bt.range = 50;
+    bt.clt_sub = [2, -1, -1];
+    bt.clt_param = [10, 5, 0, 0, 0];
+    let mut burst = row(FN_DEFAULT_STEP);
+    burst.clt_hit_func = 62;
+    burst.clt_hit_sub = [3, -1, -1, -1];
+    burst.c_hit_par = [2, 0, 0];
+    let rows = vec![ClientMissileRow::default(), bt, burst, row(FN_DEFAULT_STEP)];
+    let (mut w, _, k) = owned(&rows);
+    w.objclient.missiles.get_mut(&k).unwrap().current = 20;
+    update(&mut w, &rows, k, true).unwrap();
+    assert!(
+        kids(&w, 2).is_empty(),
+        "baal taunt child must end immediately"
+    );
+    assert!(
+        !kids(&w, 3).is_empty(),
+        "baal taunt (do 56) must trigger child hit effect"
+    );
+    // No valid sub-missiles ends the control missile itself.
+    let mut bt_empty = row(56);
+    bt_empty.clt_sub = [-1, -1, -1];
+    let rows_empty = vec![ClientMissileRow::default(), bt_empty];
+    let (mut w, _, k) = owned(&rows_empty);
+    update(&mut w, &rows_empty, k, true).unwrap();
+    assert!(
+        !w.objclient.set_c.contains_key(&k),
+        "empty baal taunt control must end"
+    );
+
+    // Function 57 (Blade Shield): follows owner and spawns hammer-spiral blade every d28 ticks.
+    let mut bs = row(57);
+    bs.clt_sub = [2, -1, -1];
+    let mut blade = row(FN_DEFAULT_STEP);
+    blade.vel = 12;
+    let rows = vec![ClientMissileRow::default(), bs, blade];
+    let (mut w, p, k) = owned(&rows);
+    let pu = w.units.get_mut(&p).unwrap();
+    pu.mode = 1;
+    pu.position = Some((112, 108));
+    let target = UnitKey::new(MONSTER, 7);
+    let mut tu = ClientUnit::new(target);
+    tu.position = Some((120, 108));
+    w.units.insert(target, tu);
+    {
+        let m = w.objclient.missiles.get_mut(&k).unwrap();
+        m.d28 = 2;
+        m.d2c = 1;
+    }
+    update(&mut w, &rows, k, true).unwrap();
+    assert_eq!(
+        cell_of(&w.objclient.missiles[&k]),
+        (112, 108),
+        "blade shield must follow owner"
+    );
+    let blades = kids(&w, 2);
+    assert_eq!(blades.len(), 1, "blade shield (do 57) must spawn blade");
+    assert!(
+        w.objclient.missiles[&blades[0]].bolt.is_some(),
+        "blade shield child must use hammer spiral path"
+    );
+    assert_eq!(w.objclient.missiles[&k].d2c, 0);
+}
+
+#[test]
+fn remaining_18_missing_do_functions_run() {
+    use crate::bridge::world::{ClientUnit, MONSTER, OBJECT};
+
+    // Function 14 (SteerToTarget): steers toward target unit on clt_param[2] cadence.
+    let mut r14 = row(14);
+    r14.vel = 8;
+    r14.clt_param = [0, 0, 5, 20, 2];
+    let rows = vec![ClientMissileRow::default(), r14];
+    let (mut w, p, k) = owned(&rows);
+    let t = UnitKey::new(MONSTER, 9);
+    let mut tu = ClientUnit::new(t);
+    tu.position = Some((106, 103));
+    w.units.insert(t, tu);
+    {
+        let m = w.objclient.missiles.get_mut(&k).unwrap();
+        m.target_unit = Some(t);
+        m.current = 40;
+    }
+    update(&mut w, &rows, k, true).unwrap();
+    assert_eq!(
+        w.objclient.missiles[&k].target_point,
+        (102, 102),
+        "do 14 must steer toward target"
+    );
+    w.units.remove(&p);
+    update(&mut w, &rows, k, true).unwrap();
+    assert!(
+        !w.objclient.set_c.contains_key(&k),
+        "do 14 without owner must remove"
+    );
+
+    // Function 21 (BrDeathControl): spawns s1 with TARGET_RELATIVE when d28 == 0.
+    let mut r21 = row(21);
+    r21.range = 100;
+    r21.clt_sub = [2, -1, -1];
+    r21.clt_param = [8, 0, 0, 0, 0];
+    let rows = vec![ClientMissileRow::default(), r21, row(FN_DEFAULT_STEP)];
+    let (mut w, _, k) = owned(&rows);
+    w.objclient.missiles.get_mut(&k).unwrap().d28 = 0;
+    update(&mut w, &rows, k, true).unwrap();
+    assert_eq!(kids(&w, 2).len(), 1, "do 21 must spawn bolt");
+    assert_eq!(w.objclient.missiles[&k].d28, 24);
+
+    // Function 22 (BrDeathLightningBolt): trails s1 on new_step and rotates (d28, d2c).
+    let mut r22 = row(22);
+    r22.clt_sub = [2, -1, -1];
+    r22.clt_param = [5, 0, 0, 0, 0];
+    let rows = vec![ClientMissileRow::default(), r22, row(FN_DEFAULT_STEP)];
+    let (mut w, _, k) = owned(&rows);
+    {
+        let m = w.objclient.missiles.get_mut(&k).unwrap();
+        m.new_step = true;
+        m.current = 20;
+        m.d28 = 8;
+        m.d2c = 0;
+    }
+    update(&mut w, &rows, k, true).unwrap();
+    assert_eq!(kids(&w, 2).len(), 1, "do 22 must trail s1");
+    assert_ne!(
+        (w.objclient.missiles[&k].d28, w.objclient.missiles[&k].d2c),
+        (8, 0)
+    );
+
+    // Function 24 (CairnStones): drops descent s1 on cairn stone objects and chains s2.
+    let mut r24 = row(24);
+    r24.range = 300;
+    r24.clt_sub = [2, 3, -1];
+    r24.clt_param = [20, 10, 4, 0, 0];
+    let rows = vec![
+        ClientMissileRow::default(),
+        r24,
+        row(FN_DEFAULT_STEP),
+        row(FN_DEFAULT_STEP),
+    ];
+    let (mut w, _, k) = owned(&rows);
+    let st1 = UnitKey::new(OBJECT, 50);
+    let mut o1 = ClientUnit::new(st1);
+    o1.class = 17;
+    o1.position = Some((102, 100));
+    w.units.insert(st1, o1);
+    let st2 = UnitKey::new(OBJECT, 51);
+    let mut o2 = ClientUnit::new(st2);
+    o2.class = 18;
+    o2.position = Some((106, 100));
+    w.units.insert(st2, o2);
+    {
+        let m = w.objclient.missiles.get_mut(&k).unwrap();
+        m.current = 40;
+        m.d28 = 51;
+    }
+    update(&mut w, &rows, k, true).unwrap();
+    assert!(
+        kids(&w, 2).len() >= 2,
+        "do 24 must spawn s1 on cairn stones"
+    );
+    assert!(
+        !kids(&w, 3).is_empty(),
+        "do 24 must chain s2 between stones"
+    );
+
+    // Function 26 (MephistoDeathControl): spawns s1 and s2 when timers hit <= 0.
+    let mut r26 = row(26);
+    r26.clt_sub = [2, 3, -1];
+    r26.clt_param = [5, 7, 6, 0, 0];
+    let rows = vec![
+        ClientMissileRow::default(),
+        r26,
+        row(FN_DEFAULT_STEP),
+        row(FN_DEFAULT_STEP),
+    ];
+    let (mut w, _, k) = owned(&rows);
+    update(&mut w, &rows, k, true).unwrap();
+    assert_eq!(kids(&w, 2).len(), 1, "do 26 must spawn s1");
+    assert_eq!(kids(&w, 3).len(), 1, "do 26 must spawn s2");
+
+    // Function 28 (MephistoDoNotDraw): spawns 4 copies of s1 around owner at rem == p1.
+    let mut r28 = row(28);
+    r28.clt_sub = [2, -1, -1];
+    r28.clt_param = [15, 0, 0, 0, 0];
+    let rows = vec![ClientMissileRow::default(), r28, row(FN_DEFAULT_STEP)];
+    let (mut w, _, k) = owned(&rows);
+    w.objclient.missiles.get_mut(&k).unwrap().current = 15;
+    update(&mut w, &rows, k, true).unwrap();
+    assert_eq!(kids(&w, 2).len(), 4, "do 28 must spawn 4 cardinal missiles");
+
+    // Function 30 (TowerChestSpawner): arms at rem == p1 and spawns every p2 frames.
+    let mut r30 = row(30);
+    r30.clt_sub = [2, -1, -1];
+    r30.clt_param = [20, 5, 4, 0, 0];
+    let rows = vec![ClientMissileRow::default(), r30, row(FN_DEFAULT_STEP)];
+    let (mut w, _, k) = owned(&rows);
+    w.objclient.missiles.get_mut(&k).unwrap().current = 20;
+    update(&mut w, &rows, k, true).unwrap();
+    assert_eq!(kids(&w, 2).len(), 1, "do 30 must arm and spawn s1");
+
+    // Function 32 (RadamentDeath): spawns class 348 on schedule.
+    let mut rows = vec![ClientMissileRow::default(); 350];
+    rows[1] = row(32);
+    rows[1].range = 100;
+    rows[348] = row(FN_DEFAULT_STEP);
+    let (mut w, _, k) = owned(&rows);
+    w.objclient.missiles.get_mut(&k).unwrap().current = 60;
+    update(&mut w, &rows, k, true).unwrap();
+    assert_eq!(kids(&w, 348).len(), 1, "do 32 must spawn RadamentHandOfGod");
+
+    // Function 33 (TaintedSunControl) & 34 (TaintedSunBall).
+    let mut rows = vec![ClientMissileRow::default(); 355];
+    rows[1] = row(33);
+    rows[1].range = 400;
+    rows[351] = row(FN_DEFAULT_STEP);
+    rows[352] = row(34);
+    let (mut w, _, ctrl) = owned(&rows);
+    w.objclient.missiles.get_mut(&ctrl).unwrap().current = 198;
+    update(&mut w, &rows, ctrl, true).unwrap();
+    assert_eq!(kids(&w, 351).len(), 1, "do 33 must spawn TaintedSunFlash");
+    assert_eq!(w.objclient.missiles[&ctrl].d28, 2);
+    let ball = create(&mut w, &rows, &at(103, 100, 352), true)
+        .unwrap()
+        .unwrap();
+    w.objclient.missiles.get_mut(&ball).unwrap().d28 = ctrl.guid as i32;
+    update(&mut w, &rows, ball, true).unwrap();
+    assert_eq!(
+        w.objclient.missiles[&ball].d2c, 2,
+        "do 34 must sync linked control phase"
+    );
+
+    // Function 40 (HfFragment3) & 41 (HfSpirit).
+    let mut rows = vec![ClientMissileRow::default(); 380];
+    rows[1] = row(40);
+    rows[377] = row(41);
+    let (mut w, _, k) = owned(&rows);
+    w.objclient.missiles.get_mut(&k).unwrap().d2c = 0;
+    update(&mut w, &rows, k, true).unwrap();
+    let spirits = kids(&w, 377);
+    assert_eq!(spirits.len(), 1, "do 40 must spawn HfSpirit1");
+    let sp = spirits[0];
+    w.objclient.missiles.get_mut(&sp).unwrap().current = 8;
+    let spd_before = w.objclient.missiles[&sp].anim_speed;
+    update(&mut w, &rows, sp, true).unwrap();
+    assert_eq!(w.objclient.missiles[&sp].motion.acc[2], 0x100);
+    assert_eq!(w.objclient.missiles[&sp].anim_speed, spd_before >> 1);
+
+    // Function 42 (IzualControl): spawns mist 380 and lightning 382 in window.
+    let mut rows = vec![ClientMissileRow::default(); 385];
+    rows[1] = row(42);
+    rows[1].range = 100;
+    rows[1].param = [10, 60];
+    rows[380] = row(FN_DEFAULT_STEP);
+    rows[382] = row(FN_DEFAULT_STEP);
+    let (mut w, _, k) = owned(&rows);
+    w.objclient.missiles.get_mut(&k).unwrap().current = 60;
+    update(&mut w, &rows, k, true).unwrap();
+    assert_eq!(kids(&w, 380).len(), 1, "do 42 must spawn Izual mist");
+    assert_eq!(kids(&w, 382).len(), 1, "do 42 must spawn Izual lightning");
+
+    // Function 55 (AncientDeathCenter): spawns cloud 542 when rem % 3 == 0.
+    let mut rows = vec![ClientMissileRow::default(); 545];
+    rows[1] = row(55);
+    rows[542] = row(FN_DEFAULT_STEP);
+    let (mut w, _, k) = owned(&rows);
+    w.objclient.missiles.get_mut(&k).unwrap().current = 12;
+    update(&mut w, &rows, k, true).unwrap();
+    assert_eq!(kids(&w, 542).len(), 1, "do 55 must spawn ancient cloud");
+
+    // Function 61 (OverseerControl): spawns catapult ball 416 or 422 when d28 <= 0.
+    let mut rows = vec![ClientMissileRow::default(); 425];
+    rows[1] = row(61);
+    rows[416] = row(FN_DEFAULT_STEP);
+    rows[422] = row(FN_DEFAULT_STEP);
+    let (mut w, _, k) = owned(&rows);
+    w.objclient.missiles.get_mut(&k).unwrap().d28 = 0;
+    update(&mut w, &rows, k, true).unwrap();
+    assert_eq!(
+        kids(&w, 416).len() + kids(&w, 422).len(),
+        1,
+        "do 61 must spawn catapult ball"
+    );
+
+    // Function 62 (NehlithakControl): spawns swoosh/debris and hole at rem == 25.
+    let mut rows = vec![ClientMissileRow::default(); 620];
+    rows[1] = row(62);
+    for c in [285usize, 607, 608, 609, 610, 611, 617, 618] {
+        rows[c] = row(FN_DEFAULT_STEP);
+    }
+    let (mut w, _, k) = owned(&rows);
+    w.objclient.missiles.get_mut(&k).unwrap().current = 25;
+    update(&mut w, &rows, k, true).unwrap();
+    assert_eq!(kids(&w, 617).len(), 1, "do 62 must spawn hole at rem 25");
+    assert_eq!(kids(&w, 618).len(), 1, "do 62 must spawn hole light");
+
+    // Function 64 (BaalFxControl): spawns spirit 626 in 271..=420 and beam 632 at 425.
+    let mut rows = vec![ClientMissileRow::default(); 640];
+    rows[1] = row(64);
+    rows[1].range = 500;
+    for c in [626usize, 631, 632, 633, 634, 635, 636, 637] {
+        rows[c] = row(FN_DEFAULT_STEP);
+    }
+    let (mut w, _, k) = owned(&rows);
+    w.objclient.missiles.get_mut(&k).unwrap().current = 300;
+    update(&mut w, &rows, k, true).unwrap();
+    assert_eq!(kids(&w, 626).len(), 1, "do 64 must spawn baalfx spirit");
+    w.objclient.missiles.get_mut(&k).unwrap().current = 425;
+    update(&mut w, &rows, k, true).unwrap();
+    assert_eq!(kids(&w, 632).len(), 1, "do 64 must spawn class 632 at 425");
+
+    // Function 67 (TimedSubMissiles): spawns clt_sub[i] when rem == clt_param[i].
+    let mut r67 = row(67);
+    r67.clt_sub = [2, 3, -1];
+    r67.clt_param = [10, 10, 0, 0, 0];
+    let rows = vec![
+        ClientMissileRow::default(),
+        r67,
+        row(FN_DEFAULT_STEP),
+        row(FN_DEFAULT_STEP),
+    ];
+    let (mut w, _, k) = owned(&rows);
+    w.objclient.missiles.get_mut(&k).unwrap().current = 10;
+    update(&mut w, &rows, k, true).unwrap();
+    assert_eq!(kids(&w, 2).len(), 1, "do 67 must spawn clt_sub[0]");
+    assert_eq!(kids(&w, 3).len(), 1, "do 67 must spawn clt_sub[1]");
+}
+
+#[test]
+fn every_non_null_client_do_func_id_is_handled() {
+    for id in 1u16..=68 {
+        assert!(is_do_handled(id), "client do func {id} is not handled");
+    }
+}
+
+#[test]
+#[ignore = "real data: needs D2_GAME_DIR"]
+fn every_do_func_used_by_loaded_missiles_table_is_handled() {
+    let dir = std::env::var("D2_GAME_DIR").expect("D2_GAME_DIR");
+    let archives = d2_formats::mpq::ArchiveSet::open_dir(&dir).expect("open game dir");
+    let set = d2_data::bin::load_from(&archives, "eng").expect("load bin tables");
+    let tbl = set.table("missiles").expect("missiles table");
+    let rows: Vec<d2_data::tables::Missiles> = d2_data::tables::decode_all(tbl).expect("decode");
+    let mut unhandled = Vec::new();
+    for (i, r) in rows.iter().enumerate() {
+        let id = r.pcltdofunc;
+        if id > 0 && !is_do_handled(id) {
+            unhandled.push((i, id));
+        }
+    }
+    assert!(
+        unhandled.is_empty(),
+        "unhandled pCltDoFunc ids in missiles.bin: {unhandled:?}"
+    );
+}

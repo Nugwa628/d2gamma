@@ -386,6 +386,30 @@ pub fn loader(mut characters: Characters) -> CharacterLoader<WorldSim<LocalSeams
             .action
             .mod_load_sections(&mut s.game, player, sections);
         quest_entry(s, player, new_character);
+        if GAME_SETUP.expansion {
+            let n = s.world.rest.quests.get(&player).map_or(0, |q| {
+                q.flags.iter().filter(|f| f.get(37, 7)).count() as i32
+            });
+            if n > 0 {
+                let guid = s.events.action.sys.units.get(player).map_or(0, |r| r.guid);
+                let sys = &mut s.events.action.sys;
+                let msgs = d2_sim::wiring::inventory::apply_resist_scroll_bonus(
+                    &mut sys.stats,
+                    &mut sys.hooks,
+                    player,
+                    guid,
+                    10 * n,
+                );
+                if !msgs.is_empty() {
+                    sys.hooks
+                        .session
+                        .join_quest
+                        .entry(player)
+                        .or_default()
+                        .extend(msgs);
+                }
+            }
+        }
         // The point parser reads the staged position (`point_state`); the
         // tick moves it to the path's ([`WorldHost::unit_positions`]).
         s.set_unit(

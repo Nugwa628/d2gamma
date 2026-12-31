@@ -66,7 +66,7 @@ pub struct LocalSeams {
     /// (`Pending::drop_client`): the hardcore resurrect drops with 3.
     pub dropped: Vec<(UnitId, u32)>,
     /// Monster chain links and deaths for the quest control, drained once
-    /// per tick (`q-a1-tower`, D2RUST's own, unverified).
+    /// per tick (`q-a1-tower`, D2Gamma's own, unverified).
     pub quest_events: Vec<d2_sim::wiring::action::QuestEvent>,
     /// The Act II DRLG's staff-tomb level (0 = not yet known), set when
     /// the acts are created (`q-a2-dungeons`).
@@ -100,6 +100,9 @@ pub struct LocalSeams {
     /// The players' hands and the facts of the items in them
     /// ([`crate::weapons`], q-amazon).
     pub weapons: crate::weapons::Weapons,
+    pub inventory_nodes: BTreeMap<UnitId, Vec<(UnitId, i32)>>,
+    pub book_skills: BTreeMap<UnitId, (i32, i32)>,
+    pub item_types: BTreeMap<UnitId, (i16, i16)>,
 }
 
 impl LocalSeams {
@@ -119,7 +122,7 @@ impl LocalSeams {
     }
 }
 
-/// D2RUST's own preview melee reach, in sub-tiles.
+/// D2Gamma's own preview melee reach, in sub-tiles.
 const PREVIEW_MELEE_RANGE: i32 = 2;
 
 /// The play host's seam refresh (`SimGame::set_host_sync`): the players
@@ -263,6 +266,55 @@ pub fn world_sync<R, S>(game: &Game, sim: &mut WorldSim<LocalSeams>, world: &mut
         .map(|(&o, i)| (o, i.items().iter().map(keys).sum::<i32>()))
         .filter(|&(_, n)| n > 0)
         .collect();
+    sim.action.sys.hooks.x.inventory_nodes = inv
+        .state
+        .inventories
+        .iter()
+        .map(|(&o, i)| {
+            let nodes = i
+                .items()
+                .iter()
+                .filter_map(|&item| {
+                    let d = inv.state.items.get(&item)?;
+                    Some((item, i32::from(d.node_kind)))
+                })
+                .collect();
+            (o, nodes)
+        })
+        .collect();
+    let item_store = &sim.action.sys.hooks.items;
+    let mut book_skills = BTreeMap::new();
+    let mut item_types = BTreeMap::new();
+    for u in game.lists.units_of_type(UnitType::Item) {
+        let Some(record) = inv
+            .state
+            .items
+            .get(&u)
+            .map(|d| d.record)
+            .or_else(|| item_store.get(u).map(|it| it.record))
+            .or_else(|| items.get(u).map(|r| r.class as usize))
+        else {
+            continue;
+        };
+        if let Some(rec) = inv.tables.item(record) {
+            item_types.insert(u, (rec.type_, rec.type2));
+        }
+        if inv
+            .tables
+            .is_type(record, d2_sim::items::inventory::ty::BOOK)
+            || inv
+                .tables
+                .is_type(record, d2_sim::items::moves::ty::SCRO as i16)
+        {
+            if let Some(it) = item_store.get(u) {
+                if let Some(b) = inv.tables.books.get(usize::from(it.suffix[0])) {
+                    book_skills.insert(u, (b.scrollskill, b.bookskill));
+                }
+            }
+        }
+    }
+    sim.action.sys.hooks.x.book_skills = book_skills;
+    sim.action.sys.hooks.x.item_types = item_types;
 }
 
 impl Pending for LocalSeams {
@@ -452,7 +504,7 @@ impl Pending for LocalSeams {
             .get(&p)
             .is_some_and(|f| !(f.get(quest, 15) || f.get(quest, 1) || f.get(quest, cp)))
     }
-    /// D2RUST's own, unverified: the prisoner AI's hooks with an effect run on
+    /// D2Gamma's own, unverified: the prisoner AI's hooks with an effect run on
     /// the quest control after the tick.
     fn queue_quest_event(&mut self, e: d2_sim::wiring::action::QuestEvent) {
         self.quest_events.push(e);
@@ -463,7 +515,7 @@ impl Pending for LocalSeams {
     fn publish_rescue(&mut self, barbarians: &[(u32, bool, Option<u32>)]) {
         self.rescue = barbarians.iter().map(|&(g, c, p)| (g, (c, p))).collect();
     }
-    /// D2RUST's own, unverified: Tyrael's spawn runs on the quest control after
+    /// D2Gamma's own, unverified: Tyrael's spawn runs on the quest control after
     /// the tick, not inside the missile body.
     fn missile_spawn_tyrael(
         &mut self,
@@ -548,7 +600,7 @@ impl Pending for LocalSeams {
                 });
         }
     }
-    /// D2RUST's own, unverified (REC-108): mode DT and the treasure drop
+    /// D2Gamma's own, unverified (REC-108): mode DT and the treasure drop
     /// ([`crate::monster_drop::death_start`]).
     fn monster_death_start(
         h: &mut ActionHooks<Self>,
@@ -737,18 +789,47 @@ impl Pending for LocalSeams {
     fn summon_follow(h: &mut ActionHooks<Self>, sim: &mut USim<'_>, unit: UnitId) {
         d2_sim::wiring::interaction::summon::summon_follow(h, sim, unit);
     }
-    // D2RUST's own, unverified (q-amazon, REC-150): the hand class, the item
+    // D2Gamma's own, unverified (q-amazon, REC-150): the hand class, the item
     // shoots / stack facts of the skill bodies ([`crate::weapons`]).
     fn composit_weapon_class(&self, unit: UnitId) -> i32 {
         self.weapons.cof_class(unit)
+    }
+    fn weapon_class(&self, unit: UnitId) -> i32 {
+        if self.skills.shifted.contains(&unit) {
+            0
+        } else {
+            self.weapons.cof_class(unit)
+        }
     }
     fn hand_class(&self, unit: UnitId) -> i32 {
         self.weapons.hand_class(unit)
     }
     fn item_is(&self, item: UnitId, itype: i32) -> bool {
-        self.weapons.item_is(item, itype)
+        if self.weapons.item_is(item, itype) {
+            return true;
+        }
+        let Some(&(t1, t2)) = self.item_types.get(&item) else {
+            return false;
+        };
+        self.weapons.itype_is(i32::from(t1), itype)
+            || (t2 > 0 && self.weapons.itype_is(i32::from(t2), itype))
     }
-    // D2RUST's own, unverified (q-weapon-combat): combat's weapon is the weapon
+    fn body_book_skills(&self, item: UnitId) -> Option<(i32, i32)> {
+        self.book_skills.get(&item).copied()
+    }
+    fn body_inventory_nodes(&self, unit: UnitId) -> Vec<(UnitId, i32)> {
+        self.inventory_nodes.get(&unit).cloned().unwrap_or_default()
+    }
+    fn itype_is(&self, itype: i32, parent: i32) -> bool {
+        self.weapons.itype_is(itype, parent)
+    }
+    fn attack_frames(&self, unit: UnitId, weapon: UnitId) -> Option<i32> {
+        self.weapons.attack_frames(unit, weapon)
+    }
+    fn two_melee_weapons(&self, unit: UnitId) -> bool {
+        self.weapons.two_melee_weapons(unit)
+    }
+    // D2Gamma's own, unverified (q-weapon-combat): combat's weapon is the weapon
     // in use; its damage reaches the wearer through the linked stat list.
     fn current_weapon(&self, unit: UnitId) -> Option<UnitId> {
         self.weapons.weapon(unit)
@@ -768,16 +849,25 @@ impl Pending for LocalSeams {
     fn item_at(&self, unit: UnitId, loc: u8) -> Option<UnitId> {
         self.weapons.item_at(unit, loc)
     }
-    // D2RUST's own, unverified (q-assassin-gaps): a player whose hands the
+    // D2Gamma's own, unverified (q-assassin-gaps): a player whose hands the
     // weapon copy knows has an inventory, and a copied item is usable (not
     // broken); the dual-claw test of srvdo 35.
     fn has_inventory(&self, unit: UnitId) -> bool {
         self.weapons.hands.contains_key(&unit)
     }
     fn item_usable(&self, item: UnitId) -> bool {
-        self.weapons.items.contains_key(&item)
+        self.weapons.items.get(&item).is_some_and(|f| !f.invalid)
     }
-    // D2RUST's own, unverified (q-skill-gaps): the shield and its smite damage
+    fn boots_damage(&self, item: UnitId) -> (i32, i32) {
+        self.weapons.facts(item).dam
+    }
+    fn body_loc(&self, item: UnitId) -> i32 {
+        i32::from(self.weapons.facts(item).body_loc)
+    }
+    fn item_active(&self, item: UnitId) -> bool {
+        self.weapons.facts(item).active
+    }
+    // D2Gamma's own, unverified (q-skill-gaps): the shield and its smite damage
     // from the weapon copy.
     fn shield(&self, unit: UnitId) -> Option<UnitId> {
         self.weapons.shield(unit)
@@ -802,6 +892,9 @@ impl Pending for LocalSeams {
     }
     fn item_one_or_two(&self, item: UnitId) -> bool {
         self.weapons.facts(item).one_or_two
+    }
+    fn item_two_handed(&self, item: UnitId) -> bool {
+        self.weapons.facts(item).grip == 2
     }
     // The items-row durability flag. The sim checks max durability and
     // indestructibility separately (`View::item_has_durability`).
@@ -846,7 +939,7 @@ impl Pending for LocalSeams {
     fn set_player_mode_arrival(&mut self, _: &mut Game, player: UnitId) {
         self.log.push(format!("arrival mode {}", player.0));
     }
-    /// D2RUST's own preview hostility: players and allied monsters may attack
+    /// D2Gamma's own preview hostility: players and allied monsters may attack
     /// the other monsters, never themselves or units without a side.
     fn may_attack(&self, attacker: UnitId, defender: UnitId) -> bool {
         attacker != defender
@@ -873,13 +966,17 @@ impl Pending for LocalSeams {
     fn clear_current_skill(&mut self, unit: UnitId) {
         self.monsters.clear_current(unit);
     }
+    fn unit_freed(&mut self, unit: UnitId) {
+        self.monsters.forget(unit);
+        self.skills.units.remove(&unit);
+    }
     fn class_has_mode(&self, class: i32, mode: u8) -> bool {
         self.monsters.class_has_mode(class, mode)
     }
     fn used_skill(&self, unit: UnitId) -> Option<d2_sim::skills::SkillEntry> {
         self.monsters.used_skill(unit)
     }
-    // D2RUST's own, unverified (preview; q-a2-charge-jab): a monster has no
+    // D2Gamma's own, unverified (preview; q-a2-charge-jab): a monster has no
     // skill list, so its used entry's flags (Charge's moving flag) are kept per
     // unit in the skill store, and its entries' params (Charge's target and hit
     // mode, Armageddon's reseed value) per unit and entry.
@@ -895,11 +992,11 @@ impl Pending for LocalSeams {
     fn set_entry_flags(&mut self, unit: UnitId, _: &d2_sim::skills::SkillEntry, f: u32) {
         d2_sim::wiring::interaction::UseRest::set_used_skill_flags(self, unit, f);
     }
-    /// D2RUST's own preview melee reach, including the player's weapon range.
+    /// D2Gamma's own preview melee reach, including the player's weapon range.
     fn melee_range(&self, u: UnitId) -> i32 {
         self.reach(u)
     }
-    /// D2RUST's own, unverified (preview, D1; the melee range rule
+    /// D2Gamma's own, unverified (preview, D1; the melee range rule
     /// with the preview reach and no line test): the larger axis
     /// distance of the synced positions within reach + `extra` + 1.
     fn in_melee_range(&self, a: UnitId, d: UnitId, extra: i32) -> bool {
@@ -927,7 +1024,7 @@ impl Pending for LocalSeams {
         let dist = (pa.0 - pd.0).abs().max((pa.1 - pd.1).abs());
         dist <= PREVIEW_MELEE_RANGE + extra + 1
     }
-    /// D2RUST's own preview alignment: players and allied monsters are good (2);
+    /// D2Gamma's own preview alignment: players and allied monsters are good (2);
     /// other units are evil (0).
     fn alignment(&self, unit: UnitId) -> u8 {
         if self.player_side(unit) == Some(true) {
@@ -955,7 +1052,7 @@ impl Pending for LocalSeams {
     fn object_in_range(&self, _: &Game, _: UnitId, _: UnitId) -> bool {
         true
     }
-    /// D2RUST's own, unverified: the preview has no quest records, so every
+    /// D2Gamma's own, unverified: the preview has no quest records, so every
     /// player has one and the portal's quest gate is the level's own
     /// `leveldefs` flag.
     fn object_quest_record(&self, _: UnitId) -> bool {
@@ -1062,5 +1159,21 @@ mod player_melee_range_tests {
         let mut s = seams(104, 1);
         s.weapons = Default::default();
         assert!(!s.in_melee_range(UnitId(1), UnitId(2), 0));
+    }
+
+    #[test]
+    fn weapon_block_sees_ht2_for_dual_claw_assassin() {
+        let mut s = LocalSeams::default();
+        let assassin = UnitId(1);
+        s.weapons.hands.insert(
+            assassin,
+            Hands {
+                cof: 13,
+                ..Hands::default()
+            },
+        );
+        assert_eq!(Pending::weapon_class(&s, assassin), 13);
+        s.skills.shifted.insert(assassin);
+        assert_eq!(Pending::weapon_class(&s, assassin), 0);
     }
 }

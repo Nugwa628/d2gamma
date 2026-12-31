@@ -55,7 +55,6 @@ fn shenk_activated_raises_the_siege_status() {
     frame(&mut f);
     assert_eq!(f.world().quests.record(31).unwrap().status, 0);
     // Linked by monster init (superunique 42 → chain 31): status 2.
-    f.world().rest.chains.insert(shenk, Default::default());
     queue(
         &mut f,
         QuestEvent::Link {

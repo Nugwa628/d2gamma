@@ -229,7 +229,7 @@ pub fn monster_passive_refresh<X: Pending + UseRest>(
 /// state message: the aura's stats are in effect for
 /// the join's later messages (the first 0x95 life/mana update), but
 /// the 0xAA never lists its state, which the first update sends as 0xA8.
-// D2RUST sends the player's 0xAA at game entry, after the load, so the aura state's
+// D2Gamma sends the player's 0xAA at game entry, after the load, so the aura state's
 // unit bit is switched off here (its list and its changed bit stay) and
 // [`passive_states_on`] switches it back on after the join messages: the
 // join order: the player's 0xAA goes out first, then the assign starts
@@ -430,7 +430,7 @@ pub fn monster_mode_damage<X: Pending + UseRest>(
 /// The join's Iron Golem re-summon: the player's skill 90 level L (base +
 /// bonuses) and the golem spawned at the player. The saved item has no
 /// unit yet, so the body runs without it. True when a golem was made.
-/// D2RUST's own rule, not yet checked in play.
+/// D2Gamma's own rule, not yet checked in play.
 pub fn golem_resummon<X: Pending + UseRest>(
     h: &mut ActionHooks<X>,
     sim: &mut Sim<'_>,
@@ -505,7 +505,7 @@ pub fn passive_refresh_all<X: Pending + UseRest>(
 // (a Barbarian with every skill at 20: the 0xAA, then ten
 // state-ons, states 74-83, from the skill add,
 // before the other units' messages; check
-// `w3-05-join-passive`). The end of the join is the D2RUST
+// `w3-05-join-passive`). The end of the join is the D2Gamma
 // place for the same order, equal on the wire.
 pub fn passive_states_on<X: Pending + UseRest>(
     h: &mut ActionHooks<X>,

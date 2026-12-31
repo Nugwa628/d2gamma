@@ -99,8 +99,23 @@ fn arrows_are_not_multiplied() {
     let mut aqv = pi(&t, "aqv");
     aqv.quantity = 350;
     aqv.max_durability = 0;
-    // S = 256·350/1024 = 87 → 87·960/1024 = 81.
+    // S = 256·350/1024 = 87 → 87·960/1024 = 81; B = 87·512/1024 = 43.
     assert_eq!(price(&t, &ctx(class::CHARSI), &aqv, tx::BUY), 81);
+    assert_eq!(price(&t, &ctx(class::CHARSI), &aqv, tx::SELL), 43);
+}
+
+#[test]
+fn full_tome_sell_price_is_not_multiplied_by_quantity() {
+    let t = tables();
+    let mut book = pi(&t, "ibk");
+    book.suffix[0] = 1;
+    book.quantity = 20;
+    book.max_durability = 0;
+    let buy = price(&t, &ctx(TEST_NPC), &book, tx::BUY);
+    let sell = price(&t, &ctx(TEST_NPC), &book, tx::SELL);
+    assert_eq!(buy, 100 + 20 * 16);
+    assert_eq!(sell, (100 + 20 * 16) * 512 / 1024);
+    assert!(sell < buy);
 }
 
 // Covers: specs/world/vendors.md §9.4, §9.2 l2 r1

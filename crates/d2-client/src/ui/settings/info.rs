@@ -1,4 +1,4 @@
-// D2RUST's own: what the player is really looking at.
+// D2Gamma's own: what the player is really looking at.
 //! The Display and Picture lines the settings menu shows under the info
 //! panel on its Display and Picture categories, read from the system every
 //! frame ([`Facts`]): the monitor (or the window on it), and the game

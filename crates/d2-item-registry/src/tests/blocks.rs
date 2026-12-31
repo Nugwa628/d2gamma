@@ -77,13 +77,13 @@ fn the_counter_ends_at_the_last_id() {
 #[test]
 fn a_database_serves_one_mod() {
     let conn = Connection::open_in_memory().unwrap();
-    Registry::open(&conn, "d2rust", Config::default()).unwrap();
-    Registry::open(&conn, "d2rust", Config::default()).unwrap();
+    Registry::open(&conn, "d2gamma", Config::default()).unwrap();
+    Registry::open(&conn, "d2gamma", Config::default()).unwrap();
     assert_eq!(
-        Registry::open(&conn, "pd2", Config::default()).unwrap_err(),
+        Registry::open(&conn, "sample-mod", Config::default()).unwrap_err(),
         Error::OtherMod {
-            ours: "pd2".into(),
-            theirs: "d2rust".into()
+            ours: "sample-mod".into(),
+            theirs: "d2gamma".into()
         }
     );
 }
@@ -91,8 +91,8 @@ fn a_database_serves_one_mod() {
 #[test]
 fn the_counter_survives_reopening() {
     let conn = Connection::open_in_memory().unwrap();
-    let reg = Registry::open(&conn, "d2rust", Config::default()).unwrap();
+    let reg = Registry::open(&conn, "d2gamma", Config::default()).unwrap();
     reg.grant(&conn, 1, NOW).unwrap();
-    let again = Registry::open(&conn, "d2rust", Config::default()).unwrap();
+    let again = Registry::open(&conn, "d2gamma", Config::default()).unwrap();
     assert_eq!(again.grant(&conn, 2, NOW).unwrap().first, 4097);
 }

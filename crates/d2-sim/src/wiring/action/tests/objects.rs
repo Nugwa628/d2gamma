@@ -1324,3 +1324,36 @@ fn a_mod_game_widens_the_interact_limit() {
     assert_eq!(reach(false), Some(ObjectReach::TooFar));
     assert_eq!(reach(true), Some(ObjectReach::Walk));
 }
+
+/// The orb's mist reaches the stairs: they open, their end event comes at
+/// the animation's end and the room may go quiet again.
+#[test]
+fn the_orbs_mist_opens_the_object_it_flew_to() {
+    use crate::missiles::{bodies_ext2::srv_hit_35, create_missile, MissileParams};
+    let mut fx = fx();
+    let stairs = create(&mut fx, WAYPOINT, 20);
+    let (a, g) = (fx.a, guid(&fx, stairs));
+    let owner = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+    let held = |fx: &Fx| {
+        let (d, r) = fx.sim.sys.hooks.drlg.drlg_room(&fx.game, a).unwrap();
+        d.room(r).flags & crate::drlg::room_flags::PORTAL != 0
+    };
+    assert!(fx.sim.sys.hooks.drlg.refresh_room(&fx.game, a, false));
+    assert!(held(&fx));
+    fx.sim
+        .missiles(&mut fx.game, |game, cx| {
+            let p = MissileParams {
+                owner: Some(owner),
+                origin: Some(owner),
+                ..MissileParams::default()
+            };
+            let m = create_missile(game, cx, &p).expect("created");
+            cx.store.get_mut(m).unwrap().target.0 = g as i32;
+            assert_eq!(srv_hit_35(game, cx, m, None), 1);
+        })
+        .expect("missile store");
+    assert_eq!(fx.sim.sys.units.get(stairs).unwrap().mode, 1);
+    assert!(!held(&fx));
+    let end = fx.game.after(10);
+    assert!(fx.timers(stairs).contains(&(1, end)));
+}

@@ -107,10 +107,10 @@ fn level_change(f: &mut Fx, old: u32, new: u32) -> Vec<Vec<u8>> {
 /// A linked monster of `chain` dies, killed by the player.
 fn kill(f: &mut Fx, chain: u8, victim: UnitId) -> Vec<Vec<u8>> {
     let p = f.player;
-    f.world()
-        .rest
-        .chains
-        .insert(victim, QuestChain(vec![chain]));
+    let s = &mut f.h.game;
+    s.events.with(&mut s.game, |_, v| {
+        v.units.get_mut(victim).unwrap().quest_chain = QuestChain(vec![chain]);
+    });
     quests!(f, |ctl, w| ctl.monster_killed(&mut w, victim, Some(p)));
     taken(f)
 }

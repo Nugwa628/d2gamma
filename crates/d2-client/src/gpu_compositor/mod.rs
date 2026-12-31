@@ -12,9 +12,8 @@
 //!    [`pack::emulate`] runs the shader's algorithm on those bytes, so CI
 //!    proves the layout against the CPU reference.
 //! 2. `compositor.wgsl`: one invocation per pixel walks its 32×32 bin's
-//!    item list in order; additional entry points map indices to RGBA8
-//!    bytes through the frame palette (a bit copy, no sRGB conversion)
-//!    and produce separate world and screen layers for presentation.
+//!    item list in order; a second entry point maps indices to RGBA8
+//!    bytes through the frame palette (a bit copy, no sRGB conversion).
 //! 3. [`device`]: wgpu pipelines, upload, dispatch, readback. Runs headless
 //!    ([`Gpu::headless`]) or on Bevy's device ([`Gpu::from_device`]).
 //!

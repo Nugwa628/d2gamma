@@ -1,6 +1,6 @@
 //! The in-game chat window on the real game over the control channel
 //! (`play --offscreen --control stdio`), against the in-process fake realm
-//! chat (`D2RUST_CHAT=fake`): the window shows with the Game tab and the
+//! chat (`D2GAMMA_CHAT=fake`): the window shows with the Game tab and the
 //! realm's tabs; Enter opens its input line and a line typed there goes to
 //! the game server as its chat message (C→S 0x15); the window
 //! collapses to its bar, M hides and shows it, and it turns light when
@@ -12,7 +12,7 @@
 //! Real data (`D2_GAME_DIR`) and a GPU, so `#[ignore]`. The window is
 //! hidden and never takes focus; nothing reads or moves the real mouse.
 //! Shots show game art: they go to the build's own temporary folder, or
-//! to `D2RUST_CHAT_SHOTS` when set.
+//! to `D2GAMMA_CHAT_SHOTS` when set.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -56,13 +56,13 @@ impl Game {
             .args(["--control", "stdio"])
             // Frame n at 40n ms: the same frames every run.
             .args(["--display-clock", "fixed:25"])
-            .env_remove("D2RUST_CHAT")
-            .env_remove("D2RUST_MARKET")
+            .env_remove("D2GAMMA_CHAT")
+            .env_remove("D2GAMMA_MARKET")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(std::fs::File::create(&errors).expect("the stderr log"));
         if fake {
-            cmd.env("D2RUST_CHAT", "fake");
+            cmd.env("D2GAMMA_CHAT", "fake");
         }
         let mut child = cmd.spawn().expect("the game starts");
         let input = child.stdin.take().expect("stdin");
@@ -156,7 +156,7 @@ impl Game {
     }
 
     fn shot(&mut self, name: &str) {
-        let dir = std::env::var_os("D2RUST_CHAT_SHOTS")
+        let dir = std::env::var_os("D2GAMMA_CHAT_SHOTS")
             .map(PathBuf::from)
             .unwrap_or_else(|| tmp().join("shots"));
         std::fs::create_dir_all(&dir).expect("the shot folder");

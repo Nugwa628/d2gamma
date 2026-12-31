@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
+use bevy::platform::collections::HashMap;
 use d2_formats::dt1::Dt1;
 use d2_formats::palette::Pl2;
 
@@ -44,6 +45,13 @@ pub fn archive_name(path: &[u8]) -> String {
     String::from_utf8_lossy(&d2_server::world_data::archive_name(path)).into_owned()
 }
 
+#[derive(Debug, Clone)]
+pub struct TileMeta {
+    pub key: FrameSetKey,
+    pub blocks: Arc<[BlockRect]>,
+    pub grids: Arc<[(u8, u8)]>,
+}
+
 /// The DT1 tiles and act shade tables of the preview map.
 #[derive(Clone, Default)]
 pub struct TileAssets {
@@ -51,11 +59,8 @@ pub struct TileAssets {
     source: Option<Arc<dyn FileSource>>,
     /// Parsed DT1 files by archive name, or why the file cannot be read.
     files: BTreeMap<String, Result<Arc<Dt1>, String>>,
-    /// Resident entries and their blocks.
-    blocks: BTreeMap<FrameSetKey, Vec<BlockRect>>,
-    /// The grid coordinates (block record bytes 6, 7) of each resident
-    /// entry's blocks, for the floor light grid.
-    grids: BTreeMap<FrameSetKey, Vec<(u8, u8)>>,
+    /// Resident metadata or failure reason per DT1 entry.
+    entries: HashMap<Dt1Entry, Result<TileMeta, String>>,
     /// Entries that cannot be made resident, and why.
     failed: BTreeMap<FrameSetKey, String>,
     /// The `pal.pl2` of acts 0…4, when known.
@@ -66,10 +71,11 @@ pub struct TileAssets {
 
 impl fmt::Debug for TileAssets {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let resident = self.entries.values().filter(|r| r.is_ok()).count();
         f.debug_struct("TileAssets")
             .field("source", &self.source.is_some())
             .field("files", &self.files.len())
-            .field("resident", &self.blocks.len())
+            .field("resident", &resident)
             .field("failed", &self.failed.len())
             .field("shades", &self.shades)
             .finish()
@@ -99,17 +105,39 @@ impl TileAssets {
         entries: impl IntoIterator<Item = &'a Dt1Entry>,
         assets: &mut ViewAssets,
     ) -> Vec<String> {
+        self.ensure_iter(entries, assets)
+    }
+
+    pub fn ensure_iter<'a>(
+        &mut self,
+        entries: impl IntoIterator<Item = &'a Dt1Entry>,
+        assets: &mut ViewAssets,
+    ) -> Vec<String> {
         let mut found = Vec::new();
-        for (path, index) in entries {
+        for entry in entries {
+            if self.entries.contains_key(entry) {
+                continue;
+            }
+            let (path, index) = entry;
             let key = match tile_key(path, *index) {
                 Ok(k) => k,
                 Err(m) => {
                     bevy::log::warn!(target: "d2_asset_fallback", "{m}");
-                    found.push(m);
+                    found.push(m.clone());
+                    self.entries.insert(entry.clone(), Err(m));
                     continue;
                 }
             };
-            if self.blocks.contains_key(&key) || self.failed.contains_key(&key) {
+            if let Some(meta) = self
+                .entries
+                .values()
+                .find_map(|r| r.as_ref().ok().filter(|m| m.key == key).cloned())
+            {
+                self.entries.insert(entry.clone(), Ok(meta));
+                continue;
+            }
+            if let Some(m) = self.failed.get(&key).cloned() {
+                self.entries.insert(entry.clone(), Err(m));
                 continue;
             }
             let loaded = self
@@ -124,32 +152,62 @@ impl TileAssets {
                 });
             match loaded {
                 Ok((blocks, grids)) => {
-                    self.grids.insert(key.clone(), grids);
-                    self.blocks.insert(key, blocks);
+                    self.entries.insert(
+                        entry.clone(),
+                        Ok(TileMeta {
+                            key,
+                            blocks: Arc::from(blocks),
+                            grids: Arc::from(grids),
+                        }),
+                    );
                 }
                 Err(m) => {
-                    // A parsed blank tile has no image to draw. It is not
-                    // a missing asset, and synthetic maps use these tiles.
                     if m != "the tile has no blocks" {
                         bevy::log::warn!(target: "d2_asset_fallback", asset = %archive_name(path), "{m}");
                     }
                     let m = format!("{} tile {index}: {m}", archive_name(path));
                     found.push(m.clone());
-                    self.failed.insert(key, m);
+                    self.failed.insert(key, m.clone());
+                    self.entries.insert(entry.clone(), Err(m));
                 }
             }
         }
         found
     }
 
+    pub fn entry_meta(&self, entry: &Dt1Entry) -> Option<&TileMeta> {
+        self.entries.get(entry).and_then(|r| r.as_ref().ok())
+    }
+
+    pub(super) fn entry_failure(&self, entry: &Dt1Entry) -> Option<&str> {
+        self.entries
+            .get(entry)
+            .and_then(|r| r.as_ref().err().map(String::as_str))
+    }
+
     /// The grid coordinates of a resident entry's blocks, in block order.
     pub fn grids(&self, key: &FrameSetKey) -> Option<&[(u8, u8)]> {
-        self.grids.get(key).map(Vec::as_slice)
+        self.entries.values().find_map(|r| {
+            r.as_ref()
+                .ok()
+                .filter(|m| &m.key == key)
+                .map(|m| m.grids.as_ref())
+        })
+    }
+
+    /// The frame-set key of `entry`.
+    pub fn key(&self, entry: &Dt1Entry) -> Result<FrameSetKey, String> {
+        match self.entries.get(entry) {
+            Some(Ok(meta)) => Ok(meta.key.clone()),
+            _ => tile_key(&entry.0, entry.1),
+        }
     }
 
     /// The blocks of a resident entry; `None` when it is not resident.
-    pub fn blocks(&self, key: &FrameSetKey) -> Option<&[BlockRect]> {
-        self.blocks.get(key).map(Vec::as_slice)
+    pub fn blocks(&self, key: &FrameSetKey) -> Option<&Arc<[BlockRect]>> {
+        self.entries
+            .values()
+            .find_map(|r| r.as_ref().ok().filter(|m| &m.key == key).map(|m| &m.blocks))
     }
 
     /// Why an entry is not resident, if it failed.

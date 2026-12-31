@@ -2,7 +2,7 @@
 //!
 //! [`Dc6::parse`] takes the bytes of a `.dc6` file from the player's game data
 //! and returns the header plus every frame decoded to palette indices (0 is
-//! transparent). UI, item, font and effect rendering in D2RUST draw from the
+//! transparent). UI, item, font and effect rendering in D2Gamma draw from the
 //! decoded frames.
 //!
 //! A file is a 24-byte little-endian header, then a table of `u32` frame

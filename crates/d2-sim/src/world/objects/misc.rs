@@ -23,6 +23,9 @@ pub const PORTAL_HOSTILE_DELAY: u32 = 5000;
 /// Town portal and permanent portal classes (§12).
 pub const TOWN_PORTAL_CLASS: u16 = 59;
 pub const PERMANENT_PORTAL_CLASS: u16 = 60;
+/// The portal in Tal Rasha's true tomb, and the level it leads to.
+pub const LAIR_PORTAL_CLASS: u16 = 100;
+const DURIELS_LAIR: u32 = 73;
 /// The arrival free-point mask (§12 rule 10).
 pub const PORTAL_SPOT_MASK: u32 = 0x1C09;
 /// State 102 duration (§12 rule 13).
@@ -406,6 +409,41 @@ fn portal_travel<W: ObjectHost>(
     // Rule 13.
     let expire = w.frame() + w.tick_rate().ticks(JUST_PORTALED_FRAMES);
     w.just_portaled(p, expire);
+    Ok(0)
+}
+
+/// Operate 43: a portal that only leads one way. The tomb's portal goes to
+/// Duriel's lair, the rift to the level stored on it. No owner, party or
+/// combat test, and the portal keeps its mode.
+pub fn one_way_portal<W: ObjectHost>(
+    ctl: &mut ObjectControl,
+    w: &mut W,
+    op: &Operate,
+) -> Result<i32, ObjectError> {
+    let Some(p) = op
+        .operator
+        .filter(|&p| matches!(w.operator(p), Operator::Player(_)))
+    else {
+        return Err(ObjectError::PortalOperator);
+    };
+    let dest = match op.class {
+        LAIR_PORTAL_CLASS => DURIELS_LAIR,
+        _ => ctl.get(op.object)?.destination(),
+    };
+    if !w.may_enter(p, dest) {
+        return Ok(refuse(w, p));
+    }
+    ctl.get_mut(op.object)?.portal_flags |= 5;
+    let (room, x, y) = w
+        .level_spawn_point(dest)
+        .ok_or(ObjectError::NoPortalDestination(op.object))?;
+    let size = w.player_size(p);
+    let Some((room, x, y)) = w.free_point(room, x, y, size, PORTAL_SPOT_MASK) else {
+        return Ok(0);
+    };
+    if !w.place_unit(p, room, x, y) {
+        return Err(ObjectError::PortalPlacement(p));
+    }
     Ok(0)
 }
 

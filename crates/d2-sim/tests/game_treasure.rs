@@ -1,4 +1,4 @@
-//! Checks D2RUST treasure-class construction, lookup, drop quality and
+//! Checks D2Gamma treasure-class construction, lookup, drop quality and
 //! walking against expected vectors and the player's tables. Sweeps check
 //! every treasure class, monster treasure-class reference and item quality.
 //! Data is loaded from the install in `D2_GAME_DIR` at run time.

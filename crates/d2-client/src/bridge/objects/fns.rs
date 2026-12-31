@@ -339,7 +339,7 @@ fn period_mode(cx: &mut Cx<'_>, m: u32) -> Result<(), HandlerError> {
 }
 
 /// The 500 ms re-arm of `ClientFn` 14 and 15: T := `GetTickCount` +
-/// 500 (a second read, edge case 8; D2RUST: the update's one `now`).
+/// 500 (a second read, edge case 8; D2Gamma: the update's one `now`).
 fn rearm_500(cx: &mut Cx<'_>) -> Result<(), HandlerError> {
     let now = cx.now();
     cx.u()?.interact_ms = now.wrapping_add(500);

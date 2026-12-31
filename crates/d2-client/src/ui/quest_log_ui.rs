@@ -7,7 +7,7 @@
 //! Opening the log (`Q`) asks the server for the quest data with C→S 0x40; the
 //! answer (0x28 type 6, 0x50, 0x52) fills the state.
 //!
-//! D2RUST's own, unverified (the open function, the slot
+//! D2Gamma's own, unverified (the open function, the slot
 //! positions and the cel layout are not settled): C→S 0x40 on every open; the
 //! act tab is the loaded act; slots on a 3 × 2 grid; the text is one line
 //! (no wrap at 270 px, no measure); the just-completed animation and its
@@ -342,7 +342,7 @@ impl Panel for QuestLogUi {
         None
     }
 
-    /// D2RUST's own, unverified: a press inside the slot's frame selects it;
+    /// D2Gamma's own, unverified: a press inside the slot's frame selects it;
     /// the panel takes every press inside its rectangle.
     fn event(&mut self, e: UiEvent, ctx: &UiCtx) -> UiResponse {
         let (press, at) = match e {

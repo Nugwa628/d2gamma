@@ -265,7 +265,19 @@ impl<'a, H: LifecycleHooks, R: NpcRest + QuestRest + PlayerQuestsRef> NpcWorld
         self.rest.pet(player, kind, arg)
     }
     fn pets(&self, player: UnitId) -> Vec<UnitId> {
-        self.rest.pets(player)
+        let mut out = Vec::new();
+        if let Some(merc) = self.hireling_pet(player, false) {
+            out.push(merc);
+        }
+        for pet in self.econ.hooks.player_pets(self.econ.game, player) {
+            if !out.contains(&pet) {
+                out.push(pet);
+            }
+        }
+        if out.is_empty() {
+            return self.rest.pets(player);
+        }
+        out
     }
 
     // ---- stats and states
@@ -399,9 +411,19 @@ impl<'a, H: LifecycleHooks, R: NpcRest + QuestRest + PlayerQuestsRef> NpcWorld
         act1::imbue_granted(ctl, &mut w, player);
     }
     fn socket_granted(&mut self, player: UnitId) {
+        if self.rest.quests_ref(player).is_some() {
+            let (ctl, mut w) = self.quest_world();
+            quests::act5::q1::socket_reward(ctl, &mut w, player);
+            return;
+        }
         self.rest.socket_granted(player);
     }
     fn personalize_granted(&mut self, player: UnitId) {
+        if self.rest.quests_ref(player).is_some() {
+            let (_, mut w) = self.quest_world();
+            quests::act5::q4::personalize_reward(&mut w, player);
+            return;
+        }
         self.rest.personalize_granted(player);
     }
     /// `QuestControl::act_completion` takes the NPC's class; `level` and
@@ -427,14 +449,19 @@ impl<'a, H: LifecycleHooks, R: NpcRest + QuestRest + PlayerQuestsRef> NpcWorld
 
     // ---- player
 
-    /// The stat reset. TODO(wiring): not yet run through
-    /// `combat::vitals::reset_stats`: the desk holds no `VitalsTables`,
-    /// and the skill reset that runs just before it has no d2-sim body
-    /// yet; both stay on the rest.
     fn reset_stats(&mut self, player: UnitId) {
+        let e = &mut *self.econ;
+        let mut sim = crate::units::hooks::Sim {
+            game: &mut *e.game,
+            units: &mut *e.units,
+            stats: &mut *e.stats,
+            data: e.data,
+        };
+        if e.hooks.reset_player_stats(&mut sim, player) {
+            return;
+        }
         self.rest.reset_stats(player);
     }
-    /// A mod game's skill reset first; D2RUST's own when it has none.
     fn reset_skills(&mut self, player: UnitId) {
         let e = &mut *self.econ;
         let mut sim = crate::units::hooks::Sim {
@@ -443,13 +470,13 @@ impl<'a, H: LifecycleHooks, R: NpcRest + QuestRest + PlayerQuestsRef> NpcWorld
             stats: &mut *e.stats,
             data: e.data,
         };
-        if e.hooks.mod_respec(&mut sim, player) {
+        if e.hooks.mod_respec(&mut sim, player) || e.hooks.reset_player_skills(&mut sim, player) {
             return;
         }
         self.rest.reset_skills(player);
     }
     fn respec_sound(&mut self, player: UnitId) {
-        self.rest.respec_sound(player);
+        let _ = crate::units::sound::queue_sound(&mut *self.econ.game, player, 2, Some(player));
     }
     fn player_name(&self, player: UnitId) -> Vec<u8> {
         self.rest.player_name(player)
@@ -509,7 +536,14 @@ impl<'a, H: LifecycleHooks, R: NpcRest + QuestRest + PlayerQuestsRef> NpcWorld
         }
     }
     fn put_back(&mut self, player: UnitId, item: UnitId) {
-        self.rest.put_back(player, item);
+        match self.inv.as_deref_mut() {
+            Some(v) => {
+                if !v.drop_cursor(&mut *self.econ, player, item) {
+                    self.rest.put_back(player, item);
+                }
+            }
+            None => self.rest.put_back(player, item),
+        }
     }
     fn remove_cursor_item(&mut self, player: UnitId, item: UnitId) -> bool {
         match self.inv.as_deref_mut() {
@@ -517,8 +551,16 @@ impl<'a, H: LifecycleHooks, R: NpcRest + QuestRest + PlayerQuestsRef> NpcWorld
             None => self.rest.remove_cursor_item(player, item),
         }
     }
+    fn free_removed(&mut self, item: UnitId) {
+        if let Some(v) = self.inv.as_deref_mut() {
+            v.free_item(&mut *self.econ, item);
+        }
+    }
     fn duplicate(&mut self, player: UnitId, item: UnitId) -> Option<UnitId> {
-        self.rest.duplicate(player, item)
+        match self.inv.as_deref_mut() {
+            Some(v) => v.duplicate(&mut *self.econ, item),
+            None => self.rest.duplicate(player, item),
+        }
     }
     fn create_imbued(&mut self, player: UnitId, input: UnitId, mods: &ImbueMods) -> Option<UnitId> {
         if self.inv.is_none() {
@@ -554,17 +596,33 @@ impl<'a, H: LifecycleHooks, R: NpcRest + QuestRest + PlayerQuestsRef> NpcWorld
         }
     }
     fn personal_name(&self, item: UnitId) -> Vec<u8> {
+        if let Some(i) = self.econ.items.get(item) {
+            let len = i.name.iter().position(|&b| b == 0).unwrap_or(i.name.len());
+            if len > 0 {
+                return i.name[..len].to_vec();
+            }
+        }
         self.rest.personal_name(item)
     }
     fn set_personal_name(&mut self, item: UnitId, name: &[u8]) {
+        if let Some(i) = self.econ.items.get_mut(item) {
+            i.name = [0; 16];
+            let n = name
+                .iter()
+                .position(|&b| b == 0)
+                .unwrap_or(name.len())
+                .min(15);
+            i.name[..n].copy_from_slice(&name[..n]);
+            return;
+        }
         self.rest.set_personal_name(item, name);
     }
     fn place_or_drop(&mut self, player: UnitId, item: UnitId) {
         match self.inv.as_deref_mut() {
-            // D2RUST's own, unverified: with no free spot the item stays on
-            // the cursor (the ground drop near the player is unwired).
             Some(v) => {
-                if !v.place(&mut *self.econ, player, item) {
+                if !v.place(&mut *self.econ, player, item)
+                    && !v.drop_near(&mut *self.econ, player, item)
+                {
                     self.rest.place_or_drop(player, item);
                 }
             }
@@ -641,5 +699,499 @@ impl<'a, H: LifecycleHooks, R: NpcRest + QuestRest + PlayerQuestsRef> NpcWorld
     /// Revives a dead mercenary.
     fn revive_mercenary(&mut self, player: UnitId, merc: UnitId) {
         self.hireling_revive(player, merc);
+    }
+}
+
+#[cfg(test)]
+mod respec_tests {
+    use super::*;
+    use crate::units::hooks::{Sim, UnitHooks};
+    use crate::wiring::economy::Economy;
+    use crate::wiring::interaction::tests::{Rest, World};
+
+    #[derive(Default)]
+    struct RespecHooks {
+        skills: Vec<UnitId>,
+        stats: Vec<UnitId>,
+    }
+
+    impl crate::stats::StatHost for RespecHooks {}
+    impl UnitHooks for RespecHooks {}
+    impl LifecycleHooks for RespecHooks {
+        fn reset_player_skills(&mut self, _: &mut Sim<'_>, player: UnitId) -> bool {
+            self.skills.push(player);
+            true
+        }
+        fn reset_player_stats(&mut self, _: &mut Sim<'_>, player: UnitId) -> bool {
+            self.stats.push(player);
+            true
+        }
+    }
+
+    #[test]
+    fn desk_respec_routes_skills_stats_and_sound() {
+        let mut w = World::new(false);
+        let p = w.spawn(UnitType::Player, 4);
+        let mut hooks = RespecHooks::default();
+        let mut rest = Rest::default();
+        {
+            let mut econ = Economy {
+                game: &mut w.game,
+                units: &mut w.units,
+                stats: &mut w.stats,
+                data: &w.data,
+                hooks: &mut hooks,
+                fields: &mut w.fields,
+                tables: &w.tables,
+                items: &mut w.items,
+            };
+            let mut desk = Desk {
+                econ: &mut econ,
+                quests: &mut w.quests,
+                vendor_tables: &w.vendor_tables,
+                state: &mut w.state,
+                rest: &mut rest,
+                now: 0,
+                inv: None,
+            };
+            desk.reset_skills(p);
+            desk.reset_stats(p);
+            desk.respec_sound(p);
+        }
+        assert_eq!(hooks.skills, [p]);
+        assert_eq!(hooks.stats, [p]);
+        assert_eq!(
+            w.game.sounds.get(p),
+            Some(crate::units::sound::SoundSlot {
+                event: 2,
+                target: Some(p),
+            })
+        );
+        assert!(rest.log.is_empty());
+    }
+
+    struct PetHooks {
+        pets: Vec<UnitId>,
+    }
+
+    impl crate::stats::StatHost for PetHooks {}
+    impl UnitHooks for PetHooks {}
+    impl LifecycleHooks for PetHooks {
+        fn player_pets(&self, _: &crate::game::Game, _: UnitId) -> Vec<UnitId> {
+            self.pets.clone()
+        }
+    }
+
+    #[test]
+    fn healer_heals_mercenary_and_summoned_pet() {
+        use crate::wiring::interaction::tests::{msg, st, S_CURABLE};
+        use crate::world::hirelings::PetNode;
+        use crate::world::npc::class;
+
+        let mut w = World::new(true);
+        let p = w.spawn(UnitType::Player, 2);
+        let npc = w.npc(class::AKARA);
+        let merc = w.spawn(UnitType::Monster, 338);
+        let pet = w.spawn(UnitType::Monster, 289);
+        w.set(
+            p,
+            &[
+                (st::MAXHP, 25600),
+                (st::LIFE, 25600),
+                (st::MAXMANA, 5120),
+                (st::MANA, 5120),
+                (st::MAXSTAMINA, 7680),
+                (st::STAMINA, 7680),
+            ],
+        );
+        for u in [merc, pet] {
+            w.set(u, &[(st::MAXHP, 25600), (st::LIFE, 2560)]);
+            let g = w.guid(u);
+            for s in [2u16, S_CURABLE] {
+                let l = w.stats.alloc(0, 0, 1, g);
+                w.stats.set_state(l, u32::from(s));
+                w.stats.attach(&mut w.hooks, u, l, true);
+                w.stats.toggle_state(u, u32::from(s), true);
+            }
+        }
+        let mguid = w.guid(merc);
+        w.state.hirelings.list_mut(p).nodes.push(PetNode {
+            dead: false,
+            guid: mguid,
+            seed: 1,
+            name: 1,
+            id: 1,
+        });
+        let mut hooks = PetHooks { pets: vec![pet] };
+        let talk = msg(0x13, &[1, w.guid(npc)]);
+        let open = msg(0x2F, &[1, w.guid(npc)]);
+        {
+            let mut econ = Economy {
+                game: &mut w.game,
+                units: &mut w.units,
+                stats: &mut w.stats,
+                data: &w.data,
+                hooks: &mut hooks,
+                fields: &mut w.fields,
+                tables: &w.tables,
+                items: &mut w.items,
+            };
+            let mut desk = Desk {
+                econ: &mut econ,
+                quests: &mut w.quests,
+                vendor_tables: &w.vendor_tables,
+                state: &mut w.state,
+                rest: &mut w.rest,
+                now: 0,
+                inv: None,
+            };
+            assert_eq!(w.ctl.interact(&mut desk, p, &talk), Ok(Some(0)));
+            assert_eq!(w.ctl.chat_open(&mut desk, p, &open), 0);
+        }
+        for u in [merc, pet] {
+            assert_eq!(w.stat(u, st::LIFE), w.stats.max_life(u));
+            let r = w.stats.unit_list(u).unwrap();
+            assert!(w.stats.list_of_state(r, 2).is_none());
+            assert!(w.stats.list_of_state(r, u32::from(S_CURABLE)).is_none());
+        }
+    }
+}
+
+#[cfg(test)]
+mod service_tests {
+    use super::*;
+    use crate::items::bitstream::Isc;
+    use crate::items::inventory::tables::{GridRec, InvItemRec, InvTables, InvTypeRec};
+    use crate::items::inventory::UnitKind;
+    use crate::items::{flag, stat as istat, ty, ItemRequest};
+    use crate::wiring::economy::{Economy, ItemSpawn};
+    use crate::wiring::interaction::npc_items::{NpcInv, NpcInventory};
+    use crate::wiring::interaction::tests::{msg, World};
+    use crate::wiring::inventory::tests::Rest as InvRestStub;
+    use crate::wiring::inventory::InvState;
+    use crate::world::npc::{class, service_result};
+    use d2_data::tables::{Monstats, Record};
+
+    struct ServiceFx {
+        w: World,
+        room: crate::units::RoomId,
+        inv_tables: InvTables,
+        inv_state: InvState,
+        inv_rest: InvRestStub,
+        player: UnitId,
+    }
+
+    impl ServiceFx {
+        fn new(grid_w: u8, grid_h: u8) -> Self {
+            let mut w = World::new(true);
+            w.rest.item_format = 101;
+            let need = usize::from(class::DREHYA) + 1;
+            w.data.monsters.resize(
+                need,
+                crate::units::hooks::MonsterInfo {
+                    enabled: true,
+                    aidel: [15, 15, 15],
+                    moves: 0,
+                    mode_chart: false,
+                },
+            );
+            let mut monstats = vec![Monstats::decode(&[0u8; Monstats::SIZE]); need];
+            for c in [class::CHARSI, class::LARZUK, class::DREHYA] {
+                monstats[usize::from(c)].npc = true;
+                monstats[usize::from(c)].interact = true;
+            }
+            w.ctl = crate::world::npc::NpcControl::new(
+                &monstats,
+                Vec::new(),
+                true,
+                0,
+                &mut w.fields.seed,
+            )
+            .unwrap();
+            w.tables.items[0].gemsockets = 2;
+            w.tables.items[0].hasinv = 1;
+            w.tables.items[0].invwidth = 2;
+            w.tables.items[0].invheight = 2;
+            w.tables.items[0].bitfield1 = 1;
+            w.tables.items[0].nameable = 1;
+            w.tables.itemratio[0].version = 1;
+            let helm = usize::from(ty::HELM);
+            w.tables.itemtypes[helm].maxsock1 = 2;
+            w.tables.itemtypes[helm].maxsock25 = 2;
+            w.tables.itemtypes[helm].maxsock40 = 2;
+            w.tables.itemtypes[helm].body = 1;
+            let affix = |group: i32| crate::items::tables::AffixRec {
+                version: 100,
+                spawnable: 1,
+                rare: 1,
+                level: 1,
+                frequency: 1,
+                group,
+                itype: [ty::HELM as i16, 0, 0, 0, 0, 0, 0],
+                ..Default::default()
+            };
+            w.tables.magic = vec![affix(1), affix(2)];
+            w.tables.n_suffix = 1;
+            w.tables.n_prefix = 1;
+            w.tables.rare = vec![
+                crate::items::tables::RareRec {
+                    itype: [ty::HELM as i16, 0, 0, 0, 0, 0, 0],
+                    ..Default::default()
+                };
+                2
+            ];
+            w.tables.n_rare_suffix = 1;
+            let mut isc = vec![Isc::default(); 256];
+            let bits = |b: u8, add: u32| Isc {
+                valshift: 0,
+                save_bits: b,
+                save_add: add,
+                save_param_bits: 0,
+            };
+            isc[usize::from(istat::ARMORCLASS)] = bits(11, 10);
+            isc[usize::from(istat::DURABILITY)] = bits(9, 0);
+            isc[usize::from(istat::MAXDURABILITY)] = bits(8, 0);
+            isc[usize::from(istat::NUMSOCKETS)] = bits(4, 0);
+            w.tables.isc = isc;
+            w.game.lists.ensure_act(0).unwrap();
+            let room = w.game.lists.create_room(0).unwrap();
+            let player = w.spawn(UnitType::Player, 0);
+            w.game.lists.room_insert(player, room).unwrap();
+            let mut inv_tables = InvTables {
+                grids: vec![
+                    GridRec {
+                        grid_x: grid_w,
+                        grid_y: grid_h,
+                    };
+                    16
+                ],
+                belts: vec![12; 14],
+                items: vec![
+                    InvItemRec {
+                        code: *b"cap ",
+                        type_: ty::HELM as i16,
+                        invwidth: 2,
+                        invheight: 2,
+                        ..InvItemRec::default()
+                    },
+                    InvItemRec {
+                        code: *b"gld ",
+                        type_: ty::GOLD as i16,
+                        invwidth: 1,
+                        invheight: 1,
+                        ..InvItemRec::default()
+                    },
+                ],
+                itemtypes: vec![InvTypeRec::default(); 64],
+                equiv: w.tables.equiv.clone(),
+                ..InvTables::default()
+            };
+            inv_tables.itemtypes[helm].body = 1;
+            inv_tables.itemtypes[helm].bodyloc1 = 1;
+            let mut inv_state = InvState::default();
+            let pguid = w.guid(player);
+            inv_state.add_inventory(player, UnitKind::Player { class: 0 }, pguid);
+            Self {
+                w,
+                room,
+                inv_tables,
+                inv_state,
+                inv_rest: InvRestStub::default(),
+                player,
+            }
+        }
+
+        fn cursor_cap(&mut self) -> UnitId {
+            let mut econ = Economy {
+                game: &mut self.w.game,
+                units: &mut self.w.units,
+                stats: &mut self.w.stats,
+                data: &self.w.data,
+                hooks: &mut self.w.hooks,
+                fields: &mut self.w.fields,
+                tables: &self.w.tables,
+                items: &mut self.w.items,
+            };
+            let mut rq = ItemRequest {
+                item: 0,
+                ilvl: 10,
+                format: 101,
+                quality: 2,
+                flags2: crate::items::req::NEVER_ETHEREAL | crate::items::req::NO_SOCKETS,
+                ..ItemRequest::default()
+            };
+            let u = econ
+                .create_item(
+                    &mut rq,
+                    false,
+                    ItemSpawn {
+                        room: None,
+                        mode: 4,
+                        init_flags: 1,
+                    },
+                )
+                .unwrap();
+            let mut d = crate::wiring::inventory::InvDesk::new(
+                &mut econ,
+                &self.inv_tables,
+                &mut self.inv_state,
+                &mut self.inv_rest,
+            );
+            let p = d.owner_of(self.player).unwrap();
+            let g = d.guid_of(u);
+            crate::items::moves::handlers::load_to_cursor(&mut d, p, g);
+            u
+        }
+
+        fn run_service(&mut self, npc_class: u16, item: UnitId) {
+            let npc = self.w.npc(npc_class);
+            let talk = msg(0x13, &[1, self.w.guid(npc)]);
+            let act = msg(0x38, &[0, self.w.guid(npc), self.w.guid(item)]);
+            let mut econ = Economy {
+                game: &mut self.w.game,
+                units: &mut self.w.units,
+                stats: &mut self.w.stats,
+                data: &self.w.data,
+                hooks: &mut self.w.hooks,
+                fields: &mut self.w.fields,
+                tables: &self.w.tables,
+                items: &mut self.w.items,
+            };
+            let mut inv = NpcInv {
+                tables: &self.inv_tables,
+                state: &mut self.inv_state,
+                rest: &mut self.inv_rest,
+            };
+            let mut desk = Desk {
+                econ: &mut econ,
+                quests: &mut self.w.quests,
+                vendor_tables: &self.w.vendor_tables,
+                state: &mut self.w.state,
+                rest: &mut self.w.rest,
+                now: 0,
+                inv: Some(&mut inv as &mut dyn NpcInventory<_>),
+            };
+            assert_eq!(
+                self.w.ctl.interact(&mut desk, self.player, &talk),
+                Ok(Some(0))
+            );
+            assert_eq!(self.w.ctl.menu_action(&mut desk, self.player, &act), Ok(0));
+        }
+    }
+
+    #[test]
+    fn larzuk_sockets_normal_item_and_claims_reward() {
+        let mut fx = ServiceFx::new(10, 4);
+        fx.w.rest.quests.get_mut(&fx.player).unwrap().flags[0].set(35, 1);
+        let cap = fx.cursor_cap();
+        fx.run_service(class::LARZUK, cap);
+
+        let npc_guid = fx
+            .w
+            .rest
+            .sent
+            .iter()
+            .find_map(|(_, m)| (m[0] == 0x27).then(|| u32::from_le_bytes([m[2], m[3], m[4], m[5]])))
+            .unwrap();
+        assert!(fx
+            .w
+            .rest
+            .sent
+            .iter()
+            .any(|(_, m)| *m == service_result(npc_guid, 6)));
+        assert_eq!(fx.inv_state.cursor_of(fx.player), None);
+        assert!(fx.w.items.get(cap).is_none());
+        let items = fx.inv_state.items_of(fx.player);
+        assert_eq!(items.len(), 1);
+        let out = items[0];
+        assert_ne!(fx.w.items.get(out).unwrap().flags & flag::SOCKETED, 0);
+        assert_eq!(fx.w.stats.unit_total(out, istat::NUMSOCKETS, 0), 2);
+        let q = fx.w.rest.quests[&fx.player].flags[0];
+        assert!(q.get(35, 0) && !q.get(35, 1));
+    }
+
+    #[test]
+    fn anya_personalizes_item_and_claims_reward() {
+        let mut fx = ServiceFx::new(10, 4);
+        fx.w.rest.quests.get_mut(&fx.player).unwrap().flags[0].set(38, 1);
+        let cap = fx.cursor_cap();
+        fx.run_service(class::DREHYA, cap);
+
+        let npc_guid = fx
+            .w
+            .rest
+            .sent
+            .iter()
+            .find_map(|(_, m)| (m[0] == 0x27).then(|| u32::from_le_bytes([m[2], m[3], m[4], m[5]])))
+            .unwrap();
+        assert!(fx
+            .w
+            .rest
+            .sent
+            .iter()
+            .any(|(_, m)| *m == service_result(npc_guid, 6)));
+        assert_eq!(fx.inv_state.cursor_of(fx.player), None);
+        assert!(fx.w.items.get(cap).is_none());
+        let items = fx.inv_state.items_of(fx.player);
+        assert_eq!(items.len(), 1);
+        let out = items[0];
+        let data = fx.w.items.get(out).unwrap();
+        assert_ne!(data.flags & flag::PERSONALIZED, 0);
+        assert_eq!(&data.name[..7], b"tester\0");
+        let q = fx.w.rest.quests[&fx.player].flags[0];
+        assert!(q.get(38, 0) && !q.get(38, 1));
+    }
+
+    #[test]
+    fn charsi_imbue_with_full_backpack_drops_item_on_ground() {
+        let mut fx = ServiceFx::new(1, 1);
+        fx.w.rest.quests.get_mut(&fx.player).unwrap().flags[0].set(3, 1);
+        let cap = fx.cursor_cap();
+        fx.run_service(class::CHARSI, cap);
+
+        let npc_guid = fx
+            .w
+            .rest
+            .sent
+            .iter()
+            .find_map(|(_, m)| (m[0] == 0x27).then(|| u32::from_le_bytes([m[2], m[3], m[4], m[5]])))
+            .unwrap();
+        assert!(fx
+            .w
+            .rest
+            .sent
+            .iter()
+            .any(|(_, m)| *m == service_result(npc_guid, 6)));
+        assert!(fx.inv_state.items_of(fx.player).is_empty());
+        assert_eq!(fx.inv_state.dropped.len(), 1);
+        let dropped = *fx.inv_state.dropped.iter().next().unwrap();
+        assert_eq!(fx.w.units.get(dropped).unwrap().mode, 3);
+        assert_eq!(fx.w.game.lists.unit(dropped).unwrap().room(), Some(fx.room));
+        assert_eq!(fx.w.items.get(dropped).unwrap().quality, 6);
+    }
+
+    #[test]
+    fn refused_npc_service_drops_cursor_item_on_ground() {
+        let mut fx = ServiceFx::new(10, 4);
+        let cap = fx.cursor_cap();
+        fx.run_service(class::LARZUK, cap);
+
+        let npc_guid = fx
+            .w
+            .rest
+            .sent
+            .iter()
+            .find_map(|(_, m)| (m[0] == 0x27).then(|| u32::from_le_bytes([m[2], m[3], m[4], m[5]])))
+            .unwrap();
+        assert!(fx
+            .w
+            .rest
+            .sent
+            .iter()
+            .any(|(_, m)| *m == service_result(npc_guid, 7)));
+        assert_eq!(fx.inv_state.cursor_of(fx.player), None);
+        assert!(fx.inv_state.dropped.contains(&cap));
+        assert_eq!(fx.w.units.get(cap).unwrap().mode, 3);
+        assert_eq!(fx.w.game.lists.unit(cap).unwrap().room(), Some(fx.room));
     }
 }

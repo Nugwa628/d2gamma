@@ -3,7 +3,7 @@
 //! same final state as the uninterrupted run.
 //!
 //! The synthetic part runs in CI; the real-data part is `#[ignore]` and
-//! prints the dev PC measurements (cold start, warm fork, save/restore).
+//! prints the checkpoint measurements (cold start, warm fork, save/restore).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -61,23 +61,7 @@ fn state_end(out: &Path) -> String {
 
 fn install(dir: &Path) {
     let mut data = test_fixtures::play::playable();
-    for name in [
-        "invchar6",
-        "800borderframe",
-        "goldcoinbtn",
-        "buysellbtn",
-        "inv_armor",
-        "inv_belt",
-        "inv_boots",
-        "inv_helm_glove",
-        "inv_ring_amulet",
-        "inv_weapons",
-    ] {
-        data.stored.push((
-            format!(r"data\global\ui\panel\{name}.dc6"),
-            test_fixtures::play::stand_in_dc6(),
-        ));
-    }
+    crate::app_support::add_play_art(&mut data.stored);
     test_fixtures::cache::copy_install(Path::new(env!("CARGO_TARGET_TMPDIR")), dir, &data)
         .expect("the synthetic install builds");
 }
@@ -130,11 +114,11 @@ fn a_checkpoint_restores_and_a_chained_tail_matches_the_uninterrupted_run() {
     check_a_boundary(&dir, "synthetic");
 }
 
-/// Dev PC numbers for the game explorer's G2: cold start (data load per
+/// Measured numbers for the game explorer's G2: cold start (data load per
 /// case), warm fork (one session), checkpoint save/restore time and size.
 #[test]
 #[ignore = "real data: needs D2_GAME_DIR"]
-fn devpc_checkpoint_measurements() {
+fn checkpoint_measurements() {
     let dir = PathBuf::from(std::env::var_os("D2_GAME_DIR").expect("D2_GAME_DIR"));
     let root = scratch("measure");
     let s = Scenario::parse(SCRIPT).unwrap();

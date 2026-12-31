@@ -144,7 +144,7 @@ pub struct ClientObjects {
     pub multishot_guard: std::collections::BTreeSet<UnitKey>,
     /// `Selectable0`–`7` by object class: the hover pick skips an object
     /// whose current mode is not selectable (the "Dummy" markers under
-    /// town NPCs). D2RUST's own, unverified; empty: all picked.
+    /// town NPCs). D2Gamma's own, unverified; empty: all picked.
     pub selectable: Vec<[u8; 8]>,
     /// The hover layer test of each object class,
     /// from its `objects.txt` row; empty: no layer test.
@@ -234,8 +234,12 @@ pub enum ObjFx {
     SkillStart { player: UnitKey, record: [i32; 7] },
     /// U flag `+0xC4 |= bits` (`OrderFlag2`: 0x100000, generic step).
     FlagOr { unit: ObjUnit, bits: u32 },
-    /// The `Parm7` sound call with (U, id, 4).
-    Parm7Sound { unit: ObjUnit, id: u32 },
+    /// Spawn up to `count` client-only critters of `class` around `unit`.
+    SpawnCritters {
+        unit: ObjUnit,
+        class: u32,
+        count: u8,
+    },
     /// The collision call on U.
     Collision { unit: ObjUnit },
 }
@@ -583,8 +587,12 @@ fn end_of_mode_1(cx: &mut Cx<'_>, class: u32) -> Result<(), HandlerError> {
         });
     }
     if cx.row.parm7 != 0 {
-        let id = if cx.row.parm7 == 0xFF { 0x153 } else { 0x97 };
-        cx.fx(ObjFx::Parm7Sound { unit, id });
+        let class = if cx.row.parm7 == 0xFF { 0x153 } else { 0x97 };
+        cx.fx(ObjFx::SpawnCritters {
+            unit,
+            class,
+            count: 4,
+        });
     }
     cx.u()?.frame = i32::from(cx.row.start[2]) * 256;
     cx.refresh()?;
@@ -832,7 +840,7 @@ pub fn unit_distance_at(a: (u16, u16), size_a: i32, b: (u16, u16), size_b: i32) 
 /// U gone): no rule reads it as near. The base game has no value for
 /// this case: P is passed with no null test to the distance, which
 /// reads P's type unguarded, so a pass without a local player faults
-/// there. D2RUST reads it as far: a guard for a state the base game
+/// there. D2Gamma reads it as far: a guard for a state the base game
 /// never reaches, with no request.
 pub const NO_LOCAL_DISTANCE: i32 = i32::MAX;
 

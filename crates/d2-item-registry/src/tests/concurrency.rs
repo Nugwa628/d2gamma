@@ -17,7 +17,7 @@ fn db_file(name: &str) -> PathBuf {
 
 fn registry(path: &Path, config: Config) -> (rusqlite::Connection, Registry) {
     let conn = open_file(path).expect("open");
-    let reg = Registry::open(&conn, "d2rust", config).expect("registry");
+    let reg = Registry::open(&conn, "d2gamma", config).expect("registry");
     (conn, reg)
 }
 

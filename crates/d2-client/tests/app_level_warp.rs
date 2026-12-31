@@ -198,7 +198,7 @@ fn clicking_the_cave_entrance_takes_the_player_to_the_den_of_evil() {
         let w = app.world().resource::<BridgeResource>().0.world();
         let (px, py) = w.local().and_then(|p| p.position).expect("player cell");
         let at = moving_to_client(u32::from(px) << 16, u32::from(py) << 16);
-        let cam = Camera::new(FrameSize::D2RUST, OpenMode::NONE, at, (0, 0));
+        let cam = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, at, (0, 0));
         let u = &w.units[&entrance];
         let (l, t, r, b) =
             d2_client::bridge::hover::tile_rect(w, &cam, u).expect("the entrance has a hover box");

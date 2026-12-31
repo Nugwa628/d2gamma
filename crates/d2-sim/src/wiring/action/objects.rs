@@ -224,6 +224,26 @@ pub trait QuestObjectHost<X> {
         let _ = (game, v, unit, call);
         None
     }
+    fn drehya_portal(
+        &mut self,
+        game: &mut Game,
+        v: &mut View<'_, X>,
+        unit: UnitId,
+        call: CainPortalCall,
+    ) -> Option<CainPortalAnswer> {
+        let _ = (game, v, unit, call);
+        None
+    }
+    fn drehya_update(&mut self, game: &mut Game, v: &mut View<'_, X>) {
+        let _ = (game, v);
+    }
+    fn drehya_wait(&self) -> bool {
+        false
+    }
+    fn player_quest_flag(&mut self, player: UnitId, difficulty: u8, quest: u8, flag: u8) -> bool {
+        let _ = (player, difficulty, quest, flag);
+        false
+    }
     /// Whether the NPC's interaction list holds a node, i.e. a player is
     /// talking to it. Default: no.
     fn npc_interacting(&self, npc: UnitId) -> bool {
@@ -245,6 +265,34 @@ pub trait QuestObjectHost<X> {
         itype: i16,
     ) -> bool {
         let _ = (items, player, itype);
+        false
+    }
+    /// Backpack gems (item type 20 on page 0) in inventory walk order.
+    fn backpack_gems(
+        &mut self,
+        items: &crate::wiring::economy::ItemStore,
+        units: &crate::units::record::Units,
+        player: UnitId,
+    ) -> Vec<crate::world::objects::shrines::Gem> {
+        let _ = (items, units, player);
+        Vec::new()
+    }
+    /// Removes `item` from `player`'s inventory and frees it.
+    fn remove_item(&mut self, game: &mut Game, v: &mut View<'_, X>, player: UnitId, item: UnitId) {
+        let _ = (game, v, player, item);
+    }
+    /// Rebuilds scroll and tome skill quantities for `player`.
+    fn recount_tomes(&mut self, game: &mut Game, v: &mut View<'_, X>, player: UnitId) {
+        let _ = (game, v, player);
+    }
+    /// Town portal opened hook (Act V Ancients); returns true if handled.
+    fn portal_opened(&mut self, game: &mut Game, v: &mut View<'_, X>, portal: UnitId) -> bool {
+        let _ = (game, v, portal);
+        false
+    }
+    /// Town portal closed hook (Act V Ancients); returns true if handled.
+    fn portal_closed(&mut self, game: &mut Game, v: &mut View<'_, X>, portal: UnitId) -> bool {
+        let _ = (game, v, portal);
         false
     }
     /// Adds a quest chain link now, inside its caller (monster init, item
@@ -296,6 +344,10 @@ pub trait QuestObjectHost<X> {
     /// here. Default: false.
     fn anya_open_portal(&mut self, game: &mut Game, v: &mut View<'_, X>, unit: UnitId) -> bool {
         let _ = (game, v, unit);
+        false
+    }
+    /// Whether the Chaos Sanctuary seals are all cleared (chain 23).
+    fn chaos_sanctum_cleared(&self) -> bool {
         false
     }
     /// For the host taking its parts back.
@@ -401,7 +453,7 @@ pub struct ObjectView<'a, X> {
 }
 
 /// The Chebyshev distance of two units' path positions (sub-tiles), for
-/// [`Pending::object_preview_range`]. D2RUST's own, unverified.
+/// [`Pending::object_preview_range`]. D2Gamma's own, unverified.
 fn preview_distance<X: Pending>(v: &View<'_, X>, a: UnitId, b: UnitId) -> i32 {
     let (ax, ay) = v.h.path_position(a);
     let (bx, by) = v.h.path_position(b);
@@ -791,6 +843,7 @@ impl<X: Pending> View<'_, X> {
         let r = with_objects(game, self, |ctl, t, w| {
             objects::object_event(ctl, t, w, unit, ev)
         });
+        self.flush_portal_ops(game);
         let Some(run) = r.and_then(|r| log(self, r)) else {
             return;
         };
@@ -862,7 +915,7 @@ impl<X: Pending> View<'_, X> {
         let r = with_objects(game, self, |ctl, t, w| {
             objects::operate_in_range(ctl, t, w, operator, guid)
         })?;
-        self.flush_portal_removals(game);
+        self.flush_portal_ops(game);
         log(self, r)
     }
 
@@ -967,7 +1020,7 @@ impl<X: Pending> View<'_, X> {
             Some(r) => r,
             None => match self.h.x.object_preview_range() {
                 Some(r) => {
-                    // D2RUST's own, unverified: the preview's reach test.
+                    // D2Gamma's own, unverified: the preview's reach test.
                     let d = {
                         let (px, py) = self.h.path_position(player);
                         let (ox, oy) = self.h.path_position(object);
@@ -1181,7 +1234,7 @@ impl<X: Pending> ObjectView<'_, X> {
     /// [`super::ActionHooks::object_drops`] lent out and the object
     /// tables' `levels`; `None`: the game has no drop state. With the
     /// path provider's field (every play game) the spot is the floor
-    /// search; without it (field-less hosts, D2RUST's own) the
+    /// search; without it (field-less hosts, D2Gamma's own) the
     /// start spot as is ([`crate::wiring::economy::StartSpot`]).
     fn with_drops<R>(
         &mut self,
@@ -1222,6 +1275,104 @@ impl<X: Pending> ObjectView<'_, X> {
             ));
         }
         r
+    }
+
+    /// Trap / barrel damage from `object` to `target` (`arg`: 1 fire, 2 lightning, 3 cold, else physical).
+    fn apply_trap_damage(&mut self, object: UnitId, target: UnitId, arg: u32) {
+        let Some(room) = self.room(target) else {
+            return;
+        };
+        if self.v.h.drlg.in_town(self.game, room) {
+            return;
+        }
+        if self
+            .v
+            .units_line_block_point(self.game, target, object, 0x804)
+            .flatten()
+            .is_some()
+        {
+            return;
+        }
+        let obj_dmg = self.object_row(object).map_or(0, |o| u32::from(o.damage));
+        if obj_dmg == 0 {
+            return;
+        }
+        let hp = self
+            .v
+            .stats
+            .unit_total(target, crate::stats::ids::HITPOINTS, 0)
+            .max(0);
+        let min_d = (hp >> 5).max(1) as u32;
+        let max_d = ((hp >> 3) as u32).max(min_d.wrapping_add(1));
+        let lvl = self.v.stats.unit_total(target, crate::stats::ids::LEVEL, 0);
+        let dex = self
+            .v
+            .stats
+            .unit_total(target, crate::stats::ids::DEXTERITY, 0);
+        let ac = self
+            .v
+            .stats
+            .unit_total(target, crate::stats::ids::ARMORCLASS, 0);
+        let dmg = {
+            let Some(seed) = self.v.units.get_mut(object).map(|r| &mut r.seed) else {
+                return;
+            };
+            let base = (seed.roll(lvl >> 2) as i32).wrapping_add(lvl) as u8;
+            let chance = (i32::from(base)
+                .wrapping_sub((dex >> 1).wrapping_mul(5))
+                .wrapping_sub(lvl))
+            .wrapping_mul(2)
+            .wrapping_sub(ac)
+            .wrapping_add(125)
+            .max(65);
+            let hit_roll = seed.step() % 100;
+            if (hit_roll as i32) >= chance {
+                return;
+            }
+            let range = max_d.wrapping_sub(min_d).wrapping_add(256) as i32;
+            let raw = seed.roll(range).wrapping_add(min_d);
+            (obj_dmg.wrapping_mul(raw) / 100) as i32
+        };
+        if dmg == 0 {
+            return;
+        }
+        let mut rec = crate::combat::DamageRecord {
+            result: 1 | if self
+                .v
+                .stats
+                .has_state(target, crate::stats::states::state::UNINTERRUPTABLE)
+            {
+                0
+            } else {
+                4
+            },
+            ..Default::default()
+        };
+        match arg {
+            1 => {
+                rec.fire = dmg;
+                rec.hit_class = 0x20;
+            }
+            2 => {
+                rec.lightning = dmg;
+                rec.hit_class = 0x40;
+            }
+            3 => {
+                rec.cold = dmg;
+                rec.hit_class = 0x30;
+            }
+            _ => {
+                rec.physical = dmg;
+            }
+        }
+        let tables = Arc::clone(&self.v.h.tables);
+        let mut cv = super::combat::CombatView {
+            game: &mut *self.game,
+            v: reborrow(&mut self.v),
+        };
+        crate::combat::damage::totals(&mut cv, &tables.combat, Some(object), target, &mut rec);
+        crate::combat::damage::apply(&mut cv, &tables.combat, object, target, false, &mut rec);
+        super::reaction::reaction(&mut cv, object, target, &mut rec);
     }
 }
 
@@ -1593,6 +1744,22 @@ impl<X: Pending> objects::MechWorld for ObjectView<'_, X> {
             drop_helpers::source_drop(h, sim, d, levels, spots, object, code, quality, -1, false)
         });
     }
+    fn trap_damage_arg(&mut self, object: UnitId, target: UnitId, arg: u32) {
+        self.apply_trap_damage(object, target, arg);
+    }
+    fn warp_through_tile(&mut self, player: UnitId, tile: UnitId) {
+        self.v.h.portals.queue_warp(player, tile);
+    }
+    fn day_period_act1(&self) -> u32 {
+        self.game.lists.act(0).map_or(0, |a| a.environment.kind)
+    }
+    fn recount_tomes(&mut self, player: UnitId) {
+        let Some(mut host) = self.v.h.quest_host.take() else {
+            return;
+        };
+        host.recount_tomes(&mut *self.game, &mut self.v, player);
+        self.v.h.quest_host = Some(host);
+    }
 }
 
 /// The population seams on the act DRLG: the active room seed, the level's
@@ -1651,7 +1818,7 @@ impl<X: Pending> objects::populate::PopulateWorld for ObjectView<'_, X> {
 /// the "inside the room" bound).
 impl<X: Pending> ChestWorld for ObjectView<'_, X> {
     /// The chest drop with the operate record. Without
-    /// the path provider's field (a field-less host, D2RUST's own) the
+    /// the path provider's field (a field-less host, D2Gamma's own) the
     /// free-spot search takes the start spot as is
     /// ([`crate::wiring::economy::StartSpot`]); with it, the floor search.
     fn chest_drop(&mut self, op: &Operate, q: u8) -> Option<UnitId> {
@@ -1717,14 +1884,177 @@ impl<X: Pending> ChestWorld for ObjectView<'_, X> {
     fn unit_class(&self, unit: UnitId) -> Option<u32> {
         self.v.units.get(unit).map(|r| r.class)
     }
-    /// The size of an object (`SizeX`); other units: not read here.
-    fn unit_size(&self, unit: UnitId) -> i32 {
+    fn free_spot(&self, room: RoomId, x: i32, y: i32, mask: u32) -> Option<(RoomId, i32, i32)> {
+        objects::MechWorld::free_point(self, room, x, y, 0, mask)
+    }
+    fn spawn_monster_at_spot(
+        &mut self,
+        room: RoomId,
+        monster: u32,
+        x: i32,
+        y: i32,
+        flag: u32,
+    ) -> Option<UnitId> {
+        let mut sim = crate::units::hooks::Sim {
+            game: &mut *self.game,
+            units: &mut *self.v.units,
+            stats: &mut *self.v.stats,
+            data: self.v.data,
+        };
         self.v
-            .units
-            .get(unit)
-            .filter(|r| r.ty == UnitType::Object)
-            .and_then(|r| self.tables.object(r.class as u16).ok())
-            .map_or(0, |o| o.sizex as i32)
+            .h
+            .with_monster_world(|mw, h| {
+                mw.spawn_at(&mut sim, h, room, x, y, monster as i32, 1, -1, flag as u16)
+            })
+            .flatten()
+            .flatten()
+    }
+    fn spawn_monster(&mut self, room: RoomId, monster: u32, x: i32, y: i32) -> Option<UnitId> {
+        let mut sim = crate::units::hooks::Sim {
+            game: &mut *self.game,
+            units: &mut *self.v.units,
+            stats: &mut *self.v.stats,
+            data: self.v.data,
+        };
+        self.v
+            .h
+            .with_monster_world(|mw, h| {
+                mw.spawn_at(&mut sim, h, room, x, y, monster as i32, 1, 3, 8)
+            })
+            .flatten()
+            .flatten()
+    }
+    fn spawn_trap_monster(&mut self, object: UnitId, monster: u32, arg: u32) {
+        if monster >= self.monstats_count() {
+            return;
+        }
+        if monster == objects::chests::ACT1_SKIPPED_TRAP_MONSTER
+            && self
+                .level(object)
+                .and_then(|l| self.tables.level(l))
+                .is_some_and(|l| l.act == 0)
+        {
+            return;
+        }
+        let mut sim = crate::units::hooks::Sim {
+            game: &mut *self.game,
+            units: &mut *self.v.units,
+            stats: &mut *self.v.stats,
+            data: self.v.data,
+        };
+        for spread in [-1, 1, 3] {
+            let spawned = self
+                .v
+                .h
+                .with_monster_world(|mw, h| {
+                    mw.spawn_near(&mut sim, h, object, monster as i32, arg as u8, spread, 0)
+                })
+                .flatten()
+                .flatten();
+            if spawned.is_some() {
+                break;
+            }
+        }
+    }
+    fn spawn_region_monster(&mut self, object: UnitId) {
+        let Some(room) = self.room(object) else {
+            return;
+        };
+        let Some(level) = self.room_level(room) else {
+            return;
+        };
+        let Some(class) = self
+            .monster_region_classes(level)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|&c| {
+                usize::try_from(c)
+                    .ok()
+                    .and_then(|idx| self.v.h.tables.combat.monstats.get(idx))
+                    .and_then(|m| {
+                        self.v
+                            .h
+                            .tables
+                            .combat
+                            .monstats2
+                            .get(usize::from(m.monstatsex))
+                    })
+                    .is_some_and(|m2| m2.mwl)
+            })
+        else {
+            return;
+        };
+        let mut sim = crate::units::hooks::Sim {
+            game: &mut *self.game,
+            units: &mut *self.v.units,
+            stats: &mut *self.v.stats,
+            data: self.v.data,
+        };
+        self.v
+            .h
+            .with_monster_world(|mw, h| mw.spawn_random_boss(&mut sim, h, room, class));
+    }
+    fn start_player_skill_on(&mut self, player: UnitId, object: UnitId) {
+        const SKILL_KICK: u16 = 1;
+        if !self
+            .v
+            .h
+            .skill_list_of(player)
+            .iter()
+            .any(|e| e.skill == i32::from(SKILL_KICK))
+        {
+            return;
+        }
+        let class = self.v.units.get(player).map_or(0, |r| r.class as i32);
+        let mode = self
+            .v
+            .h
+            .tables
+            .skills
+            .skill(i32::from(SKILL_KICK))
+            .map_or(12, |r| {
+                crate::skills::use_::skill_mode(
+                    UnitType::Player,
+                    class,
+                    r,
+                    i32::from(SKILL_KICK),
+                    false,
+                )
+            });
+        let target = crate::path::walk::request::WalkTarget::Unit {
+            ty: UnitType::Object,
+            guid: self.guid(object),
+        };
+        if self.v.h.paths.is_some() {
+            crate::wiring::path::walk::player_request(
+                &mut self.v,
+                self.game,
+                player,
+                Some(SKILL_KICK),
+                mode,
+                target,
+            );
+        } else {
+            self.v
+                .h
+                .x
+                .player_mode_request(self.game, player, Some(SKILL_KICK), mode, target);
+        }
+    }
+    fn trap_damage(&mut self, object: UnitId, target: UnitId) {
+        self.apply_trap_damage(object, target, 0);
+    }
+    /// The unit's collision size (`SizeX` for objects, path size for actors).
+    fn unit_size(&self, unit: UnitId) -> i32 {
+        match self.v.units.get(unit) {
+            Some(r) if r.ty == UnitType::Object => self
+                .tables
+                .object(r.class as u16)
+                .ok()
+                .map_or(0, |o| o.sizex as i32),
+            Some(_) => self.v.path_size(unit),
+            None => 0,
+        }
     }
     fn room_rect(&self, room: RoomId) -> Option<(i32, i32, i32, i32)> {
         self.v
@@ -1752,7 +2082,7 @@ impl<X: Pending> ShrineWorld for ObjectView<'_, X> {
     /// string id (`"%d"`, 3683 + shrine id);
     /// the client resolves it against its
     /// string tables. Byte +8 is the string-table language index,
-    /// 0 for the default language D2RUST runs.
+    /// 0 for the default language D2Gamma runs.
     fn create_hover(&mut self, obj: UnitId, string_id: u32) -> bool {
         let text = string_id.to_string().into_bytes();
         let end = self
@@ -2040,6 +2370,113 @@ impl<X: Pending> ShrineWorld for ObjectView<'_, X> {
     fn drop_potion_near_player(&mut self, player: UnitId, code: [u8; 4], _quantity: i32) {
         self.shrine_item_near(player, code, 0);
     }
+    fn refresh_skills(&mut self, unit: UnitId) {
+        let mut sim = crate::units::hooks::Sim {
+            game: &mut *self.game,
+            units: &mut *self.v.units,
+            stats: &mut *self.v.stats,
+            data: self.v.data,
+        };
+        X::passive_refresh_all(&mut *self.v.h, &mut sim, unit);
+    }
+    fn two_handed(&self, player: UnitId) -> bool {
+        self.v
+            .h
+            .x
+            .weapon_in_use(player)
+            .is_some_and(|w| self.v.h.x.item_two_handed(w))
+    }
+    fn backpack_gems(&mut self, player: UnitId) -> Vec<crate::world::objects::shrines::Gem> {
+        let Some(mut host) = self.v.h.quest_host.take() else {
+            return Vec::new();
+        };
+        let gems = host.backpack_gems(&self.v.h.items, self.v.units, player);
+        self.v.h.quest_host = Some(host);
+        gems
+    }
+    fn remove_item(&mut self, player: UnitId, item: UnitId) {
+        let Some(mut host) = self.v.h.quest_host.take() else {
+            return;
+        };
+        host.remove_item(&mut *self.game, &mut self.v, player, item);
+        self.v.h.quest_host = Some(host);
+    }
+    fn create_portal(&mut self, player: UnitId, x: i32, y: i32, class: u16, dest: u32) {
+        let room = self.room(player);
+        self.v
+            .h
+            .portals
+            .queue_creation(super::town_portal::PendingPortal::Shrine {
+                player,
+                room,
+                at: (x, y),
+                class: u32::from(class),
+                dest,
+            });
+    }
+    fn make_nearest_unique(&mut self, player: UnitId) {
+        use crate::monsters::init::{nearest_eligible, warp_eligible, WarpCandidate};
+        let Some(r0) = self.room(player) else {
+            return;
+        };
+        let (px, py) = self.position(player);
+        let mut rooms = objects::MechWorld::adjacent_rooms(self, r0);
+        if !rooms.contains(&r0) {
+            rooms.insert(0, r0);
+        }
+        let mut candidates = Vec::new();
+        for room in rooms {
+            for u in self.game.lists.room_units(room) {
+                let (ux, uy) = self.position(u);
+                let dist = crate::world::objects::chests::reach_distance((px, py), 0, (ux, uy), 0);
+                let rec = self.v.units.get(u);
+                let monster = rec.is_some_and(|r| r.ty == UnitType::Monster);
+                let class = rec.map_or(0, |r| r.class as usize);
+                let ms = self.v.h.tables.combat.monstats.get(class);
+                let m2 = ms.and_then(|m| {
+                    self.v
+                        .h
+                        .tables
+                        .combat
+                        .monstats2
+                        .get(usize::from(m.monstatsex))
+                });
+                let md = self.v.h.monster_world.as_ref().and_then(|mw| mw.monster(u));
+                let allied = self.game.lists.unit(u).is_some_and(|e| e.allied)
+                    || self.v.h.minion_owner_of(self.game, u).is_some();
+                let cand = WarpCandidate {
+                    is_operator: u == player,
+                    monster,
+                    relation: i32::from(allied),
+                    alignment: self
+                        .v
+                        .stats
+                        .unit_total(u, crate::combat::range::STAT_ALIGNMENT, 0),
+                    test_63ea40: self.v.units.is_dead(u),
+                    mode: rec.map_or(0, |r| r.mode),
+                    has_walk: m2.is_some_and(|r| r.mwl),
+                    m2_byte_0b: m2.map(|r| r.height),
+                    has_data: md.is_some(),
+                    boss: ms.is_some_and(|m| m.boss),
+                    prime_evil: ms.is_some_and(|m| m.primeevil),
+                    type_flags: md.map_or(0, |d| d.type_flags),
+                };
+                candidates.push((u, dist, warp_eligible(&cand)));
+            }
+        }
+        let Some(picked) = nearest_eligible(candidates, 0) else {
+            return;
+        };
+        let mut sim = crate::units::hooks::Sim {
+            game: &mut *self.game,
+            units: &mut *self.v.units,
+            stats: &mut *self.v.stats,
+            data: self.v.data,
+        };
+        self.v
+            .h
+            .with_monster_world(|mw, h| mw.make_unique(&mut sim, h, picked));
+    }
 }
 
 impl<X: Pending> ObjectView<'_, X> {
@@ -2169,7 +2606,7 @@ impl<X: Pending> MiscWorld for ObjectView<'_, X> {
         self.v.h.portals.doom(object);
     }
     fn portal_act5_hook(&mut self, partner: UnitId) {
-        self.v.h.x.object_portal_act5(partner);
+        self.v.notify_portal_closed(self.game, partner);
     }
     /// A mod game's world rules ([`crate::wiring::action::View::may_enter`])
     /// and its event hooks ([`crate::rules::EventHooks::may_enter`]) both
@@ -2221,6 +2658,37 @@ impl<X: Pending> MiscWorld for ObjectView<'_, X> {
         self.v.set_state(player, JUST_PORTALED_STATE, true);
         let _ = self.game.lists.queue_update(player);
     }
+    fn create_level_portal(&mut self, object: UnitId, level: u16) {
+        self.v
+            .h
+            .portals
+            .queue_creation(super::town_portal::PendingPortal::Level {
+                object,
+                dest: u32::from(level),
+            });
+    }
+    fn player_size(&self, player: UnitId) -> i32 {
+        self.v.path_size(player)
+    }
+    fn well_heal_pets(&mut self, player: UnitId, _object: UnitId) -> bool {
+        let pets = self.v.h.owner_pets(self.game, self.v.units, player);
+        let mut changed = false;
+        for (pet, _) in pets {
+            let cur = self
+                .v
+                .stats
+                .unit_total(pet, crate::stats::ids::HITPOINTS, 0);
+            let max = self.v.stats.max_life(pet);
+            if cur < max {
+                self.v.set_base(pet, crate::stats::ids::HITPOINTS, max);
+                changed = true;
+            }
+            self.remove_state_list(pet, 2);
+            self.remove_state_list(pet, 1);
+            self.cure_states(pet);
+        }
+        changed
+    }
     fn vital_stat(&self, unit: UnitId, id: u16) -> u32 {
         let st = &*self.v.stats;
         (match id {
@@ -2240,6 +2708,8 @@ impl<X: Pending> MiscWorld for ObjectView<'_, X> {
         self.v
             .stats
             .free_state_list(&mut *self.v.h, unit, u32::from(state));
+        self.v.set_state(unit, state, false);
+        let _ = self.game.lists.queue_update(unit);
         true
     }
     fn cure_states(&mut self, unit: UnitId) -> bool {
@@ -2259,6 +2729,8 @@ impl<X: Pending> MiscWorld for ObjectView<'_, X> {
             if self.v.stats.has_state(unit, st) && curable && self.v.state_list(unit, s16).is_some()
             {
                 self.v.stats.free_state_list(&mut *self.v.h, unit, st);
+                self.v.set_state(unit, s16, false);
+                let _ = self.game.lists.queue_update(unit);
                 changed = true;
             }
         }
@@ -2275,5 +2747,1192 @@ impl<X> super::ActionHooks<X> {
         let (_, room) = *self.alloc_rooms.iter().rev().find(|&&(u, _)| u == unit)?;
         let (x, y) = self.objects.as_ref()?.alloc_at?;
         Some((x, y, room))
+    }
+}
+
+#[cfg(test)]
+mod f1_shrine_tests {
+    use super::*;
+    use crate::monsters::init::MonsterData;
+    use crate::skills::fake::blank;
+    use crate::units::hooks::Sim;
+    use crate::wiring::action::monsters::MonsterWorld;
+    use crate::wiring::action::tests::{Fx, TestPending, LEVEL};
+    use crate::wiring::action::ActionHooks;
+    use d2_data::tables::{Levels, Objects, Shrines};
+
+    #[derive(Default)]
+    struct ShrinePending {
+        inner: TestPending,
+        two_handed_items: Vec<UnitId>,
+        passive_refreshes: Vec<UnitId>,
+    }
+
+    impl Pending for ShrinePending {
+        fn place(&mut self, unit: UnitId, x: i32, y: i32) {
+            self.inner.place(unit, x, y);
+        }
+        fn position(&self, unit: UnitId) -> (i32, i32) {
+            self.inner.position(unit)
+        }
+        fn weapon_in_use(&self, unit: UnitId) -> Option<UnitId> {
+            self.inner.weapon_in_use(unit)
+        }
+        fn item_two_handed(&self, item: UnitId) -> bool {
+            self.two_handed_items.contains(&item)
+        }
+        fn object_in_range(&self, game: &Game, op: UnitId, obj: UnitId) -> bool {
+            self.inner.object_in_range(game, op, obj)
+        }
+        fn passive_refresh_all(h: &mut ActionHooks<Self>, _sim: &mut Sim<'_>, unit: UnitId) {
+            h.x.passive_refreshes.push(unit);
+        }
+    }
+
+    fn shrine_tables(code: u8) -> Arc<ObjectTables> {
+        let mut objects = vec![blank::<Objects>(); 61];
+        objects[2].initfn = 1;
+        objects[2].operatefn = 2;
+        objects[2].subclass = 1;
+        objects[59].initfn = 11;
+        objects[59].operatefn = 15;
+        objects[59].framecnt1 = 10 << 8;
+        let mut s: Shrines = blank();
+        s.code = code;
+        s.duration_in_frames = 100;
+        let mut levels = vec![blank::<Levels>(); 150];
+        levels[LEVEL as usize].act = 0;
+        levels[1].act = 0;
+        Arc::new(ObjectTables {
+            objects,
+            shrines: vec![blank::<Shrines>(), s],
+            levels,
+            objgroup: Vec::new(),
+            leveldefs: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn portal_shrine_creates_a_linked_town_portal_pair() {
+        let mut fx = Fx::with_rooms(&[
+            (LEVEL, crate::drlg::TileRect::new(0, 0, 8, 8)),
+            (1, crate::drlg::TileRect::new(0, 16, 8, 8)),
+        ]);
+        fx.sim.hooks().enable_paths().expect("paths");
+        fx.sim.create_objects(shrine_tables(17));
+        let p = fx.spawn(UnitType::Player, 0, fx.a, 10, 10);
+        let shrine = fx
+            .sim
+            .with(&mut fx.game, |g, v| v.create_object(g, fx.a, 2, 11, 10, 0))
+            .expect("shrine");
+        let st = fx.sim.hooks().objects.as_mut().unwrap();
+        let d = st.control.data.get_mut(&shrine).unwrap();
+        d.shrine = Some(1);
+        d.interact = 1;
+        let sg = fx.game.lists.unit(shrine).unwrap().guid;
+        let res = fx
+            .sim
+            .with(&mut fx.game, |g, v| v.operate_object(g, Some(p), sg));
+        assert!(res.is_some());
+        let portals: Vec<UnitId> = fx
+            .game
+            .lists
+            .units_of_type(UnitType::Object)
+            .into_iter()
+            .filter(|&u| fx.sim.sys.units.get(u).is_some_and(|r| r.class == 59))
+            .collect();
+        assert_eq!(
+            portals.len(),
+            2,
+            "portal shrine must spawn a linked portal pair"
+        );
+        let partner = fx
+            .sim
+            .with(&mut fx.game, |g, v| v.portal_partner(g, portals[0]));
+        assert_eq!(partner, Some(portals[1]));
+    }
+
+    fn shrine_fx(
+        code: u8,
+    ) -> (
+        Game,
+        crate::wiring::action::ActionSim<ShrinePending>,
+        RoomId,
+    ) {
+        let fx = Fx::new();
+        let hooks = ActionHooks::new(
+            fx.sim.sys.hooks.tables,
+            fx.sim.sys.hooks.drlg,
+            Seed::init_low(1234),
+            ShrinePending::default(),
+        );
+        let mut sim = crate::wiring::action::ActionSim::new(
+            Arc::new(fx.sim.sys.stats.data().clone()),
+            fx.sim.sys.data,
+            hooks,
+        );
+        sim.create_objects(shrine_tables(code));
+        (fx.game, sim, fx.a)
+    }
+
+    #[test]
+    fn skill_shrine_refreshes_player_passives_and_skills() {
+        let (mut game, mut sim, room) = shrine_fx(12);
+        let p = sim
+            .with(&mut game, |g, v| {
+                v.allocate(
+                    g,
+                    &crate::units::lifecycle::AllocRequest {
+                        ty: UnitType::Player,
+                        class: 0,
+                        room: Some(room),
+                        add: true,
+                        fixed_guid: None,
+                        mode: 1,
+                        allied: false,
+                    },
+                    10,
+                    10,
+                )
+            })
+            .expect("player");
+        let shrine = sim
+            .with(&mut game, |g, v| v.create_object(g, room, 2, 11, 10, 0))
+            .expect("shrine");
+        let d = sim
+            .hooks()
+            .objects
+            .as_mut()
+            .unwrap()
+            .control
+            .data
+            .get_mut(&shrine)
+            .unwrap();
+        d.shrine = Some(1);
+        d.interact = 1;
+        let sg = game.lists.unit(shrine).unwrap().guid;
+        sim.with(&mut game, |g, v| v.operate_object(g, Some(p), sg));
+        assert_eq!(
+            sim.hooks().x.passive_refreshes,
+            vec![p],
+            "skill shrine must call passive_refresh_all"
+        );
+    }
+
+    #[test]
+    fn shrine_two_handed_reads_wielded_weapon_flag() {
+        let (mut game, mut sim, room) = shrine_fx(7);
+        let p = sim
+            .with(&mut game, |g, v| {
+                v.allocate(
+                    g,
+                    &crate::units::lifecycle::AllocRequest {
+                        ty: UnitType::Player,
+                        class: 0,
+                        room: Some(room),
+                        add: true,
+                        fixed_guid: None,
+                        mode: 1,
+                        allied: false,
+                    },
+                    10,
+                    10,
+                )
+            })
+            .expect("player");
+        let weapon = UnitId(99);
+        sim.hooks().x.inner.in_use.insert(p, weapon);
+        sim.hooks().x.two_handed_items.push(weapon);
+        let two_h = sim
+            .with(&mut game, |g, v| {
+                with_objects(g, v, |_, _, ov| ov.two_handed(p))
+            })
+            .unwrap();
+        assert!(
+            two_h,
+            "two_handed must report true for a two-handed weapon in use"
+        );
+    }
+
+    struct UniqueTracker {
+        monsters: std::collections::BTreeMap<UnitId, MonsterData>,
+        promoted: Vec<UnitId>,
+    }
+
+    impl<X> MonsterWorld<X> for UniqueTracker {
+        fn type_init(&mut self, _: &mut Sim<'_>, _: &mut ActionHooks<X>, _: UnitId) {}
+        fn umods(
+            &mut self,
+            _: &mut Sim<'_>,
+            _: &mut ActionHooks<X>,
+            _: UnitId,
+            _: Option<UnitId>,
+            _: u8,
+        ) {
+        }
+        fn assign_umod(&mut self, _: &mut Sim<'_>, _: &mut ActionHooks<X>, _: UnitId, _: u8) {}
+        fn forget(&mut self, u: UnitId) {
+            self.monsters.remove(&u);
+        }
+        fn monster(&self, u: UnitId) -> Option<&MonsterData> {
+            self.monsters.get(&u)
+        }
+        fn make_unique(&mut self, _: &mut Sim<'_>, _: &mut ActionHooks<X>, unit: UnitId) -> bool {
+            self.promoted.push(unit);
+            true
+        }
+        fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+            self
+        }
+    }
+
+    #[test]
+    fn monster_shrine_promotes_nearest_eligible_monster() {
+        let mut fx = Fx::new();
+        fx.sim.create_objects(shrine_tables(20));
+        {
+            let combat = &mut Arc::make_mut(&mut fx.sim.hooks().tables).combat;
+            if combat.monstats.len() <= 2 {
+                combat.monstats.resize_with(3, blank);
+            }
+            if combat.monstats2.len() <= 2 {
+                combat.monstats2.resize_with(3, blank);
+            }
+            // Class 0: normal walking monster with height 2.
+            combat.monstats[0].monstatsex = 0;
+            combat.monstats2[0].mwl = true;
+            combat.monstats2[0].height = 2;
+            // Class 1: boss monster (ineligible).
+            combat.monstats[1].monstatsex = 1;
+            combat.monstats[1].boss = true;
+            combat.monstats2[1].mwl = true;
+            combat.monstats2[1].height = 2;
+        }
+        let info0 = fx.sim.sys.data.monsters[0];
+        fx.sim.sys.data.monsters.push(info0);
+        let p = fx.spawn(UnitType::Player, 0, fx.a, 10, 10);
+        // Closest is a boss (ineligible); next closest is normal monster m_near; m_far is farther.
+        let m_boss = fx.spawn(UnitType::Monster, 1, fx.a, 11, 10);
+        let m_near = fx.spawn(UnitType::Monster, 0, fx.a, 13, 10);
+        let m_far = fx.spawn(UnitType::Monster, 0, fx.a, 18, 10);
+        let mut tracker = UniqueTracker {
+            monsters: std::collections::BTreeMap::new(),
+            promoted: Vec::new(),
+        };
+        for m in [m_boss, m_near, m_far] {
+            tracker.monsters.insert(m, MonsterData::default());
+        }
+        fx.sim.hooks().monster_world = Some(Box::new(tracker));
+        let shrine = fx
+            .sim
+            .with(&mut fx.game, |g, v| v.create_object(g, fx.a, 2, 10, 11, 0))
+            .expect("shrine");
+        let d = fx
+            .sim
+            .hooks()
+            .objects
+            .as_mut()
+            .unwrap()
+            .control
+            .data
+            .get_mut(&shrine)
+            .unwrap();
+        d.shrine = Some(1);
+        d.interact = 1;
+        let sg = fx.game.lists.unit(shrine).unwrap().guid;
+        fx.sim
+            .with(&mut fx.game, |g, v| v.operate_object(g, Some(p), sg));
+        let tracker = fx
+            .sim
+            .hooks()
+            .monster_world
+            .take()
+            .unwrap()
+            .into_any()
+            .downcast::<UniqueTracker>()
+            .unwrap();
+        assert_eq!(
+            tracker.promoted,
+            vec![m_near],
+            "monster shrine must skip bosses and promote nearest eligible normal monster"
+        );
+    }
+
+    struct GemHost {
+        gems: Vec<crate::world::objects::shrines::Gem>,
+        removed: Vec<(UnitId, UnitId)>,
+    }
+
+    impl<X> QuestObjectHost<X> for GemHost {
+        fn run(
+            &mut self,
+            _: &mut Game,
+            _: &mut View<'_, X>,
+            call: QuestObjectCall,
+        ) -> Option<ObjectRoute> {
+            Some(call.route)
+        }
+        fn backpack_gems(
+            &mut self,
+            _: &crate::wiring::economy::ItemStore,
+            _: &crate::units::record::Units,
+            _: UnitId,
+        ) -> Vec<crate::world::objects::shrines::Gem> {
+            self.gems.clone()
+        }
+        fn remove_item(&mut self, _: &mut Game, _: &mut View<'_, X>, p: UnitId, item: UnitId) {
+            self.removed.push((p, item));
+        }
+        fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+            self
+        }
+    }
+
+    #[test]
+    fn gem_shrine_reads_backpack_gems_and_removes_upgraded_gem() {
+        let mut fx = Fx::new();
+        fx.sim.create_objects(shrine_tables(18));
+        let p = fx.spawn(UnitType::Player, 0, fx.a, 10, 10);
+        let old_gem = UnitId(77);
+        let want = crate::world::objects::shrines::Gem {
+            item: old_gem,
+            better: *b"gfv ",
+        };
+        fx.sim.hooks().quest_host = Some(Box::new(GemHost {
+            gems: vec![want],
+            removed: Vec::new(),
+        }));
+        let got = fx
+            .sim
+            .with(&mut fx.game, |g, v| {
+                with_objects(g, v, |_, _, ov| {
+                    let g = ov.backpack_gems(p);
+                    ov.remove_item(p, old_gem);
+                    g
+                })
+            })
+            .unwrap();
+        assert_eq!(
+            got,
+            vec![want],
+            "backpack_gems must delegate to QuestObjectHost"
+        );
+        let host = fx
+            .sim
+            .hooks()
+            .quest_host
+            .take()
+            .unwrap()
+            .into_any()
+            .downcast::<GemHost>()
+            .unwrap();
+        assert_eq!(
+            host.removed,
+            vec![(p, old_gem)],
+            "remove_item must delegate to QuestObjectHost"
+        );
+    }
+}
+
+#[cfg(test)]
+mod f1_trap_tests {
+    use super::*;
+    use crate::monsters::init::MonsterData;
+    use crate::path::walk::request::WalkTarget;
+    use crate::skills::fake::blank;
+    use crate::units::hooks::Sim;
+    use crate::wiring::action::monsters::MonsterWorld;
+    use crate::wiring::action::tests::{Fx, TestPending, LEVEL};
+    use crate::wiring::action::ActionHooks;
+    use crate::world::objects::{ChestWorld, MechWorld};
+    use d2_data::tables::{Levels, Objects, Skills};
+
+    struct TrapSpawner {
+        monstats_count: u32,
+        region: Vec<i32>,
+        fail_spreads: Vec<i32>,
+        spawn_at_calls: Vec<(RoomId, i32, i32, i32, u8, i32, u16)>,
+        spawn_near_calls: Vec<(UnitId, i32, u8, i32, u16)>,
+        random_boss_calls: Vec<(RoomId, i32)>,
+    }
+
+    impl<X> MonsterWorld<X> for TrapSpawner {
+        fn type_init(&mut self, _: &mut Sim<'_>, _: &mut ActionHooks<X>, _: UnitId) {}
+        fn umods(
+            &mut self,
+            _: &mut Sim<'_>,
+            _: &mut ActionHooks<X>,
+            _: UnitId,
+            _: Option<UnitId>,
+            _: u8,
+        ) {
+        }
+        fn assign_umod(&mut self, _: &mut Sim<'_>, _: &mut ActionHooks<X>, _: UnitId, _: u8) {}
+        fn forget(&mut self, _: UnitId) {}
+        fn monster(&self, _: UnitId) -> Option<&MonsterData> {
+            None
+        }
+        fn region_classes(&self, _: u32) -> Option<Vec<i32>> {
+            Some(self.region.clone())
+        }
+        fn monstats_count(&self) -> u32 {
+            self.monstats_count
+        }
+        fn spawn_at(
+            &mut self,
+            _: &mut Sim<'_>,
+            _: &mut ActionHooks<X>,
+            room: RoomId,
+            x: i32,
+            y: i32,
+            class: i32,
+            mode: u8,
+            spread: i32,
+            flags: u16,
+        ) -> Option<Option<UnitId>> {
+            self.spawn_at_calls
+                .push((room, x, y, class, mode, spread, flags));
+            Some(Some(UnitId(500)))
+        }
+        fn spawn_near(
+            &mut self,
+            _: &mut Sim<'_>,
+            _: &mut ActionHooks<X>,
+            unit: UnitId,
+            class: i32,
+            mode: u8,
+            spread: i32,
+            flags: u16,
+        ) -> Option<Option<UnitId>> {
+            self.spawn_near_calls
+                .push((unit, class, mode, spread, flags));
+            if self.fail_spreads.contains(&spread) {
+                Some(None)
+            } else {
+                Some(Some(UnitId(501)))
+            }
+        }
+        fn spawn_random_boss(
+            &mut self,
+            _: &mut Sim<'_>,
+            _: &mut ActionHooks<X>,
+            room: RoomId,
+            class: i32,
+        ) -> Option<Option<UnitId>> {
+            self.random_boss_calls.push((room, class));
+            Some(Some(UnitId(502)))
+        }
+        fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+            self
+        }
+    }
+
+    fn trap_tables() -> Arc<ObjectTables> {
+        let mut objects = vec![blank::<Objects>(); 20];
+        // Class 11: exploding barrel (operate 7, damage 50).
+        objects[11].operatefn = 7;
+        objects[11].damage = 50;
+        objects[11].framecnt1 = 5 << 8;
+        // Class 5: barrel (operate 5).
+        objects[5].operatefn = 5;
+        objects[5].framecnt1 = 5 << 8;
+        let mut levels = vec![blank::<Levels>(); 150];
+        levels[LEVEL as usize].act = 0;
+        Arc::new(ObjectTables {
+            objects,
+            shrines: Vec::new(),
+            levels,
+            objgroup: Vec::new(),
+            leveldefs: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn chest_free_spot_finds_clear_cell_in_room() {
+        let mut fx = Fx::new();
+        fx.sim.create_objects(trap_tables());
+        let spot = fx
+            .sim
+            .with(&mut fx.game, |g, v| {
+                with_objects(g, v, |_, _, ov| {
+                    ChestWorld::free_spot(ov, fx.a, 10, 10, 0x3F11)
+                })
+            })
+            .unwrap();
+        assert!(
+            spot.is_some(),
+            "ChestWorld::free_spot must find a clear cell"
+        );
+    }
+
+    #[test]
+    fn trap_monster_at_spot_and_fallback_spawn_monster() {
+        let mut fx = Fx::new();
+        fx.sim.create_objects(trap_tables());
+        fx.sim.hooks().monster_world = Some(Box::new(TrapSpawner {
+            monstats_count: 400,
+            region: Vec::new(),
+            fail_spreads: Vec::new(),
+            spawn_at_calls: Vec::new(),
+            spawn_near_calls: Vec::new(),
+            random_boss_calls: Vec::new(),
+        }));
+        let (a, b) = fx
+            .sim
+            .with(&mut fx.game, |g, v| {
+                with_objects(g, v, |_, _, ov| {
+                    let u1 = ov.spawn_monster_at_spot(fx.a, 326, 10, 12, 0x88);
+                    let u2 = ov.spawn_monster(fx.a, 329, 14, 15);
+                    (u1, u2)
+                })
+            })
+            .unwrap();
+        assert_eq!(a, Some(UnitId(500)));
+        assert_eq!(b, Some(UnitId(500)));
+        let sp = fx
+            .sim
+            .hooks()
+            .monster_world
+            .take()
+            .unwrap()
+            .into_any()
+            .downcast::<TrapSpawner>()
+            .unwrap();
+        assert_eq!(
+            sp.spawn_at_calls,
+            vec![
+                (fx.a, 10, 12, 326, 1, -1, 0x88),
+                (fx.a, 14, 15, 329, 1, 3, 8),
+            ]
+        );
+    }
+
+    #[test]
+    fn spawn_trap_monster_retries_spreads_and_skips_act1_234() {
+        let mut fx = Fx::new();
+        fx.sim.create_objects(trap_tables());
+        let obj = fx
+            .sim
+            .with(&mut fx.game, |g, v| v.create_object(g, fx.a, 5, 10, 10, 0))
+            .expect("obj");
+        fx.sim.hooks().monster_world = Some(Box::new(TrapSpawner {
+            monstats_count: 400,
+            region: Vec::new(),
+            fail_spreads: vec![-1, 1],
+            spawn_at_calls: Vec::new(),
+            spawn_near_calls: Vec::new(),
+            random_boss_calls: Vec::new(),
+        }));
+        fx.sim.with(&mut fx.game, |g, v| {
+            with_objects(g, v, |_, _, ov| {
+                // Class 234 in Act 1 (LEVEL has act 0) must be skipped.
+                ov.spawn_trap_monster(obj, 234, 8);
+                // Normal class retries spreads -1 -> 1 -> 3.
+                ov.spawn_trap_monster(obj, 10, 8);
+            })
+        });
+        let sp = fx
+            .sim
+            .hooks()
+            .monster_world
+            .take()
+            .unwrap()
+            .into_any()
+            .downcast::<TrapSpawner>()
+            .unwrap();
+        assert_eq!(
+            sp.spawn_near_calls,
+            vec![(obj, 10, 8, -1, 0), (obj, 10, 8, 1, 0), (obj, 10, 8, 3, 0),]
+        );
+    }
+
+    #[test]
+    fn evil_urn_spawn_region_monster_spawns_first_walking_boss() {
+        let mut fx = Fx::new();
+        fx.sim.create_objects(trap_tables());
+        {
+            let combat = &mut Arc::make_mut(&mut fx.sim.hooks().tables).combat;
+            if combat.monstats.len() <= 2 {
+                combat.monstats.resize_with(3, blank);
+            }
+            if combat.monstats2.len() <= 2 {
+                combat.monstats2.resize_with(3, blank);
+            }
+            combat.monstats[0].monstatsex = 0;
+            combat.monstats2[0].mwl = false;
+            combat.monstats[1].monstatsex = 1;
+            combat.monstats2[1].mwl = true;
+        }
+        let obj = fx
+            .sim
+            .with(&mut fx.game, |g, v| v.create_object(g, fx.a, 5, 10, 10, 0))
+            .expect("obj");
+        fx.sim.hooks().monster_world = Some(Box::new(TrapSpawner {
+            monstats_count: 10,
+            region: vec![0, 1],
+            fail_spreads: Vec::new(),
+            spawn_at_calls: Vec::new(),
+            spawn_near_calls: Vec::new(),
+            random_boss_calls: Vec::new(),
+        }));
+        fx.sim.with(&mut fx.game, |g, v| {
+            with_objects(g, v, |_, _, ov| ov.spawn_region_monster(obj))
+        });
+        let sp = fx
+            .sim
+            .hooks()
+            .monster_world
+            .take()
+            .unwrap()
+            .into_any()
+            .downcast::<TrapSpawner>()
+            .unwrap();
+        assert_eq!(sp.random_boss_calls, vec![(fx.a, 1)]);
+    }
+
+    #[derive(Default)]
+    struct ModePending {
+        inner: TestPending,
+        requests: Vec<(UnitId, Option<u16>, u32, WalkTarget)>,
+    }
+
+    impl Pending for ModePending {
+        fn place(&mut self, unit: UnitId, x: i32, y: i32) {
+            self.inner.place(unit, x, y);
+        }
+        fn position(&self, unit: UnitId) -> (i32, i32) {
+            self.inner.position(unit)
+        }
+        fn object_in_range(&self, game: &Game, op: UnitId, obj: UnitId) -> bool {
+            self.inner.object_in_range(game, op, obj)
+        }
+        fn player_mode_request(
+            &mut self,
+            _: &mut Game,
+            unit: UnitId,
+            skill: Option<u16>,
+            mode: u32,
+            target: WalkTarget,
+        ) {
+            self.requests.push((unit, skill, mode, target));
+        }
+    }
+
+    #[test]
+    fn barrel_start_player_skill_on_requests_kick_mode() {
+        let fx = Fx::new();
+        let mut tables = (*fx.sim.sys.hooks.tables).clone();
+        let mut kick: Skills = blank();
+        kick.anim = 12;
+        tables.skills = crate::skills::fake::skill_tables(vec![blank(), kick]);
+        let hooks = ActionHooks::new(
+            Arc::new(tables),
+            fx.sim.sys.hooks.drlg,
+            Seed::init_low(1234),
+            ModePending::default(),
+        );
+        let mut sim = crate::wiring::action::ActionSim::new(
+            Arc::new(fx.sim.sys.stats.data().clone()),
+            fx.sim.sys.data,
+            hooks,
+        );
+        let mut game = fx.game;
+        sim.create_objects(trap_tables());
+        let p = sim
+            .with(&mut game, |g, v| {
+                v.allocate(
+                    g,
+                    &crate::units::lifecycle::AllocRequest {
+                        ty: UnitType::Player,
+                        class: 0,
+                        room: Some(fx.a),
+                        add: true,
+                        fixed_guid: None,
+                        mode: 1,
+                        allied: false,
+                    },
+                    10,
+                    10,
+                )
+            })
+            .expect("player");
+        let mut list = crate::skills::list::SkillList::default();
+        list.entries.push(crate::skills::list::ListEntry {
+            skill: 1,
+            mode: 12,
+            base: 1,
+            ..Default::default()
+        });
+        sim.hooks().skill_lists.insert(p, list);
+        let barrel = sim
+            .with(&mut game, |g, v| v.create_object(g, fx.a, 5, 11, 10, 0))
+            .expect("barrel");
+        let bg = game.lists.unit(barrel).unwrap().guid;
+        sim.with(&mut game, |g, v| {
+            with_objects(g, v, |_, _, ov| ov.start_player_skill_on(p, barrel))
+        });
+        assert_eq!(
+            sim.hooks().x.requests,
+            vec![(
+                p,
+                Some(1),
+                12,
+                WalkTarget::Unit {
+                    ty: UnitType::Object,
+                    guid: bg,
+                }
+            )]
+        );
+    }
+
+    #[test]
+    fn exploding_barrel_and_fire_trap_deal_damage() {
+        let mut fx = Fx::new();
+        fx.sim.create_objects(trap_tables());
+        let p = fx.spawn(UnitType::Player, 0, fx.a, 10, 10);
+        let start_hp = 100 << 8;
+        fx.stats(p, &[(6, start_hp), (7, start_hp), (12, 10)]);
+        let barrel = fx
+            .sim
+            .with(&mut fx.game, |g, v| v.create_object(g, fx.a, 11, 11, 10, 0))
+            .expect("barrel");
+        // Seed chosen so hit roll < 65 (minimum trap hit chance) and damage > 0.
+        fx.sim.sys.units.get_mut(barrel).unwrap().seed = Seed::init_low(1);
+        fx.sim.with(&mut fx.game, |g, v| {
+            with_objects(g, v, |_, _, ov| ov.trap_damage(barrel, p))
+        });
+        let hp_after_phys = fx.sim.sys.stats.unit_total(p, 6, 0);
+        assert!(
+            hp_after_phys < start_hp,
+            "ChestWorld::trap_damage must reduce player HP (got {hp_after_phys} vs {start_hp})"
+        );
+        // Fire trap (arg 1) reduces HP further.
+        fx.sim.sys.units.get_mut(barrel).unwrap().seed = Seed::init_low(1);
+        fx.sim.with(&mut fx.game, |g, v| {
+            with_objects(g, v, |_, _, ov| ov.trap_damage_arg(barrel, p, 1))
+        });
+        let hp_after_fire = fx.sim.sys.stats.unit_total(p, 6, 0);
+        assert!(
+            hp_after_fire < hp_after_phys,
+            "MechWorld::trap_damage_arg must reduce player HP (got {hp_after_fire} vs {hp_after_phys})"
+        );
+        // Town targets take no trap damage.
+        let mut town_fx = Fx::with_rooms(&[(1, crate::drlg::TileRect::new(0, 0, 8, 8))]);
+        town_fx.sim.create_objects(trap_tables());
+        let tp = town_fx.spawn(UnitType::Player, 0, town_fx.a, 10, 10);
+        town_fx.stats(tp, &[(6, start_hp), (7, start_hp), (12, 10)]);
+        let tbarrel = town_fx
+            .sim
+            .with(&mut town_fx.game, |g, v| {
+                v.create_object(g, town_fx.a, 11, 11, 10, 0)
+            })
+            .expect("town barrel");
+        town_fx.sim.sys.units.get_mut(tbarrel).unwrap().seed = Seed::init_low(1);
+        town_fx.sim.with(&mut town_fx.game, |g, v| {
+            with_objects(g, v, |_, _, ov| ov.trap_damage(tbarrel, tp))
+        });
+        assert_eq!(
+            town_fx.sim.sys.stats.unit_total(tp, 6, 0),
+            start_hp,
+            "trap_damage must not damage targets in town"
+        );
+    }
+}
+
+#[cfg(test)]
+mod f1_misc_tests {
+    use super::*;
+    use crate::player::pets::{PetEntry, PetLists, PetNode, NODE_SKIP};
+    use crate::skills::fake::blank;
+    use crate::wiring::action::tests::{Fx, LEVEL};
+    use d2_data::tables::{Levels, Objects};
+
+    fn misc_tables() -> Arc<ObjectTables> {
+        let mut objects = vec![blank::<Objects>(); 65];
+        // Class 49: well (operatefn 22, parm1=128, parm2=1, parm3=3).
+        objects[49].operatefn = 22;
+        objects[49].parm1 = 128;
+        objects[49].parm2 = 1;
+        objects[49].parm3 = 3;
+        objects[49].framecnt1 = 5 << 8;
+        // Class 60: permanent red portal (initfn 11, operatefn 15).
+        objects[60].initfn = 11;
+        objects[60].operatefn = 15;
+        objects[60].framecnt1 = 10 << 8;
+        let mut levels = vec![blank::<Levels>(); 150];
+        levels[LEVEL as usize].act = 0;
+        levels[111].act = 4;
+        levels[125].act = 4;
+        Arc::new(ObjectTables {
+            objects,
+            shrines: Vec::new(),
+            levels,
+            objgroup: Vec::new(),
+            leveldefs: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn well_heals_player_hireling_and_summoned_pets() {
+        let mut fx = Fx::new();
+        fx.sim.create_objects(misc_tables());
+        let p = fx.spawn(UnitType::Player, 0, fx.a, 10, 10);
+        // Player is already at full vitals so only pet healing can consume the well charge.
+        fx.stats(
+            p,
+            &[
+                (6, 100 << 8),
+                (7, 100 << 8),
+                (8, 50 << 8),
+                (9, 50 << 8),
+                (10, 50 << 8),
+                (11, 50 << 8),
+            ],
+        );
+        let hire = fx.spawn(UnitType::Monster, 0, fx.a, 11, 10);
+        fx.stats(hire, &[(6, 40 << 8), (7, 100 << 8)]);
+        let pet = fx.spawn(UnitType::Monster, 0, fx.a, 12, 10);
+        fx.stats(pet, &[(6, 20 << 8), (7, 80 << 8)]);
+        let skipped = fx.spawn(UnitType::Monster, 0, fx.a, 13, 10);
+        fx.stats(skipped, &[(6, 10 << 8), (7, 80 << 8)]);
+        // Poison the summon (state 2) with its remove callback so detaching clears the state bit.
+        fx.sim.with(&mut fx.game, |_, v| {
+            let l = v.create_state_list(pet, 2, None, 500).expect("poison list");
+            v.stats.set_remove_callback(
+                l,
+                Some(crate::wiring::interaction::skill_use::DELAY_REMOVE_CALLBACK),
+            );
+            v.set_state(pet, 2, true);
+        });
+        let mut lists = PetLists {
+            entries: vec![PetEntry::default(); 8],
+        };
+        lists.entries[3].nodes.push(PetNode {
+            flags: 0,
+            guid: fx.game.lists.unit(pet).unwrap().guid as i32,
+            extra: [0; 3],
+        });
+        lists.entries[7].nodes.push(PetNode {
+            flags: 0,
+            guid: fx.game.lists.unit(hire).unwrap().guid as i32,
+            extra: [0; 3],
+        });
+        lists.entries[7].nodes.push(PetNode {
+            flags: NODE_SKIP,
+            guid: fx.game.lists.unit(skipped).unwrap().guid as i32,
+            extra: [0; 3],
+        });
+        fx.sim.hooks().pet_lists.insert(p, lists);
+
+        let well = fx
+            .sim
+            .with(&mut fx.game, |g, v| v.create_object(g, fx.a, 49, 10, 11, 2))
+            .expect("well");
+        fx.sim
+            .hooks()
+            .objects
+            .as_mut()
+            .unwrap()
+            .control
+            .data
+            .get_mut(&well)
+            .unwrap()
+            .interact = 1;
+        let wg = fx.game.lists.unit(well).unwrap().guid;
+        fx.sim
+            .with(&mut fx.game, |g, v| v.operate_object(g, Some(p), wg));
+
+        assert_eq!(
+            fx.stat(hire, 6),
+            100 << 8,
+            "well must heal hireling to max HP"
+        );
+        assert_eq!(fx.stat(pet, 6), 80 << 8, "well must heal summon to max HP");
+        assert!(
+            !fx.sim.sys.stats.has_state(pet, 2),
+            "well must cure poison on summon"
+        );
+        assert_eq!(
+            fx.stat(skipped, 6),
+            10 << 8,
+            "well must skip NODE_SKIP pets"
+        );
+        assert_eq!(
+            fx.sim.hooks().objects.as_ref().unwrap().control.data[&well].interact,
+            0,
+            "pet heal must consume a well charge"
+        );
+    }
+
+    #[test]
+    fn well_heals_hireling_registered_only_in_hireling_ai_ids() {
+        let mut fx = Fx::new();
+        fx.sim.create_objects(misc_tables());
+        let p = fx.spawn(UnitType::Player, 0, fx.a, 10, 10);
+        fx.stats(
+            p,
+            &[
+                (6, 100 << 8),
+                (7, 100 << 8),
+                (8, 50 << 8),
+                (9, 50 << 8),
+                (10, 50 << 8),
+                (11, 50 << 8),
+            ],
+        );
+        let merc = fx.spawn(UnitType::Monster, 0, fx.a, 11, 10);
+        fx.stats(merc, &[(6, 30 << 8), (7, 100 << 8)]);
+        fx.sim.hooks().hireling_ai.ids.insert(merc, (p, 1));
+        assert!(fx.sim.hooks().pet_lists.is_empty());
+
+        let well = fx
+            .sim
+            .with(&mut fx.game, |g, v| v.create_object(g, fx.a, 49, 10, 11, 2))
+            .expect("well");
+        fx.sim
+            .hooks()
+            .objects
+            .as_mut()
+            .unwrap()
+            .control
+            .data
+            .get_mut(&well)
+            .unwrap()
+            .interact = 1;
+        let wg = fx.game.lists.unit(well).unwrap().guid;
+        fx.sim
+            .with(&mut fx.game, |g, v| v.operate_object(g, Some(p), wg));
+
+        assert_eq!(
+            fx.stat(merc, 6),
+            100 << 8,
+            "well must heal mercenary registered only in hireling_ai.ids"
+        );
+    }
+
+    #[test]
+    fn act5_red_portal_event11_creates_linked_pit_portal() {
+        let mut fx = Fx::with_rooms(&[
+            (111, crate::drlg::TileRect::new(0, 0, 8, 8)),
+            (125, crate::drlg::TileRect::new(0, 16, 8, 8)),
+        ]);
+        fx.sim.hooks().enable_paths().expect("paths");
+        fx.sim.create_objects(misc_tables());
+        let p1 = fx
+            .sim
+            .with(&mut fx.game, |g, v| v.create_object(g, fx.a, 60, 10, 10, 2))
+            .expect("act5 red portal");
+        fx.sim.with(&mut fx.game, |g, v| {
+            v.object_event(g, p1, objects::oevent::DELAYED_PORTAL)
+        });
+        let partner = fx.sim.with(&mut fx.game, |g, v| v.portal_partner(g, p1));
+        let p2 = partner.expect("event 11 must create linked portal in Abaddon (125)");
+        let r2 = fx
+            .game
+            .lists
+            .unit(p2)
+            .and_then(|e| e.room())
+            .expect("partner room");
+        assert_eq!(fx.sim.hooks().drlg.level_id(&fx.game, r2), Some(125));
+        let d2 = &fx.sim.hooks().objects.as_ref().unwrap().control.data[&p2];
+        assert_eq!(d2.interact, 111);
+        assert_eq!(d2.portal_flags & 3, 3);
+    }
+
+    #[test]
+    fn misc_player_size_reads_path_size() {
+        let mut fx = Fx::new();
+        fx.sim.create_objects(misc_tables());
+        let p = fx.spawn(UnitType::Player, 0, fx.a, 10, 10);
+        fx.sim.hooks().x.sizes.insert(p, 3);
+        let sz = fx
+            .sim
+            .with(&mut fx.game, |g, v| {
+                with_objects(g, v, |_, _, ov| ov.player_size(p))
+            })
+            .unwrap();
+        assert_eq!(
+            sz, 3,
+            "MiscWorld::player_size must read the player's path size"
+        );
+    }
+}
+
+#[cfg(test)]
+mod f1_mech_tests {
+    use super::*;
+    use crate::drlg::{room::WarpLink, seams::PresetUnit, TileRect, WarpDef};
+    use crate::skills::fake::blank;
+    use crate::wiring::action::tests::{Fx, TestPending, LEVEL};
+    use d2_data::tables::{Levels, Objects};
+
+    fn mech_tables() -> Arc<ObjectTables> {
+        let mut objects = vec![blank::<Objects>(); 270];
+        // Class 10: Act 1 brazier (event 8 toggles mode 0 <-> 1 by Act 1 day period).
+        objects[10].mode2 = 1;
+        objects[10].framecnt1 = 5 << 8;
+        // Class 15: trap door (operatefn 16).
+        objects[15].operatefn = 16;
+        // Class 267: stash/bank (operatefn 32).
+        objects[267].operatefn = 32;
+        let mut levels = vec![blank::<Levels>(); 150];
+        levels[1].act = 0;
+        levels[LEVEL as usize].act = 0;
+        Arc::new(ObjectTables {
+            objects,
+            shrines: Vec::new(),
+            levels,
+            objgroup: Vec::new(),
+            leveldefs: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn trap_door_and_stairs_warp_player_through_tile() {
+        let (outbound, inbound) = (17u32, 18u32);
+        let mut fx = Fx::with_presets(
+            &[
+                (LEVEL, TileRect::new(0, 0, 8, 8)),
+                (1, TileRect::new(100, 0, 8, 8)),
+            ],
+            [(
+                (100, 0),
+                vec![PresetUnit {
+                    unit_type: 5,
+                    class: inbound,
+                    x: 10,
+                    y: 10,
+                }],
+            )]
+            .into(),
+        );
+        fx.sim.hooks().enable_paths().expect("paths");
+        fx.sim.create_objects(mech_tables());
+        let (a, b) = (fx.a, fx.b);
+        let data = Arc::make_mut(&mut fx.sim.hooks().drlg.data);
+        data.warps = vec![
+            WarpDef {
+                id: outbound as i32,
+                ..Default::default()
+            },
+            WarpDef {
+                id: inbound as i32,
+                ..Default::default()
+            },
+        ];
+        fx.sim
+            .hooks()
+            .drlg
+            .with_act(0, &mut fx.game.lists, |d, _| {
+                let s = d.drlg_room_of(a).unwrap();
+                let t = d.drlg_room_of(b).unwrap();
+                d.room_mut(s).warp_links.push(WarpLink {
+                    target: t,
+                    enabled: true,
+                    lvlwarp_row: 0,
+                });
+                d.room_mut(t).warp_links.push(WarpLink {
+                    target: s,
+                    enabled: true,
+                    lvlwarp_row: 1,
+                });
+            })
+            .unwrap();
+        let p = fx.spawn(UnitType::Player, 0, a, 10, 10);
+        let _tile = fx.spawn(UnitType::Tile, outbound, a, 12, 10);
+        let td = fx
+            .sim
+            .with(&mut fx.game, |g, v| v.create_object(g, a, 15, 11, 10, 2))
+            .expect("trap door");
+        let td_guid = fx.game.lists.unit(td).unwrap().guid;
+        fx.sim
+            .with(&mut fx.game, |g, v| v.operate_object(g, Some(p), td_guid));
+        assert_eq!(
+            fx.game.lists.unit(p).and_then(|e| e.room()),
+            Some(b),
+            "operating an open trap door must warp the player through its warp tile"
+        );
+    }
+
+    #[test]
+    fn act1_brazier_event8_reads_act1_day_period() {
+        let mut fx = Fx::new();
+        fx.sim.create_objects(mech_tables());
+        let brazier = fx
+            .sim
+            .with(&mut fx.game, |g, v| v.create_object(g, fx.a, 10, 10, 10, 0))
+            .expect("brazier");
+        fx.game.lists.act_mut(0).unwrap().environment.kind = 2;
+        fx.sim.with(&mut fx.game, |g, v| {
+            v.object_event(g, brazier, objects::mech::mevent::EVENT8)
+        });
+        assert_eq!(
+            fx.sim.sys.units.get(brazier).unwrap().mode,
+            1,
+            "Act 1 brazier must light up (mode 1) during night period"
+        );
+        fx.game.lists.act_mut(0).unwrap().environment.kind = 0;
+        fx.sim.with(&mut fx.game, |g, v| {
+            v.object_event(g, brazier, objects::mech::mevent::EVENT8)
+        });
+        assert_eq!(
+            fx.sim.sys.units.get(brazier).unwrap().mode,
+            0,
+            "Act 1 brazier must extinguish (mode 0) during day period"
+        );
+    }
+
+    struct RecountHost {
+        recounted: Vec<UnitId>,
+    }
+
+    impl QuestObjectHost<TestPending> for RecountHost {
+        fn run(
+            &mut self,
+            _: &mut Game,
+            _: &mut View<'_, TestPending>,
+            call: QuestObjectCall,
+        ) -> Option<ObjectRoute> {
+            Some(call.route)
+        }
+        fn recount_tomes(&mut self, _: &mut Game, _: &mut View<'_, TestPending>, player: UnitId) {
+            self.recounted.push(player);
+        }
+        fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+            self
+        }
+    }
+
+    #[test]
+    fn stash_bank_operate_recounts_tomes() {
+        let mut fx = Fx::with_rooms(&[(1, TileRect::new(0, 0, 8, 8))]);
+        fx.sim.create_objects(mech_tables());
+        fx.sim.hooks().quest_host = Some(Box::new(RecountHost {
+            recounted: Vec::new(),
+        }));
+        let p = fx.spawn(UnitType::Player, 0, fx.a, 10, 10);
+        let bank = fx
+            .sim
+            .with(&mut fx.game, |g, v| {
+                v.create_object(g, fx.a, 267, 11, 10, 0)
+            })
+            .expect("bank");
+        let bg = fx.game.lists.unit(bank).unwrap().guid;
+        fx.sim
+            .with(&mut fx.game, |g, v| v.operate_object(g, Some(p), bg));
+        let host = fx
+            .sim
+            .hooks()
+            .quest_host
+            .take()
+            .unwrap()
+            .into_any()
+            .downcast::<RecountHost>()
+            .unwrap();
+        assert_eq!(
+            host.recounted,
+            vec![p],
+            "operating the town stash must call recount_tomes for the player"
+        );
     }
 }

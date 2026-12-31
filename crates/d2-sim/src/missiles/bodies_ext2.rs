@@ -795,7 +795,7 @@ fn default_filter<W: MissileWorld + ?Sized>(
     }
     // Step 4. The coordinate list is empty in this record, so
     // 0x200 rejects nothing; the extra test is null, which 0x800
-    // would call (a read through null; D2RUST skips it).
+    // would call (a read through null; D2Gamma skips it).
     if f & 0x80 != 0 && !cx.world.unit_flag(u, 0x4) {
         return false;
     }
@@ -848,7 +848,7 @@ pub fn srv_hit_35<W: MissileWorld + ?Sized>(
         cx.world.refresh_room(game, r);
     }
     if cx.world.unit_mode(b) == 0 {
-        cx.world.set_unit_mode(b, 1);
+        cx.world.set_unit_mode(game, b, 1);
         if let Some(fc) = cx.world.object_frame_cnt1(b) {
             // The animation's frames, one per base tick.
             let at = game.after(fc >> 8);
@@ -1373,7 +1373,7 @@ pub fn srv_hit_53<W: MissileWorld + ?Sized>(
     if t > cx.world.skill_elem_len(game, o, k, level) {
         return 1;
     }
-    cx.world.rabies_poison(game, o, u, t, k, level);
+    cx.world.rabies_poison(game, cx.store, o, u, t, k, level);
     2
 }
 

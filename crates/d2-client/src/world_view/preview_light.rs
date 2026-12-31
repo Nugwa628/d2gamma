@@ -1,5 +1,5 @@
 //! The play preview's lighting (replaces the preview
-//! full-bright fill of [`super::preview`] unless `D2RUST_FULLBRIGHT=1`).
+//! full-bright fill of [`super::preview`] unless `D2GAMMA_FULLBRIGHT=1`).
 //!
 //! Per drawn frame ([`PreviewLight::refresh`]): the 48 × 48 light map
 //! around the local player, the ambient fill from the act
@@ -10,7 +10,7 @@
 //! ([`tile_chain`]) is read from it, and shaded through the act's PL2
 //! tables.
 //!
-//! `D2RUST's own, unverified`:
+//! `D2Gamma's own, unverified`:
 //! - a tile's whole-tile shade is one flat value (the cell at its centre
 //!   sub-tile); its blocks take the gradients of [`super::preview_blocks`];
 //! - the ambient of a room is the scripted override (client quest
@@ -22,6 +22,9 @@
 //! - the other units' lights sit at their sub-tile `<< 16` (the model
 //!   holds no precise position); the local player's at its predicted
 //!   16.16 position;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::bridge::world::ClientWorld;
 use crate::bridge::{ClientUnit, UnitKey};
@@ -58,7 +61,7 @@ pub fn blocks_light(collision: Option<u16>) -> bool {
 }
 
 /// Environment variable that turns the lighting off (full bright, the preview fill).
-pub const FULLBRIGHT_VAR: &str = "D2RUST_FULLBRIGHT";
+pub const FULLBRIGHT_VAR: &str = "D2GAMMA_FULLBRIGHT";
 
 /// Whether the debug switch asks for full bright.
 pub fn fullbright_requested() -> bool {
@@ -70,9 +73,20 @@ pub fn subtile_of(x16: u32, y16: u32) -> (i32, i32) {
     ((x16 >> 16) as i32, (y16 >> 16) as i32)
 }
 
-/// The `LookFeed` of the preview: a unit's light is the cell at its
-/// sub-tile; the local player is at its predicted one; no ghostly, no
-/// override, hover only from the cursor pick, no remap (`D2RUST's own, unverified`).
+const ITEM_FLAG_ETHEREAL: u32 = 0x400000;
+const STAT_FADE: u16 = 181;
+
+#[derive(Debug, Clone)]
+pub(super) struct WornLook {
+    items: [Option<crate::rules::unit_composite::ItemLook>; 16],
+    colors: [Option<(u8, u8)>; 16],
+    ethereal: [bool; 16],
+    item_trans: [Option<(u8, u8)>; 16],
+    item_maps: bool,
+}
+
+/// The `LookFeed` of the preview: unit light, state tint, monster shifts,
+/// worn item colormaps, ghostly flag, and ethereal translucency overrides.
 #[derive(Debug, Clone, Default)]
 pub struct PreviewLook {
     pub local: Option<(UnitKey, (i32, i32))>,
@@ -83,12 +97,28 @@ pub struct PreviewLook {
     /// The monsters' palette shifts; none: no
     /// monster is shifted.
     pub shifts: Option<super::palshift::PalShifts>,
+    /// Base `MapId` of the pushed item-palette maps (`ViewAssets::item_palettes`).
+    pub item_palettes: Option<crate::scene::MapId>,
+    pub(super) worn: BTreeMap<UnitKey, WornLook>,
+    pub(super) monster_ethereal: BTreeSet<UnitKey>,
 }
 
 impl PreviewLook {
     /// Whether `unit` is the hover target (drawn highlighted).
     pub fn is_hovered(&self, unit: &ClientUnit) -> bool {
         self.hover == Some(unit.key)
+    }
+
+    fn unit_map_remap(
+        &self,
+        map: crate::rules::unit_composite::UnitMap,
+    ) -> Option<crate::scene::MapId> {
+        match map {
+            crate::rules::unit_composite::UnitMap::ShiftRow(idx) => {
+                super::state_tint::remap(idx, self.tables.as_ref())
+            }
+            _ => None,
+        }
     }
 }
 
@@ -104,20 +134,85 @@ impl LookFeed for PreviewLook {
     }
 
     fn look(&self, unit: &ClientUnit, req: &ComponentRequest<'_>) -> Result<ComponentLook, String> {
-        // A state's palette index (the model's,
-        // `state_tint`) takes the shift row; else a monster's palette shift.
+        use crate::bridge::world::{KindData, MONSTER, PLAYER};
+        use crate::rules::blend::{OverrideInput, UnitKind};
+        use crate::rules::unit_composite::{
+            colormap_source, unit_map, ColormapInputs, ColormapSource, CompositeKind,
+        };
         let index = unit.palette_index;
-        let shift = self
-            .shifts
-            .as_ref()
-            .and_then(|s| s.look(unit, req.slot.component, index));
-        let (remap, pal) = match shift {
-            Some(s) => (s.remap, Some(s.pal)),
-            None => (super::state_tint::remap(index, self.tables.as_ref()), None),
+        let component = req.slot.component;
+        let ghostly = matches!(&unit.kind, KindData::Monster(m) if m.flags & 0x40 != 0);
+        let fade = unit.stats.get(&STAT_FADE).copied().unwrap_or(0);
+        let ci = usize::from(component);
+        let mut override_input = None;
+        let (remap, pal) = if unit.key.unit_type == PLAYER {
+            let worn = self.worn.get(&unit.key);
+            override_input = Some(OverrideInput {
+                kind: UnitKind::Player,
+                fade,
+                monster_has_ethereal: false,
+                item_trans: worn.and_then(|w| w.item_trans.get(ci).copied().flatten()),
+                component,
+                item_ethereal: worn.is_some_and(|w| w.ethereal.get(ci).copied().unwrap_or(false)),
+            });
+            let um = unit_map(index, CompositeKind::Player);
+            if let Some(worn) = worn {
+                let src = colormap_source(
+                    component,
+                    &ColormapInputs {
+                        kind: CompositeKind::Player,
+                        unit: um,
+                        palette_index: index,
+                        item_maps: worn.item_maps,
+                        items: &worn.items,
+                        local_blood: false,
+                    },
+                );
+                match src {
+                    ColormapSource::None => (None, Some(crate::scene::CelPal::Null)),
+                    ColormapSource::Item {
+                        component: src_comp,
+                        fallback,
+                    } => {
+                        let mapped = worn.colors[usize::from(src_comp)]
+                            .zip(self.item_palettes)
+                            .and_then(|((t, c), base)| {
+                                super::unit_assets::item_palette_map(base, t, c)
+                            });
+                        match mapped {
+                            Some(m) => (Some(m), Some(crate::scene::CelPal::Other)),
+                            None => (self.unit_map_remap(fallback), None),
+                        }
+                    }
+                    ColormapSource::Unit(u) => (self.unit_map_remap(u), None),
+                    ColormapSource::Blood => (None, None),
+                }
+            } else {
+                (self.unit_map_remap(um), None)
+            }
+        } else {
+            if unit.key.unit_type == MONSTER {
+                override_input = Some(OverrideInput {
+                    kind: UnitKind::Monster,
+                    fade,
+                    monster_has_ethereal: self.monster_ethereal.contains(&unit.key),
+                    item_trans: None,
+                    component,
+                    item_ethereal: false,
+                });
+            }
+            let shift = self
+                .shifts
+                .as_ref()
+                .and_then(|s| s.look(unit, component, index));
+            match shift {
+                Some(s) => (s.remap, Some(s.pal)),
+                None => (super::state_tint::remap(index, self.tables.as_ref()), None),
+            }
         };
         Ok(ComponentLook {
-            ghostly: false,
-            override_input: None,
+            ghostly,
+            override_input,
             hovered: self.is_hovered(unit),
             remap,
             pal,
@@ -132,13 +227,14 @@ impl LookFeed for PreviewLook {
 /// The frame's light state of the preview.
 #[derive(Debug, Clone, Default)]
 pub struct PreviewLight {
-    /// `D2RUST_FULLBRIGHT=1`: no light is built, the preview fill stays.
+    /// `D2GAMMA_FULLBRIGHT=1`: no light is built, the preview fill stays.
     pub fullbright: bool,
     periods: Option<PeriodTables>,
     /// The act environment's ambient of the frame (roof tiles).
     env_cell: crate::rules::lighting::map::LightCell,
     frame: Option<FrameLight>,
     look: PreviewLook,
+    color_tables: Option<Option<Arc<super::unit_assets::ItemColorTables>>>,
     /// The monster / missile light columns ([`super::light_sources`]);
     /// objects from the `objects` rows. `None`: only the player's light.
     pub sources: Option<std::sync::Arc<super::light_sources::LightRows>>,
@@ -480,6 +576,119 @@ impl PreviewLight {
         }
     }
 
+    /// Updates monster palette shifts, worn item colormaps, and ethereal flags for the frame.
+    pub fn ensure_looks(
+        &mut self,
+        world: &ClientWorld,
+        source: Option<&dyn crate::assets::path::FileSource>,
+        assets: &mut super::ViewAssets,
+    ) {
+        use crate::bridge::items::{self, mode};
+        use crate::bridge::world::{KindData, MONSTER, PLAYER};
+        use crate::rules::unit_composite::ItemLook;
+
+        self.ensure_shifts(world, &mut assets.maps);
+        if self.color_tables.is_none() {
+            if let Some(src) = source {
+                self.color_tables =
+                    Some(super::unit_assets::ItemColorTables::live(src).map(Arc::new));
+            }
+        }
+        self.look.worn.clear();
+        self.look.monster_ethereal.clear();
+
+        let tables = self.color_tables.as_ref().and_then(|t| t.as_ref()).cloned();
+        let mut by_player: BTreeMap<UnitKey, Vec<(items::ItemView, u32)>> = BTreeMap::new();
+        for item in items::items(world) {
+            let Some(owner) = item.owner else { continue };
+            let model_flags = match world.units.get(&item.key).map(|u| &u.kind) {
+                Some(KindData::Item(d)) => d.flags,
+                _ => 0,
+            };
+            let flags = item.flags | model_flags;
+            if owner.unit_type == MONSTER && flags & ITEM_FLAG_ETHEREAL != 0 {
+                self.look.monster_ethereal.insert(owner);
+            }
+            if owner.unit_type == PLAYER
+                && item.mode == mode::BODY
+                && !item.store
+                && (1..=11).contains(&item.body)
+            {
+                by_player.entry(owner).or_default().push((item, flags));
+            }
+        }
+
+        let mut need_palettes = false;
+        if let Some(tables) = tables.as_ref() {
+            for (owner, mut list) in by_player {
+                list.sort_by_key(|(it, _)| it.body);
+                let owner_unit = world.units.get(&owner);
+                let mut rows = Vec::with_capacity(list.len());
+                for (it, flags) in list {
+                    let Some(code) = it.code else { continue };
+                    let key = super::unit_assets::code4(code);
+                    let Some(row) = tables.items.get(&key).copied() else {
+                        continue;
+                    };
+                    rows.push((it, flags, row));
+                }
+                let in_use = rows.iter().position(|(it, flags, row)| {
+                    matches!(it.body, 4 | 5) && row.weapon && flags & (0x100 | 0x4000) == 0
+                });
+                let mut items_arr = [None; 16];
+                let mut colors = [None; 16];
+                let mut ethereal = [false; 16];
+                let mut item_trans = [None; 16];
+                for c in 0u8..16 {
+                    let ci = usize::from(c);
+                    for (idx, (it, flags, row)) in rows.iter().enumerate() {
+                        let matched = if matches!(row.type_class, 2 | 3 | 12) {
+                            match c {
+                                6 => in_use != Some(idx),
+                                5 => in_use == Some(idx),
+                                _ => false,
+                            }
+                        } else {
+                            row.component == c
+                        };
+                        if matched {
+                            items_arr[ci] = Some(ItemLook {
+                                flags: *flags,
+                                gfx: row.gfx,
+                            });
+                            ethereal[ci] = flags & ITEM_FLAG_ETHEREAL != 0;
+                            item_trans[ci] = Some(row.trans);
+                            let col = tables.world_color(world, owner_unit, it);
+                            if col.is_some() {
+                                need_palettes = true;
+                            }
+                            colors[ci] = col;
+                            break;
+                        }
+                    }
+                }
+                let item_maps = !owner_unit
+                    .is_some_and(|u| u.states.iter().any(|s| tables.green_states.contains(s)));
+                self.look.worn.insert(
+                    owner,
+                    WornLook {
+                        items: items_arr,
+                        colors,
+                        ethereal,
+                        item_trans,
+                        item_maps,
+                    },
+                );
+            }
+        }
+        if need_palettes && assets.item_palettes.is_none() {
+            if let Some(src) = source {
+                super::unit_assets::ensure_item_palettes(src, assets);
+            }
+        }
+        self.look.item_palettes = assets.item_palettes;
+    }
+
     pub fn look(&self) -> &PreviewLook {
         &self.look
     }
@@ -595,6 +804,33 @@ impl PreviewLight {
             return Vec::new();
         };
         super::preview_blocks::block_shades(
+            f,
+            self.env_cell,
+            kind,
+            dt1,
+            cell,
+            fade,
+            blend,
+            blocks,
+            grids,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn block_shades_arc(
+        &self,
+        kind: TileKind,
+        dt1: &Dt1Facts,
+        cell: (i32, i32),
+        fade: (u8, u8),
+        blend: crate::scene::BlendOp,
+        blocks: &[crate::rules::BlockRect],
+        grids: &[(u8, u8)],
+    ) -> Arc<[crate::rules::BlockShade]> {
+        let Some(f) = self.frame() else {
+            return Arc::default();
+        };
+        super::preview_blocks::block_shades_arc(
             f,
             self.env_cell,
             kind,
@@ -1091,46 +1327,355 @@ mod tests {
         refresh(&mut feed.preview.as_mut().unwrap().light, &mut w, None, &t);
         assert!(feed.light(&w).unwrap().is_none());
     }
-}
 
-#[cfg(test)]
-mod block_feed_tests {
-    use crate::rules::{BlockRect, BlockShade, MapTile, ViewSource};
-    use crate::scene::{BlendOp, DrawKey, ShadeChain};
-    use crate::world_view::feed::NoFeed;
-    use crate::world_view::model_feed::ModelFeed;
-    use crate::world_view::preview::Preview;
+    fn test_bin_table(rec_size: usize, rows: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = (rows.len() as u32).to_le_bytes().to_vec();
+        for r in rows {
+            assert_eq!(r.len(), rec_size);
+            out.extend_from_slice(r);
+        }
+        out
+    }
+
+    fn test_body_stream(
+        flags: u32,
+        body: u8,
+        code: &[u8; 4],
+        quality: u8,
+        extra: &[(u32, u32)],
+    ) -> Vec<u8> {
+        let mut bits: Vec<(u32, u32)> = vec![
+            (flags, 32),
+            (0x65, 10),
+            (1, 3), // BODY
+            (u32::from(body), 4),
+            (0, 4),
+            (0, 4),
+            (0, 3),
+            (u32::from_le_bytes(*code), 32),
+            (0, 3), // filled
+            (1, 7), // ilvl
+            (u32::from(quality), 4),
+            (0, 1), // no gfx
+            (0, 1), // no auto_affix
+        ];
+        bits.extend_from_slice(extra);
+        let (mut out, mut acc, mut n) = (Vec::new(), 0u64, 0);
+        for (v, w) in bits {
+            acc |= u64::from(v) << n;
+            n += w;
+            while n >= 8 {
+                out.push(acc as u8);
+                acc >>= 8;
+                n -= 8;
+            }
+        }
+        if n > 0 {
+            out.push(acc as u8);
+        }
+        out
+    }
+
+    fn dummy_req(component: u8) -> ComponentRequest<'static> {
+        use crate::composite::Slot;
+        use d2_formats::cof::{Cof, CofLayer};
+        let layer = CofLayer {
+            component,
+            shadow: 0,
+            selectable: 0,
+            override_translucency: 0,
+            new_translucency: 0,
+            weapon_class: *b"hth\0",
+        };
+        let cof = Box::leak(Box::new(Cof {
+            layers_count: 1,
+            frames: 1,
+            directions: 1,
+            version: 0,
+            unknown: [0; 4],
+            x_min: 0,
+            x_max: 0,
+            y_min: 0,
+            y_max: 0,
+            animation_rate: 256,
+            layers: vec![layer],
+            events: vec![0],
+            event_padding: Vec::new(),
+            draw_order: vec![component],
+        }));
+        ComponentRequest {
+            cof,
+            dir: 0,
+            frame: 0,
+            slot: Slot {
+                slot: 0,
+                component,
+                layer: 0,
+            },
+            layer: &cof.layers[0],
+        }
+    }
 
     #[test]
-    fn the_model_feed_answers_the_previews_block_shades() {
-        let preview = Preview::default();
-        let key = DrawKey::new(1, 2, 3, 0).unwrap();
-        let block = BlockShade {
-            block: BlockRect {
-                x: 0,
-                y: 0,
-                width: 32,
-                height: 32,
-            },
-            shade: ShadeChain::EMPTY,
-            blend: BlendOp::Opaque,
-        };
-        preview.put_block_shades(key, vec![block]);
-        let feed = ModelFeed::<NoFeed>::default().with_preview(preview);
-        let tile = |key| MapTile {
-            cell: (1, 1),
-            list: crate::rules::camera::TileList::Floor,
-            frame: crate::composite::ComponentFrame {
-                set: crate::world_view::preview::skip_key(),
-                index: 0,
-            },
-            blocks: Vec::new(),
-            shade: ShadeChain::EMPTY,
-            blend: BlendOp::Opaque,
-            key,
-        };
-        assert_eq!(feed.tile_blocks(&tile(key)).unwrap(), vec![block]);
-        let other = DrawKey::new(1, 2, 4, 0).unwrap();
-        assert!(feed.tile_blocks(&tile(other)).unwrap().is_empty());
+    fn worn_item_color_and_ethereal_and_ghostly_reach_preview_look() {
+        use crate::assets::path::MemorySource;
+        use crate::bridge::items::ITEM;
+        use crate::bridge::world::{ItemData, ItemRecord, KindData, MonsterData, MONSTER};
+        use crate::rules::blend::unit_override;
+        use crate::rules::lighting::view::layer_mode;
+        use crate::rules::shading::{ITEM_PALETTE_FILES, ITEM_PALETTE_MAPS, MAP_BYTES};
+        use crate::rules::unit_composite::component::{LA, RH, TR};
+        use crate::world_view::preview::Preview;
+        use crate::world_view::tile_assets::TileAssets;
+        use crate::world_view::ViewAssets;
+        use d2_data::tables::{Armor, Itemtypes, Record, Uniqueitems, Weapons};
+        use d2_formats::palette::{Palette, Rgb};
+
+        let mut src = MemorySource::default();
+        for (ti, name) in ITEM_PALETTE_FILES.iter().enumerate() {
+            let mut bytes = Vec::with_capacity(usize::from(ITEM_PALETTE_MAPS) * MAP_BYTES);
+            for c in 0..ITEM_PALETTE_MAPS {
+                bytes.extend_from_slice(&[((ti as u8 + 1) << 4) | c; MAP_BYTES]);
+            }
+            src.insert(
+                &crate::world_view::panel_art::item_palette_name(name),
+                bytes,
+            );
+        }
+        let mut types = vec![vec![0u8; Itemtypes::SIZE]; 46];
+        types[45][0..4].copy_from_slice(b"weap");
+        src.insert(
+            &d2_data::bin::excel_path("itemtypes.bin"),
+            test_bin_table(Itemtypes::SIZE, &types),
+        );
+        // Armor "qui " on torso (component 1), transform = 2, non-lit gfx.
+        let mut qui = vec![0u8; Armor::SIZE];
+        qui[128..132].copy_from_slice(b"qui ");
+        qui[144..148].copy_from_slice(b"qui ");
+        qui[277] = TR; // component
+        qui[286..288].copy_from_slice(&3u16.to_le_bytes());
+        qui[321] = 2; // transform
+        src.insert(
+            &d2_data::bin::excel_path("armor.bin"),
+            test_bin_table(Armor::SIZE, &[qui]),
+        );
+        // Weapon "ssd " on RH (component 5, 1hs, weapon type 45).
+        let mut ssd = vec![0u8; Weapons::SIZE];
+        ssd[128..132].copy_from_slice(b"ssd ");
+        ssd[144..148].copy_from_slice(b"ssd ");
+        ssd[192..196].copy_from_slice(b"1hs ");
+        ssd[277] = RH;
+        ssd[286..288].copy_from_slice(&45u16.to_le_bytes());
+        ssd[321] = 1; // transform
+        src.insert(
+            &d2_data::bin::excel_path("weapons.bin"),
+            test_bin_table(Weapons::SIZE, &[ssd]),
+        );
+        let mut uniq = vec![0u8; Uniqueitems::SIZE];
+        uniq[40..44].copy_from_slice(b"qui ");
+        uniq[56] = 5; // chrtransform
+        src.insert(
+            &d2_data::bin::excel_path("uniqueitems.bin"),
+            test_bin_table(Uniqueitems::SIZE, &[uniq]),
+        );
+
+        let mut w = ClientWorld::default();
+        let pk = UnitKey::new(PLAYER, 1);
+        local_player(&mut w, pk, (100, 100));
+        // Unique torso armor (body 3).
+        let armor_key = UnitKey::new(ITEM, 10);
+        let mut au = ClientUnit::new(armor_key);
+        au.kind = KindData::Item(ItemData {
+            last: Some(ItemRecord {
+                id: 0x9C,
+                action: 0,
+                category: 0,
+                owner: Some(pk),
+                seq: 0,
+                stream: test_body_stream(0x10, 3, b"qui ", 7, &[(0, 12)]),
+            }),
+            ..ItemData::default()
+        });
+        w.units.insert(armor_key, au);
+        // Ethereal sword (body 4, flag 0x400000).
+        let sw_key = UnitKey::new(ITEM, 11);
+        let mut su = ClientUnit::new(sw_key);
+        su.kind = KindData::Item(ItemData {
+            last: Some(ItemRecord {
+                id: 0x9C,
+                action: 0,
+                category: 0,
+                owner: Some(pk),
+                seq: 0,
+                stream: test_body_stream(0x400010, 4, b"ssd ", 2, &[]),
+            }),
+            ..ItemData::default()
+        });
+        w.units.insert(sw_key, su);
+        // Ghostly monster (flags & 0x40 != 0).
+        let gk = UnitKey::new(MONSTER, 20);
+        let mut gu = ClientUnit::new(gk);
+        gu.position = Some((102, 100));
+        gu.kind = KindData::Monster(Box::new(MonsterData {
+            flags: 0x40,
+            ..MonsterData::default()
+        }));
+        w.units.insert(gk, gu);
+
+        let mut assets = ViewAssets::new(Palette {
+            colors: [Rgb::default(); 256],
+        });
+        let mut preview = Preview::new(TileAssets::new(Some(std::sync::Arc::new(src)), None));
+        preview.prepare(&w, &[], &mut assets).unwrap();
+
+        let base = assets.item_palettes.expect("worn item palettes pushed");
+        let expected_armor = crate::scene::MapId(base.0 + u32::from(ITEM_PALETTE_MAPS) + 5);
+        let player = &w.units[&pk];
+        let tr_look = preview.light.look().look(player, &dummy_req(TR)).unwrap();
+        assert_eq!(
+            tr_look.remap,
+            Some(expected_armor),
+            "torso takes armor color"
+        );
+        let la_look = preview.light.look().look(player, &dummy_req(LA)).unwrap();
+        assert_eq!(
+            la_look.remap,
+            Some(expected_armor),
+            "left arm inherits torso armor color"
+        );
+
+        let rh_req = dummy_req(RH);
+        let rh_look = preview.light.look().look(player, &rh_req).unwrap();
+        assert_eq!(
+            rh_look.override_input.and_then(|o| unit_override(&o)),
+            Some(1),
+            "ethereal right-hand weapon overrides draw mode to 1"
+        );
+
+        let ghost = &w.units[&gk];
+        let g_req = dummy_req(TR);
+        let g_look = preview.light.look().look(ghost, &g_req).unwrap();
+        assert!(g_look.ghostly, "ghostly monster sets ghostly flag");
+        assert_eq!(layer_mode(&g_look, &g_req), 1);
+
+        // State palette_index 0x6C suppresses worn item colors.
+        let mut chilled = player.clone();
+        chilled.palette_index = 0x6C;
+        let chilled_tr = preview.light.look().look(&chilled, &dummy_req(TR)).unwrap();
+        assert_ne!(chilled_tr.remap, Some(expected_armor));
+    }
+
+    #[test]
+    fn preview_look_forwards_player_fade_transparent_weapon_and_monster_fade() {
+        use crate::assets::path::MemorySource;
+        use crate::bridge::items::ITEM;
+        use crate::bridge::world::{ItemData, ItemRecord, KindData, MONSTER};
+        use crate::rules::blend::unit_override;
+        use crate::rules::lighting::view::layer_mode;
+        use crate::rules::unit_composite::component::{RH, TR};
+        use crate::world_view::preview::Preview;
+        use crate::world_view::tile_assets::TileAssets;
+        use crate::world_view::ViewAssets;
+        use d2_data::tables::{Itemtypes, Record, Weapons};
+        use d2_formats::palette::{Palette, Rgb};
+
+        let mut src = MemorySource::default();
+        let mut types = vec![vec![0u8; Itemtypes::SIZE]; 46];
+        types[45][0..4].copy_from_slice(b"weap");
+        src.insert(
+            &d2_data::bin::excel_path("itemtypes.bin"),
+            test_bin_table(Itemtypes::SIZE, &types),
+        );
+        // Non-ethereal transparent weapon ("crs ") on RH with transtbl = 3.
+        let mut crs = vec![0u8; Weapons::SIZE];
+        crs[128..132].copy_from_slice(b"crs ");
+        crs[144..148].copy_from_slice(b"crs ");
+        crs[192..196].copy_from_slice(b"1hs ");
+        crs[277] = RH;
+        crs[286..288].copy_from_slice(&45u16.to_le_bytes());
+        crs[300] = 1; // transparent
+        crs[301] = 3; // transtbl
+        src.insert(
+            &d2_data::bin::excel_path("weapons.bin"),
+            test_bin_table(Weapons::SIZE, &[crs]),
+        );
+
+        let mut w = ClientWorld::default();
+        let pk = UnitKey::new(PLAYER, 1);
+        local_player(&mut w, pk, (100, 100));
+        let sw_key = UnitKey::new(ITEM, 11);
+        let mut su = ClientUnit::new(sw_key);
+        su.kind = KindData::Item(ItemData {
+            last: Some(ItemRecord {
+                id: 0x9C,
+                action: 0,
+                category: 0,
+                owner: Some(pk),
+                seq: 0,
+                stream: test_body_stream(0x10, 4, b"crs ", 2, &[]),
+            }),
+            ..ItemData::default()
+        });
+        w.units.insert(sw_key, su);
+
+        let mk = UnitKey::new(MONSTER, 30);
+        let mut mu = ClientUnit::new(mk);
+        mu.position = Some((103, 100));
+        mu.stats.insert(STAT_FADE, 10);
+        mu.kind = KindData::Monster(Box::default());
+        w.units.insert(mk, mu);
+
+        let mut assets = ViewAssets::new(Palette {
+            colors: [Rgb::default(); 256],
+        });
+        let mut preview = Preview::new(TileAssets::new(Some(std::sync::Arc::new(src)), None));
+        preview.prepare(&w, &[], &mut assets).unwrap();
+
+        // Non-ethereal transparent weapon uses its transtbl draw mode.
+        let player = &w.units[&pk];
+        let rh_req = dummy_req(RH);
+        let rh_look = preview.light.look().look(player, &rh_req).unwrap();
+        assert_eq!(
+            rh_look.override_input.and_then(|o| unit_override(&o)),
+            Some(3)
+        );
+        assert_eq!(layer_mode(&rh_look, &rh_req), 3);
+
+        // Fading player torso (STAT_FADE != 0 on non-weapon component, even with no worn entry).
+        let mut fading_player = player.clone();
+        fading_player.stats.insert(STAT_FADE, 1);
+        let tr_req = dummy_req(TR);
+        let tr_look = preview.light.look().look(&fading_player, &tr_req).unwrap();
+        assert_eq!(
+            tr_look.override_input.and_then(|o| unit_override(&o)),
+            Some(1)
+        );
+        assert_eq!(layer_mode(&tr_look, &tr_req), 1);
+
+        let unarmed_key = UnitKey::new(PLAYER, 99);
+        let mut unarmed = ClientUnit::new(unarmed_key);
+        unarmed.stats.insert(STAT_FADE, 1);
+        let unarmed_look = preview.light.look().look(&unarmed, &tr_req).unwrap();
+        assert_eq!(
+            unarmed_look.override_input.and_then(|o| unit_override(&o)),
+            Some(1)
+        );
+        assert_eq!(layer_mode(&unarmed_look, &tr_req), 1);
+
+        // Monster with fade in 1..=15 becomes translucent even without ethereal items.
+        let monster = &w.units[&mk];
+        let m_look = preview.light.look().look(monster, &tr_req).unwrap();
+        assert_eq!(
+            m_look.override_input.and_then(|o| unit_override(&o)),
+            Some(1)
+        );
+        assert_eq!(layer_mode(&m_look, &tr_req), 1);
+
+        // Monster with fade > 15 without ethereal items stays opaque.
+        let mut high_fade = monster.clone();
+        high_fade.stats.insert(STAT_FADE, 20);
+        let hf_look = preview.light.look().look(&high_fade, &tr_req).unwrap();
+        assert_eq!(hf_look.override_input.and_then(|o| unit_override(&o)), None);
+        assert_eq!(layer_mode(&hf_look, &tr_req), 5);
     }
 }

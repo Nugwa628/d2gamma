@@ -33,8 +33,6 @@ pub struct OverlayCall {
 pub mod skip {
     pub const QUEST_LOG_TAIL: &str = "0x52: quest UI update and tab rebuild (msg-ui §13 r2; ui/*)";
     pub const MERC_MENU: &str = "0x9B: the NPC-menu edit (ui/panels.md §14; msg-ui §15 r2)";
-    pub const CHAT_FILTER: &str =
-        "0x26: the ignore list (msg-ui §4 r3.2.1-r3.2.4) is empty without an ignorelist file or ignore command: nothing is filtered";
 }
 
 /// One entry of the NPC intro table: the NPC
@@ -277,7 +275,7 @@ impl OriginalUi {
                     self.more.hire_7beee4 = 1;
                 }
             }
-            // Two fields are written that nothing reads; D2RUST
+            // Two fields are written that nothing reads; D2Gamma
             // keeps neither.
             3 => {}
             4 => {
@@ -287,6 +285,7 @@ impl OriginalUi {
                 }
                 self.more.quest_special_bytes = b;
                 self.more.quest_7bf254 = 0;
+                self.shared.borrow_mut().scroll.apply_code4(&b);
             }
             23 => {
                 self.more.flag_70ee8c = 0;
@@ -435,11 +434,9 @@ impl OriginalUi {
         if unit.unit_type == 0 && roster_squelched {
             return None;
         }
-        // r3.2 (r3.2.1–r3.2.4): the filter object is the persistent
-        // ignore list, filled only from an `ignorelist` file and the chat
-        // ignore commands; D2RUST has neither, so nothing is filtered (the
-        // spec's single-player case).
-        self.skip(skip::CHAT_FILTER);
+        if matches!(*kind, 1 | 2 | 5) && self.shared.borrow().chat_prompt.is_filtered(name, text) {
+            return None;
+        }
         // r3.3.
         if !text_converts(text, *lang, self.more.own_lang) {
             return None;

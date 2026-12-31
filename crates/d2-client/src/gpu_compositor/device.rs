@@ -3,23 +3,32 @@
 //! [`Packed`] bytes and the atlas pages to the GPU unchanged and reads the
 //! framebuffer back.
 
-use std::sync::{mpsc, Arc};
+use std::sync::atomic::Ordering;
+use std::sync::{mpsc, Arc, Mutex};
 
 use d2_formats::palette::Palette;
 use wgpu::util::DeviceExt;
 
-use super::pack::{Packed, BASE_WIDE_WORD, ITEM_SIZE};
+use super::pack::{Packed, BASE_WIDE_WORD, ITEM_SIZE, MAP_ROW_SIZE};
 use super::{GpuError, SHADER, WORKGROUP};
-use crate::frames::atlas::AtlasPage;
+use crate::frames::atlas::{AtlasBatch, AtlasPage, AtlasSlot, AtlasSync};
 use crate::frames::PAGE_SIZE;
 
-/// A device and queue with the compositor's three pipelines.
+/// A device and queue with the compositor's two pipelines.
 pub struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     compose: wgpu::ComputePipeline,
     to_rgba: wgpu::ComputePipeline,
-    to_layers: wgpu::ComputePipeline,
+    cache: Mutex<GpuCache>,
+}
+
+#[derive(Default)]
+struct GpuCache {
+    maps: Option<(Arc<[u8]>, wgpu::Buffer)>,
+    palette: Option<(Palette, wgpu::Buffer)>,
+    zero_base: Option<(u64, wgpu::Buffer)>,
+    scene: Option<(u64, wgpu::Buffer)>,
 }
 
 /// The output buffers of one encoded frame ([`Gpu::encode_rgba`]), each
@@ -29,13 +38,8 @@ pub struct Encoded {
     pub indices: wgpu::Buffer,
     /// The frame through the palette (RGBA8 bytes).
     pub rgba: wgpu::Buffer,
-    /// The world layer through the palette.
-    pub world: wgpu::Buffer,
-    /// The screen layer: the frame's colour where the screen layer still
-    /// contributes, else transparent.
-    pub screen: wgpu::Buffer,
     /// The frame's uploaded inputs, for more draw lists over the same
-    /// frame ([`Gpu::encode_layers`]).
+    /// frame ([`Gpu::encode_over`]).
     pub inputs: FrameInputs,
 }
 
@@ -60,16 +64,6 @@ impl FrameInputs {
     pub fn palette(&self) -> Option<&wgpu::Buffer> {
         self.palette.as_ref()
     }
-}
-
-/// The frame's RGBA image and its world and screen layers, RGBA8 bytes each.
-pub type LayerImages = (Vec<u8>, Vec<u8>, Vec<u8>);
-
-/// The colour outputs of a dispatch with a palette.
-struct Colours {
-    rgba: wgpu::Buffer,
-    world: wgpu::Buffer,
-    screen: wgpu::Buffer,
 }
 
 impl Gpu {
@@ -111,13 +105,12 @@ impl Gpu {
         };
         let compose = pipeline("compose");
         let to_rgba = pipeline("to_rgba");
-        let to_layers = pipeline("to_layers");
         Gpu {
             device,
             queue,
             compose,
             to_rgba,
-            to_layers,
+            cache: Mutex::new(GpuCache::default()),
         }
     }
 
@@ -135,34 +128,21 @@ impl Gpu {
         pages: &[AtlasPage],
         palette: &Palette,
     ) -> Result<(Vec<u8>, Vec<u8>), GpuError> {
-        let (indices, colours) = self.run(packed, pages, Some(palette))?;
-        Ok((indices, colours.map(|c| c.0).unwrap_or_default()))
+        let (indices, rgba) = self.run(packed, pages, Some(palette))?;
+        Ok((indices, rgba.unwrap_or_default()))
     }
 
-    /// [`Gpu::compose_rgba`]'s RGBA image plus the two presentation layers
-    /// (world, screen), each RGBA8 bytes.
-    pub fn compose_layers(
-        &self,
-        packed: &Packed,
-        pages: &[AtlasPage],
-        palette: &Palette,
-    ) -> Result<LayerImages, GpuError> {
-        let (_, colours) = self.run(packed, pages, Some(palette))?;
-        Ok(colours.unwrap_or_default())
-    }
-
-    /// The presentation layers (world, screen; RGBA8 bytes) of the draw
-    /// list `list` composed over the frame `frame` (its map table, base
-    /// and clears), as the in-app node composes a display frame between
-    /// ticks ([`Gpu::encode_layers`]). Also returns the GPU time of the
-    /// submitted work, waited for.
-    pub fn layers_over(
+    /// The RGBA8 image of the draw list `list` composed over the frame
+    /// `frame` (its map table, base and clears), as the in-app node composes
+    /// a display frame between ticks ([`Gpu::encode_over`]). Also returns
+    /// the GPU time of the submitted work, waited for.
+    pub fn compose_over(
         &self,
         frame: &Packed,
         list: &Packed,
         pages: &[AtlasPage],
         palette: &Palette,
-    ) -> Result<(Vec<u8>, Vec<u8>, std::time::Duration), GpuError> {
+    ) -> Result<(Vec<u8>, std::time::Duration), GpuError> {
         let atlas = self.upload_pages(pages);
         let inputs = self.frame_inputs(frame, Some(palette));
         self.queue.submit([]);
@@ -171,24 +151,20 @@ impl Gpu {
             .map_err(|e| GpuError::Device(e.to_string()))?;
         let start = std::time::Instant::now();
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let Some((world, screen)) =
-            self.encode_layers(&mut encoder, list, &atlas, pages.len() as u32, &inputs)?
+        let Some(rgba) =
+            self.encode_over(&mut encoder, list, &atlas, pages.len() as u32, &inputs)?
         else {
-            return Ok((Vec::new(), Vec::new(), start.elapsed()));
+            return Ok((Vec::new(), start.elapsed()));
         };
         self.queue.submit([encoder.finish()]);
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .map_err(|e| GpuError::Device(e.to_string()))?;
         let took = start.elapsed();
-        let size = list.pixel_count() as u64 * 4;
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let (w, s) = (
-            self.staging(&mut encoder, &world, size),
-            self.staging(&mut encoder, &screen, size),
-        );
+        let back = self.staging(&mut encoder, &rgba, list.pixel_count() as u64 * 4);
         self.queue.submit([encoder.finish()]);
-        Ok((self.read(&w)?, self.read(&s)?, took))
+        Ok((self.read(&back)?, took))
     }
 
     /// Records the dispatches of `packed` into `encoder` over a resident
@@ -220,6 +196,41 @@ impl Gpu {
         palette: &Palette,
         base: Option<&wgpu::Buffer>,
     ) -> Result<Option<Encoded>, GpuError> {
+        let Some(inputs) = self.prepare_over(packed, pages, palette, base)? else {
+            return Ok(None);
+        };
+        let (indices, rgba) = self.encode_with(encoder, packed, atlas, &inputs, true);
+        Ok(rgba.map(|rgba| Encoded {
+            indices,
+            rgba,
+            inputs,
+        }))
+    }
+
+    /// Composes `packed` into the index buffer only, skipping `to_rgba` and RGBA allocation.
+    pub fn encode_indices_over(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        packed: &Packed,
+        atlas: &wgpu::Texture,
+        pages: u32,
+        palette: &Palette,
+        base: Option<&wgpu::Buffer>,
+    ) -> Result<Option<(wgpu::Buffer, FrameInputs)>, GpuError> {
+        let Some(inputs) = self.prepare_over(packed, pages, palette, base)? else {
+            return Ok(None);
+        };
+        let (indices, _) = self.encode_with(encoder, packed, atlas, &inputs, false);
+        Ok(Some((indices, inputs)))
+    }
+
+    fn prepare_over(
+        &self,
+        packed: &Packed,
+        pages: u32,
+        palette: &Palette,
+        base: Option<&wgpu::Buffer>,
+    ) -> Result<Option<FrameInputs>, GpuError> {
         if pages != packed.params.pages {
             return Err(GpuError::PageCount {
                 pages: pages as usize,
@@ -243,14 +254,7 @@ impl Gpu {
             }
             None => self.frame_inputs(packed, Some(palette)),
         };
-        let (indices, colours) = self.encode_with(encoder, packed, atlas, &inputs, true);
-        Ok(colours.map(|c| Encoded {
-            indices,
-            rgba: c.rgba,
-            world: c.world,
-            screen: c.screen,
-            inputs,
-        }))
+        Ok(Some(inputs))
     }
 
     fn run(
@@ -258,7 +262,7 @@ impl Gpu {
         packed: &Packed,
         pages: &[AtlasPage],
         palette: Option<&Palette>,
-    ) -> Result<(Vec<u8>, Option<LayerImages>), GpuError> {
+    ) -> Result<(Vec<u8>, Option<Vec<u8>>), GpuError> {
         if pages.len() != packed.params.pages as usize {
             return Err(GpuError::PageCount {
                 pages: pages.len(),
@@ -273,11 +277,9 @@ impl Gpu {
         let out_size = pixels * 4;
         let atlas = self.upload_pages(pages);
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let (indices, colours, _) = self.encode(&mut encoder, packed, &atlas, palette);
+        let (indices, rgba, _) = self.encode(&mut encoder, packed, &atlas, palette);
         let read_index = self.staging(&mut encoder, &indices, out_size);
-        let read_colours = colours.as_ref().map(|c| {
-            [&c.rgba, &c.world, &c.screen].map(|b| self.staging(&mut encoder, b, out_size))
-        });
+        let read_rgba = rgba.map(|b| self.staging(&mut encoder, &b, out_size));
         self.queue.submit([encoder.finish()]);
 
         // One u32 per pixel holding 0..=255: keep the low byte.
@@ -288,13 +290,8 @@ impl Gpu {
             .iter()
             .map(|w| w[0])
             .collect();
-        let colours = match read_colours {
-            Some([rgba, world, screen]) => {
-                Some((self.read(&rgba)?, self.read(&world)?, self.read(&screen)?))
-            }
-            None => None,
-        };
-        Ok((out, colours))
+        let rgba = read_rgba.map(|b| self.read(&b)).transpose()?;
+        Ok((out, rgba))
     }
 
     /// The device the compositor runs on.
@@ -349,47 +346,131 @@ impl Gpu {
         palette: Option<&Palette>,
         gpu_base: Option<&wgpu::Buffer>,
     ) -> FrameInputs {
-        let d = &self.device;
-        let storage = wgpu::BufferUsages::STORAGE;
-        let init = |label, contents: &[u8]| {
-            d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents,
-                usage: storage,
-            })
-        };
         FrameInputs {
-            maps: init("maps", &packed.maps_bytes()),
+            maps: self.maps_buffer(packed),
             base: match gpu_base {
                 Some(base) => base.clone(),
-                None => init("base", &packed.base_bytes()),
+                None => self.base_buffer(packed),
             },
             base_wide: gpu_base.is_some(),
-            palette: palette.map(|palette| {
-                let words: Vec<u8> = palette
-                    .colors
-                    .iter()
-                    .flat_map(|c| [c.r, c.g, c.b, 255])
-                    .collect();
-                init("palette", &words)
-            }),
+            palette: palette.map(|palette| self.palette_buffer(palette)),
         }
     }
 
+    fn maps_buffer(&self, packed: &Packed) -> wgpu::Buffer {
+        const EMPTY_MAP: &[u8] = &[0; MAP_ROW_SIZE];
+        if let Some(shared) = &packed.shared_maps {
+            let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((cached, buf)) = &cache.maps {
+                if Arc::ptr_eq(cached, shared) {
+                    return buf.clone();
+                }
+            }
+            let contents = if shared.is_empty() {
+                EMPTY_MAP
+            } else {
+                shared.as_ref()
+            };
+            let buf = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("maps"),
+                    contents,
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+            cache.maps = Some((Arc::clone(shared), buf.clone()));
+            return buf;
+        }
+        let slice = packed.maps_slice();
+        let contents = if slice.is_empty() { EMPTY_MAP } else { slice };
+        self.device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("maps"),
+                contents,
+                usage: wgpu::BufferUsages::STORAGE,
+            })
+    }
+
+    fn palette_buffer(&self, palette: &Palette) -> wgpu::Buffer {
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((cached, buf)) = &cache.palette {
+            if cached == palette {
+                return buf.clone();
+            }
+        }
+        let mut words = [0u8; 256 * 4];
+        for (dst, c) in words.as_chunks_mut::<4>().0.iter_mut().zip(&palette.colors) {
+            *dst = [c.r, c.g, c.b, 255];
+        }
+        let buf = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("palette"),
+                contents: &words,
+                usage: wgpu::BufferUsages::STORAGE,
+            });
+        cache.palette = Some((palette.clone(), buf.clone()));
+        buf
+    }
+
+    fn base_buffer(&self, packed: &Packed) -> wgpu::Buffer {
+        if packed.base.is_empty() {
+            // Shader reads one byte per pixel; size to the full view so it never reads OOB.
+            let size = (packed.pixel_count().div_ceil(4).max(1) * 4) as u64;
+            let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((cached_size, buf)) = &cache.zero_base {
+                if *cached_size == size {
+                    return buf.clone();
+                }
+            }
+            let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("base"),
+                size,
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            });
+            cache.zero_base = Some((size, buf.clone()));
+            return buf;
+        }
+        let base = packed.base_cow();
+        self.device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("base"),
+                contents: base.as_ref(),
+                usage: wgpu::BufferUsages::STORAGE,
+            })
+    }
+
+    fn scene_buffer(&self, size: u64) -> wgpu::Buffer {
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((cached_size, buf)) = &cache.scene {
+            if *cached_size == size {
+                return buf.clone();
+            }
+        }
+        let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("scene"),
+            size,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
+        cache.scene = Some((size, buf.clone()));
+        buf
+    }
+
     /// Records the dispatches of a draw list `packed` over a frame whose
-    /// inputs were uploaded ([`Gpu::frame_inputs`] of that frame): the
-    /// compose and the presentation layers, and not the frame's own RGBA
-    /// image. Returns the world and screen layer buffers; `None` for an
-    /// empty view. Nothing is read back: the frame's index framebuffer is
-    /// not this draw list's to commit (`world_view::unit_motion`).
-    pub fn encode_layers(
+    /// inputs were uploaded ([`Gpu::frame_inputs`] of that frame) and
+    /// returns its RGBA image; `None` for an empty view. Nothing is read
+    /// back: the frame's index framebuffer is not this draw list's to commit
+    /// (`world_view::unit_motion`).
+    pub fn encode_over(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         packed: &Packed,
         atlas: &wgpu::Texture,
         pages: u32,
         inputs: &FrameInputs,
-    ) -> Result<Option<(wgpu::Buffer, wgpu::Buffer)>, GpuError> {
+    ) -> Result<Option<wgpu::Buffer>, GpuError> {
         if pages != packed.params.pages {
             return Err(GpuError::PageCount {
                 pages: pages as usize,
@@ -400,35 +481,32 @@ impl Gpu {
             return Ok(None);
         }
         self.check_limits(packed, u64::from(pages))?;
-        let (_, colours) = self.encode_with(encoder, packed, atlas, inputs, false);
-        Ok(colours.map(|c| (c.world, c.screen)))
+        Ok(self.encode_with(encoder, packed, atlas, inputs, true).1)
     }
 
-    /// Records the compose dispatch (and with a palette the RGBA and layer
-    /// ones); returns the index buffer, the colour outputs and the
-    /// frame's inputs. Limits are checked by the caller.
+    /// Records the compose dispatch (and with a palette the RGBA one);
+    /// returns the index buffer, the RGBA buffer and the frame's inputs. Limits are checked by the caller.
     fn encode(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         packed: &Packed,
         atlas: &wgpu::Texture,
         palette: Option<&Palette>,
-    ) -> (wgpu::Buffer, Option<Colours>, FrameInputs) {
+    ) -> (wgpu::Buffer, Option<wgpu::Buffer>, FrameInputs) {
         let inputs = self.frame_inputs(packed, palette);
-        let (indices, colours) = self.encode_with(encoder, packed, atlas, &inputs, true);
-        (indices, colours, inputs)
+        let (indices, rgba) = self.encode_with(encoder, packed, atlas, &inputs, palette.is_some());
+        (indices, rgba, inputs)
     }
 
-    /// [`Gpu::encode`] over uploaded frame inputs; `rgba`: also the
-    /// frame's RGBA image (else that output is an unused 4-byte buffer).
+    /// [`Gpu::encode`] over uploaded frame inputs.
     fn encode_with(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         packed: &Packed,
         atlas: &wgpu::Texture,
         inputs: &FrameInputs,
-        rgba: bool,
-    ) -> (wgpu::Buffer, Option<Colours>) {
+        want_rgba: bool,
+    ) -> (wgpu::Buffer, Option<wgpu::Buffer>) {
         let d = &self.device;
         let init = |label, contents: &[u8], usage| {
             d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -457,7 +535,7 @@ impl Gpu {
             })
         };
         let indices = output("indices", out_size);
-        let layers = output("layers", out_size);
+        let scene = self.scene_buffer(out_size);
         let atlas_view = atlas.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
@@ -478,7 +556,7 @@ impl Gpu {
                 entry(5, wgpu::BindingResource::TextureView(&atlas_view)),
                 entry(6, indices.as_entire_binding()),
                 entry(9, inputs.base.as_entire_binding()),
-                entry(10, layers.as_entire_binding()),
+                entry(10, scene.as_entire_binding()),
             ],
         });
         let groups = (
@@ -491,8 +569,8 @@ impl Gpu {
             pass.set_bind_group(0, &compose_group, &[]);
             pass.dispatch_workgroups(groups.0, groups.1, 1);
         }
-        let colours = inputs.palette.as_ref().map(|palette| {
-            let rgba = if rgba {
+        let rgba = if want_rgba {
+            inputs.palette.as_ref().map(|palette| {
                 let rgba = output("rgba", out_size);
                 let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("to_rgba"),
@@ -502,7 +580,7 @@ impl Gpu {
                         entry(6, indices.as_entire_binding()),
                         entry(7, palette.as_entire_binding()),
                         entry(8, rgba.as_entire_binding()),
-                        entry(10, layers.as_entire_binding()),
+                        entry(10, scene.as_entire_binding()),
                     ],
                 });
                 let mut pass = encoder.begin_compute_pass(&Default::default());
@@ -511,35 +589,11 @@ impl Gpu {
                 pass.dispatch_workgroups(groups.0, groups.1, 1);
                 drop(pass);
                 rgba
-            } else {
-                output("rgba (unused)", 4)
-            };
-            let world = output("world rgba", out_size);
-            let screen = output("screen rgba", out_size);
-            let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("to_layers"),
-                layout: &self.to_layers.get_bind_group_layout(0),
-                entries: &[
-                    entry(0, params.as_entire_binding()),
-                    entry(6, indices.as_entire_binding()),
-                    entry(7, palette.as_entire_binding()),
-                    entry(10, layers.as_entire_binding()),
-                    entry(11, world.as_entire_binding()),
-                    entry(12, screen.as_entire_binding()),
-                ],
-            });
-            let mut pass = encoder.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&self.to_layers);
-            pass.set_bind_group(0, &group, &[]);
-            pass.dispatch_workgroups(groups.0, groups.1, 1);
-            drop(pass);
-            Colours {
-                rgba,
-                world,
-                screen,
-            }
-        });
-        (indices, colours)
+            })
+        } else {
+            None
+        };
+        (indices, rgba)
     }
 
     fn check_limits(&self, packed: &Packed, pages: u64) -> Result<(), GpuError> {
@@ -551,7 +605,7 @@ impl Gpu {
                 (packed.items.len().max(1) * ITEM_SIZE) as u64,
             ),
             ("bin item buffer", packed.bin_items.len() as u64 * 4),
-            ("map table buffer", packed.maps.len() as u64),
+            ("map table buffer", packed.maps_slice().len() as u64),
             ("framebuffer", packed.pixel_count() as u64 * 4),
             (
                 "base buffer",
@@ -619,6 +673,9 @@ impl Gpu {
                 texture: atlas_array(&self.device, layers),
                 layers,
                 held: Vec::new(),
+                epoch: 0,
+                version: 0,
+                pages: needed,
             });
         }
         let Some(resident) = resident.as_mut() else {
@@ -634,7 +691,131 @@ impl Gpu {
             );
         }
         resident.held = pages.to_vec();
+        resident.pages = needed;
         changed.len()
+    }
+
+    fn encode_atlas_patches(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        texture: &wgpu::Texture,
+        batches: &[AtlasBatch],
+        after_version: u64,
+    ) -> usize {
+        let (staging_bytes, copies) = pack_patch_staging(batches, after_version);
+        if copies.is_empty() {
+            return 0;
+        }
+        let staging = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("atlas patch staging"),
+                contents: &staging_bytes,
+                usage: wgpu::BufferUsages::COPY_SRC,
+            });
+        for copy in &copies {
+            encoder.copy_buffer_to_texture(
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &staging,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: copy.offset,
+                        bytes_per_row: Some(copy.stride),
+                        rows_per_image: Some(copy.slot.h),
+                    },
+                },
+                wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: copy.slot.x,
+                        y: copy.slot.y,
+                        z: copy.slot.page,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d {
+                    width: copy.slot.w,
+                    height: copy.slot.h,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        copies.len()
+    }
+
+    /// Uploads incremental atlas slot patches into `resident` and returns the patch count.
+    pub fn sync_atlas_patches(
+        &self,
+        resident: &mut Option<ResidentAtlas>,
+        encoder: &mut wgpu::CommandEncoder,
+        sync: &AtlasSync,
+    ) -> usize {
+        let limit = self.device.limits().max_texture_array_layers;
+        let layers = atlas_layers(sync.pages, limit);
+
+        if resident.as_ref().is_none_or(|r| r.epoch != sync.epoch) {
+            let texture = atlas_array(&self.device, layers);
+            let uploaded = self.encode_atlas_patches(encoder, &texture, &sync.batches, 0);
+            sync.acked.store(sync.version, Ordering::Release);
+            *resident = Some(ResidentAtlas {
+                texture,
+                layers,
+                held: Vec::new(),
+                epoch: sync.epoch,
+                version: sync.version,
+                pages: sync.pages,
+            });
+            return uploaded;
+        }
+
+        let Some(r) = resident.as_mut() else {
+            return 0;
+        };
+        if sync.version <= r.version {
+            return 0;
+        }
+
+        let need_resize =
+            sync.pages > r.layers || (sync.pages.saturating_mul(2) < r.layers && layers < r.layers);
+        if !need_resize {
+            let uploaded = self.encode_atlas_patches(encoder, &r.texture, &sync.batches, r.version);
+            sync.acked.store(sync.version, Ordering::Release);
+            r.version = sync.version;
+            r.pages = sync.pages;
+            return uploaded;
+        }
+
+        let new_texture = atlas_array(&self.device, layers);
+        let copy_layers = r.pages.min(sync.pages);
+        if copy_layers > 0 {
+            encoder.copy_texture_to_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &r.texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: 0, y: 0, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyTextureInfo {
+                    texture: &new_texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: 0, y: 0, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d {
+                    width: PAGE_SIZE,
+                    height: PAGE_SIZE,
+                    depth_or_array_layers: copy_layers,
+                },
+            );
+        }
+
+        let uploaded = self.encode_atlas_patches(encoder, &new_texture, &sync.batches, r.version);
+        sync.acked.store(sync.version, Ordering::Release);
+        r.texture = new_texture;
+        r.layers = layers;
+        r.version = sync.version;
+        r.pages = sync.pages;
+        uploaded
     }
 
     fn staging(
@@ -701,9 +882,52 @@ fn atlas_array(device: &wgpu::Device, layers: u32) -> wgpu::Texture {
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::R8Uint,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct StagedPatch {
+    pub slot: AtlasSlot,
+    pub offset: u64,
+    pub stride: u32,
+}
+
+pub(super) fn pack_patch_staging(
+    batches: &[AtlasBatch],
+    after_version: u64,
+) -> (Vec<u8>, Vec<StagedPatch>) {
+    const ALIGN: usize = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
+    let mut bytes = Vec::new();
+    let mut copies = Vec::new();
+    for batch in batches.iter().filter(|b| b.version > after_version) {
+        for patch in batch.patches.iter() {
+            let slot = patch.slot;
+            if slot.is_empty() {
+                continue;
+            }
+            let w = slot.w as usize;
+            let h = slot.h as usize;
+            debug_assert_eq!(patch.pixels.len(), w * h);
+            let stride = w.div_ceil(ALIGN) * ALIGN;
+            let offset = bytes.len() as u64;
+            bytes.resize(bytes.len() + stride * h, 0);
+            for row in 0..h {
+                let src = row * w;
+                let dst = offset as usize + row * stride;
+                bytes[dst..dst + w].copy_from_slice(&patch.pixels[src..src + w]);
+            }
+            copies.push(StagedPatch {
+                slot,
+                offset,
+                stride: stride as u32,
+            });
+        }
+    }
+    (bytes, copies)
 }
 
 /// Writes one page's bytes into layer `layer` of an atlas array.
@@ -741,6 +965,9 @@ pub struct ResidentAtlas {
     /// Layers the array has room for (at least the pages held).
     layers: u32,
     held: Vec<Arc<AtlasPage>>,
+    epoch: u64,
+    version: u64,
+    pages: u32,
 }
 
 impl ResidentAtlas {
@@ -750,7 +977,7 @@ impl ResidentAtlas {
 
     /// The pages the array holds (what the compositor is told).
     pub fn pages(&self) -> u32 {
-        self.held.len() as u32
+        self.pages
     }
 }
 

@@ -10,6 +10,7 @@
 //! mode set is sent once per client.
 
 use crate::game::Game;
+use crate::monsters::ai::{self, seams::AiActs};
 use crate::monsters::mode_message::{self, ModeInput, ModeMessage, MODE_ROWS};
 use crate::path::record::flags as path_flags;
 use crate::path::UnitPath;
@@ -418,18 +419,8 @@ pub fn anim_complete(a: &Anim) -> bool {
 /// [`anim_complete`] at rate `rate` on tick `tick`: the next step is the
 /// tick's share of the speed (stated per base tick).
 pub fn anim_complete_at(a: &Anim, rate: crate::tick::TickRate, tick: i32) -> bool {
-    anim_complete_with_feel(a, rate, tick, false)
-}
-
-/// Completion uses the same animation steps as the schedule and frame advance.
-pub fn anim_complete_with_feel(
-    a: &Anim,
-    rate: crate::tick::TickRate,
-    tick: i32,
-    classic: bool,
-) -> bool {
     match a.sequence {
-        None => a.frame + rate.animation_share(i32::from(a.speed), tick, classic) >= a.frame_count,
+        None => a.frame + rate.share(i32::from(a.speed), tick) >= a.frame_count,
         Some(_) => a.frame_count <= 0,
     }
 }
@@ -442,15 +433,10 @@ impl<X: Pending> ActionHooks<X> {
         let bonus = self.frame_bonus_in(sim.units, sim.stats, unit);
         // Speeds are stated per base tick; this tick advances by its share.
         let (rate, tick) = (sim.game.tick_rate, sim.game.frame);
-        let classic = self.rules.global_rules().animation.classic_25hz;
         if let Some(r) = sim.units.get_mut(unit) {
-            if !crate::units::anim::advance_sequence_with_feel(&mut r.anim, rate, tick, classic) {
-                let step = rate.animation_share(i32::from(r.anim.speed), tick, classic);
-                if classic && step == 0 {
-                    r.anim.action_frame = 0;
-                } else {
-                    crate::units::anim::advance_frame_by(&mut r.anim, bonus, step);
-                }
+            if !crate::units::anim::advance_sequence_at(&mut r.anim, rate, tick) {
+                let step = rate.share(i32::from(r.anim.speed), tick);
+                crate::units::anim::advance_frame_by(&mut r.anim, bonus, step);
             }
         }
     }
@@ -484,7 +470,7 @@ impl<X: Pending> ActionHooks<X> {
 
     /// Mode DT's event-0 function: a monster
     /// of `monstats` base id 78 takes a path step,
-    /// refreshes its animation ([`Pending::refresh_animation`])
+    /// refreshes its animation
     /// and sets mode 12 only once its animation is complete
     /// ([`anim_complete`]); every other monster sets mode 12 at once.
     pub fn death_event0(&mut self, sim: &mut Sim<'_>, unit: UnitId) {
@@ -507,25 +493,18 @@ impl<X: Pending> ActionHooks<X> {
             }
             self.refresh_unit_animation(sim, unit);
             let (rate, tick) = (sim.game.tick_rate, sim.game.frame);
-            if !sim.units.get(unit).is_some_and(|r| {
-                anim_complete_with_feel(
-                    &r.anim,
-                    rate,
-                    tick,
-                    self.rules.global_rules().animation.classic_25hz,
-                )
-            }) {
+            if !sim
+                .units
+                .get(unit)
+                .is_some_and(|r| anim_complete_at(&r.anim, rate, tick))
+            {
                 return;
             }
         }
         self.death_mode(sim, unit);
     }
 
-    /// Mode DT's event-1 function: mode 12,
-    /// unit event 13
-    /// ([`super::combat::CombatView::fire_unit_event`]), then the `monstats`
-    /// `SplEndDeath` action 1 or 2 ([`Pending::death_end_action`] with
-    /// `minion1`).
+    /// Mode DT's event-1 function: mode 12, unit event 13, then the class's `SplEndDeath`.
     pub fn death_event1(&mut self, sim: &mut Sim<'_>, unit: UnitId) {
         self.death_mode(sim, unit);
         View::of(sim.units, sim.stats, sim.data, self)
@@ -533,10 +512,37 @@ impl<X: Pending> ActionHooks<X> {
             .fire_unit_event(13, Some(unit), None, None);
         let class = sim.units.get(unit).map(|r| r.class);
         let row = class.and_then(|c| self.tables.combat.monstats.get(c as usize));
-        if let Some((action, minion)) = row.map(|m| (m.splenddeath, m.minion1)) {
-            if matches!(action, 1 | 2) {
-                self.x.death_end_action(sim.game, unit, action, minion);
+        match row.map(|m| (m.splenddeath, m.minion1)) {
+            Some((1, minion)) if usize::from(minion) < self.tables.combat.monstats.len() => {
+                self.reinit_class(sim, unit, minion.into(), monster_mode::NU);
+                self.think_soon(sim, unit);
             }
+            Some((2, _)) => {
+                let mut v = View::of(sim.units, sim.stats, sim.data, self);
+                if let Some(rider) = v.owner(sim.game, unit) {
+                    v.kill(sim.game, rider, None);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Drops the unit's thinks; one that stands thinks again in 2 base ticks.
+    fn think_soon(&mut self, sim: &mut Sim<'_>, unit: UnitId) {
+        ai::delete_thinks(sim.game, unit);
+        if sim
+            .units
+            .get(unit)
+            .is_none_or(|r| r.mode != monster_mode::NU)
+        {
+            return;
+        }
+        let at = sim.game.after(2);
+        if let Err(e) = sim
+            .game
+            .schedule_event(unit, u32::from(ai::EVENT_THINK), at, None, 0, 0)
+        {
+            self.errors.push(WiringError::Unit(e.into()));
         }
     }
 

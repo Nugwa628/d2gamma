@@ -2,7 +2,7 @@
 //! the string tables: the run, menu, new-stats / new-skills, experience
 //! and mini-panel hovers resolve their string ids through
 //! [`StringLookup`] and leave as centred text draws.
-// D2RUST's own, unverified: the tip font (1, the font of the globe numbers)
+// D2Gamma's own, unverified: the tip font (1, the font of the globe numbers)
 // is not named by the spec. Without the font measure the globe numbers
 // are centred on width 0. The run and mini-panel key names are the play
 // bindings' names ([`TipIn::keys`]), not the key name strings.
@@ -18,7 +18,7 @@ use crate::ui::panels::control::minipanel::{Layout, MiniPanel, FUNCTION_BINDINGS
 use crate::ui::text::TextOpts;
 use crate::ui::FRAME;
 
-/// Tip font (D2RUST's own, unverified).
+/// Tip font (D2Gamma's own, unverified).
 pub(crate) const TIP_FONT: u16 = 1;
 
 /// What the tips read.
@@ -137,25 +137,36 @@ pub(crate) fn push_popup(
     fonts: Option<&super::FontMeasure>,
     out: &mut dyn UiDrawSink,
 ) {
-    push_popup_bar(text, at, color, centered, screen, fonts, None, out);
+    push_popup_with_font(
+        text, at, TIP_FONT, color, centered, screen, fonts, None, out,
+    );
 }
 
-/// The health-bar backing of the pop-up (with the health-bar flag
-/// ≠ 0): `value` (1–128) of 128 of the box is filled with `color` (the
-/// palette's nearest to RGB (0x50, 0, 0)), in draw mode 1;
-/// the rest is the usual translucent black.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PopupBar {
     pub value: i32,
     pub color: u8,
 }
 
-/// [`push_popup`] with the health-bar backing of the monster pop-up
-/// (`bar`: `None` and a value of 0 give the plain box).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn push_popup_bar(
     text: Vec<u16>,
     at: Point,
+    color: u16,
+    centered: bool,
+    screen: (i32, i32),
+    fonts: Option<&super::FontMeasure>,
+    bar: Option<PopupBar>,
+    out: &mut dyn UiDrawSink,
+) {
+    push_popup_with_font(text, at, TIP_FONT, color, centered, screen, fonts, bar, out);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn push_popup_with_font(
+    text: Vec<u16>,
+    at: Point,
+    font: u16,
     color: u16,
     centered: bool,
     (w, h): (i32, i32),
@@ -163,11 +174,6 @@ pub(crate) fn push_popup_bar(
     bar: Option<PopupBar>,
     out: &mut dyn UiDrawSink,
 ) {
-    // A pop-up of the 800-wide UI box in a wider frame (the tips of the
-    // side panels, which open at the frame's edges) keeps to the whole
-    // frame: it is placed and clamped in frame space and moved back. The
-    // frame is the UI's ([`crate::ui::ui_space`]: the play frame unless
-    // UI Scale is set).
     let frame = crate::ui::ui_space::current().ui;
     let ox = if w == crate::rules::camera::UI_BOX_WIDTH && frame.width > w {
         frame.ui_left()
@@ -178,14 +184,13 @@ pub(crate) fn push_popup_bar(
         let mut out = crate::ui::draw::ShiftSink(out, -ox);
         let at = Point::new(at.x + ox, at.y);
         let screen = (w + 2 * ox, h);
-        push_popup_bar(text, at, color, centered, screen, fonts, bar, &mut out);
+        push_popup_with_font(
+            text, at, font, color, centered, screen, fonts, bar, &mut out,
+        );
         return;
     }
-    let style = TextStyle {
-        font: TIP_FONT,
-        color,
-    };
-    if let Some(fr) = fonts.and_then(|f| f.popup(TIP_FONT, &text, at, centered, (w, h))) {
+    let style = TextStyle { font, color };
+    if let Some(fr) = fonts.and_then(|f| f.popup(font, &text, at, centered, (w, h))) {
         let (p0, p1) = fr.rect;
         let rect = |x0: i32, x1: i32, color: u8, mode: u8| {
             UiDraw::Rect(RectRequest {

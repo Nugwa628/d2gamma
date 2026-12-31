@@ -245,7 +245,7 @@ pub fn apply<S: ItemStats>(
         // 244 and 257–261 meet a null function; every other one calls a
         // non-legacy address and crashes.
         // Codes ≥ 268 exist only in a table with more rows than the base game's
-        // 268 (synthetic tables): D2RUST's own, read as the same crash.
+        // 268 (synthetic tables): D2Gamma's own, read as the same crash.
         return if ci == 244 || (257..=261).contains(&ci) {
             Ok(())
         } else {

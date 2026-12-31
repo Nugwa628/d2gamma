@@ -364,7 +364,7 @@ pub(super) fn run_selected(
     } else {
         json!(0)
     };
-    let report = json!({"format":"sweep 1","family":options.family,"mod":options.mod_name,"tick_rate":60,"jobs":options.jobs,"exit":exit,"skips":generated.skips,"filtered":before-generated.cases.len(),"totals":totals,"wall_ms":began.elapsed().as_millis() as u64,"cases":rows,"failures":groups});
+    let report = json!({"format":"sweep 1","family":options.family,"mod":options.mod_name,"tick_rate":d2_sim::tick::TickRate::GAME.hz(),"jobs":options.jobs,"exit":exit,"skips":generated.skips,"filtered":before-generated.cases.len(),"totals":totals,"wall_ms":began.elapsed().as_millis() as u64,"cases":rows,"failures":groups});
     std::fs::write(
         options.out.join("sweep.json"),
         format!("{}\n", serde_json::to_string_pretty(&report)?),

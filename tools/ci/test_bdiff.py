@@ -79,16 +79,21 @@ class BehaviourTests(unittest.TestCase):
 
     def test_normalize_scenario_preserves_real_time_and_input_durations(self):
         p = self.root / "source.scn"
-        p.write_text("scenario 2\ntick_rate 25\nname x\nend 41\nsave hero.d2s\n"
+        hz = bdiff.GAME_HZ
+        # Written at twice the game's rate: every time halves, rounded up.
+        p.write_text(f"scenario 2\ntick_rate {hz * 2}\nname x\nend 41\nsave hero.d2s\n"
                      "at 1 input hold 3 4 2\nby 3 check player.hp > 0\n"
                      "at 4 input wait-until player.hp > 0 max 5\n")
         text, end = bdiff.normalized_scenario(p)
-        self.assertEqual(end, 99)
-        self.assertIn("tick_rate 60", text)
-        self.assertIn("at 3 input hold 3 4 5", text)
-        self.assertIn("by 8 check", text)
-        self.assertIn("at 10 input wait-until player.hp > 0 max 12", text)
+        self.assertEqual(end, 21)
+        self.assertIn(f"tick_rate {hz}\n", text)
+        self.assertIn("at 1 input hold 3 4 1", text)
+        self.assertIn("by 2 check", text)
+        self.assertIn("at 2 input wait-until player.hp > 0 max 3", text)
         self.assertIn(str(self.root / "hero.d2s"), text)
+        # Without a rate a scenario's ticks are 25 a second.
+        p.write_text("scenario 2\nname x\nend 50\n")
+        self.assertEqual(bdiff.normalized_scenario(p)[1], 2 * hz)
         p.write_text("scenario 2\ntick_rate 60\ntick_rate 25\nname x\nend 1\n")
         with self.assertRaisesRegex(ValueError, "duplicate"):
             bdiff.normalized_scenario(p)
@@ -99,7 +104,7 @@ class BehaviourTests(unittest.TestCase):
         folder = Path(command[command.index("--out") + 1])
         ticks = [int(t) for t in command[command.index("--at") + 1].split(",")]
         end = int(next(l.split()[1] for l in Path(command[2]).read_text().splitlines() if l.startswith("end ")))
-        report = {"tick_rate": 60, "ticks": end, "exit": 0, "verdict": "pass", "start_frame": 12,
+        report = {"tick_rate": bdiff.GAME_HZ, "ticks": end, "exit": 0, "verdict": "pass", "start_frame": 12,
                   "queries": [{"at": t, "values": {"server.f": t+12, "server.seed": [1, 2],
                               "server.units": [{"ut": 0, "g": 1, "hp":
                                   0 if self.bad_replay and "replay" in str(folder) and t == 1 else 10}]}}
@@ -112,7 +117,7 @@ class BehaviourTests(unittest.TestCase):
 
     def test_two_distinct_shas_same_and_replay_detects_nondeterminism(self):
         p = self.root / "case.scn"
-        p.write_text("scenario 2\ntick_rate 60\nname x\nend 2\nchar class 0\n")
+        p.write_text(f"scenario 2\ntick_rate {bdiff.GAME_HZ}\nname x\nend 2\nchar class 0\n")
         self.calls, self.bad_replay = [], False
         shas = ["a" * 40, "b" * 40]
         cache_calls = []
@@ -166,7 +171,7 @@ class BehaviourTests(unittest.TestCase):
 
     def test_query_chunks_cover_all_ticks_and_recheck_overlap(self):
         p = self.root / "long.scn"
-        p.write_text("scenario 2\ntick_rate 60\nname x\nend 501\n")
+        p.write_text(f"scenario 2\ntick_rate {bdiff.GAME_HZ}\nname x\nend 501\n")
         self.calls, self.bad_replay = [], False
         with patch.object(bdiff.subprocess, "run", self.fake_game):
             dump = bdiff.run_scenario("fake", p, self.root / "chunks")
@@ -181,7 +186,7 @@ class BehaviourTests(unittest.TestCase):
                 self.calls.append(command)
                 folder = Path(command[command.index("--out")+1]) / "scenarios"
                 folder.mkdir(parents=True)
-                (folder / "skills-case.scn").write_text("scenario 2\ntick_rate 60\nname x\nend 2\n")
+                (folder / "skills-case.scn").write_text(f"scenario 2\ntick_rate {bdiff.GAME_HZ}\nname x\nend 2\n")
                 bdiff.write(folder.parent / "sweep.json", {"format": "sweep 1", "exit": 0})
                 return subprocess.CompletedProcess(command, 0, "", "")
             return self.fake_game(command, **kwargs)
@@ -193,14 +198,14 @@ class BehaviourTests(unittest.TestCase):
 
     def test_missing_report_and_nonzero_exit_are_errors(self):
         p = self.root / "x.scn"
-        p.write_text("scenario 2\ntick_rate 60\nname x\nend 1\n")
+        p.write_text(f"scenario 2\ntick_rate {bdiff.GAME_HZ}\nname x\nend 1\n")
         with patch.object(bdiff.subprocess, "run", return_value=subprocess.CompletedProcess([], 3, "", "missing data")):
             with self.assertRaisesRegex(RuntimeError, "exited 3"):
                 bdiff.run_scenario("fake", p, self.root / "error")
 
     def test_completed_failed_check_is_a_bad_verdict_with_full_trace(self):
         p = self.root / "x.scn"
-        p.write_text("scenario 2\ntick_rate 60\nname x\nend 2\n")
+        p.write_text(f"scenario 2\ntick_rate {bdiff.GAME_HZ}\nname x\nend 2\n")
         self.calls, self.bad_replay, self.failed_check = [], False, True
         with patch.object(bdiff, "binary", lambda value, **kwargs: value), patch.object(bdiff.subprocess, "run", self.fake_game):
             self.assertEqual(bdiff.main(["a", "b", str(p), "--out", str(self.root / "failed")]), 1)
@@ -223,7 +228,7 @@ class BehaviourTests(unittest.TestCase):
             value = 100 if exe == "a" else 120
             return {"median_us": value, "samples_us": [value] * 3}
         scenario = self.root / "case.scn"
-        scenario.write_text("scenario 2\ntick_rate 60\nname x\nend 1\n")
+        scenario.write_text(f"scenario 2\ntick_rate {bdiff.GAME_HZ}\nname x\nend 1\n")
         with patch.object(bdiff, "binary", lambda value, **kwargs: value), patch.object(bdiff, "perf_sample", sample):
             self.assertEqual(bdiff.main(["a", "b", str(scenario), "--perf", "--out", str(self.root / "trend")]), 1)
         trend = bdiff.read(self.root / "trend/bdiff.json")
@@ -253,7 +258,7 @@ class BisectTests(unittest.TestCase):
             self.assertEqual(result["previous_good"], commits[4])
             self.assertLessEqual(len(result["probes"]), 6)
             scenario = Path(tmp, "case.scn")
-            scenario.write_text("scenario 2\ntick_rate 60\nname x\nend 1\n")
+            scenario.write_text(f"scenario 2\ntick_rate {bdiff.GAME_HZ}\nname x\nend 1\n")
             def recorded(sha, scenario, folder, *args):
                 folder.mkdir(parents=True)
                 hp = 0 if git("show", f"{sha}:state") == "bad" else 10

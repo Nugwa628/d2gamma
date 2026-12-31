@@ -1,6 +1,6 @@
 //! The simulation's tick rate as a unit of time.
 //!
-//! D2RUST's game data states speeds, rates and durations "per tick" at the
+//! D2Gamma's game data states speeds, rates and durations "per tick" at the
 //! base rate of 25 ticks per second ([`crate::TICKS_PER_SECOND`]): a walk
 //! velocity is the distance covered in one 40 ms tick, a timer of 5 ticks
 //! lasts 200 ms. [`TickRate`] is the rate a game actually runs at, and this
@@ -32,8 +32,8 @@ impl TickRate {
     pub const BASE: TickRate = TickRate {
         hz: crate::TICKS_PER_SECOND,
     };
-    /// The base game runs at 60 Hz; table units remain at [`Self::BASE`].
-    pub const GAME: TickRate = TickRate { hz: 60 };
+    /// The rate the game runs at.
+    pub const GAME: TickRate = TickRate { hz: 25 };
     /// The fastest supported rate, 1000 Hz (one tick per millisecond).
     pub const MAX_HZ: u32 = 1000;
 
@@ -77,20 +77,6 @@ impl TickRate {
         let per_second = i64::from(per_base_tick) * i64::from(crate::TICKS_PER_SECOND);
         let upto = |k: i64| (per_second * k).div_euclid(hz);
         (upto(i + 1) - upto(i)) as i32
-    }
-
-    /// Animation advancement with optional 40 ms steps. The game clock and movement
-    /// keep their actual rate. Integer base-frame boundaries alternate two and three
-    /// host ticks at 60 Hz; the total advancement over a second is unchanged.
-    pub fn animation_share(self, speed: i32, tick: i32, classic: bool) -> i32 {
-        if !classic || self.is_base() {
-            return self.share(speed, tick);
-        }
-        let hz = i64::from(self.hz);
-        let t = i64::from(tick);
-        let base = i64::from(crate::TICKS_PER_SECOND);
-        let steps = ((t + 1) * base).div_euclid(hz) - (t * base).div_euclid(hz);
-        (i64::from(speed) * steps) as i32
     }
 
     /// The amount `ticks` ticks at this rate add up to, for an amount stated

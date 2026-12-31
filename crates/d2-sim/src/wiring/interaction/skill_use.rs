@@ -44,6 +44,10 @@ use crate::wiring::interaction::body_path;
 const STATE_SKILL_DELAY: u16 = 121;
 /// Host-only request to remove an equipped stack after its final throw.
 pub const EXHAUST_STACK_MARK: u8 = 0xF5;
+/// Host-only request to use an inventory/belt item from a skill cast (scroll/book).
+pub const USE_ITEM_MARK: u8 = 0xF0;
+/// Host-only request to auto-pickup a ground item (Telekinesis).
+pub const AUTO_PICKUP_MARK: u8 = 0xEF;
 /// State 114 `blood_mana` (test 6 pays from life) and 12 `inferno` (test 8).
 const STATE_BLOOD_MANA: u32 = 114;
 const STATE_INFERNO: u32 = 12;
@@ -400,6 +404,40 @@ impl<X: Pending + UseRest> UseView<'_, X> {
     fn error(&mut self, e: WiringError) {
         self.cv.v.h.errors.push(e);
     }
+    fn remove_blood_mana(&mut self, u: UnitId) {
+        if let Some(l) = self.cv.v.state_list(u, STATE_BLOOD_MANA as u16) {
+            BodyWorld::detach_free(self, u, l);
+        }
+        self.cv.v.set_state(u, STATE_BLOOD_MANA as u16, false);
+    }
+
+    fn process_blood_mana(&mut self, u: UnitId, cost: i32) -> bool {
+        let skill_id = self
+            .cv
+            .v
+            .state_list(u, STATE_BLOOD_MANA as u16)
+            .map(|l| self.cv.v.stats.skill(l).0 as i32);
+        let hp = self.cv.v.stats.unit_total(u, 6, 0);
+        if hp >= cost {
+            self.cv
+                .v
+                .stats
+                .unit_add(&mut *self.cv.v.h, u, 6, cost.wrapping_neg(), 0);
+            let hp_after = self.cv.v.stats.unit_total(u, 6, 0);
+            let threshold = skill_id
+                .and_then(|s| self.cv.v.h.tables.skills.skill(s))
+                .map_or(0, |r| (r.param5 as i32).wrapping_mul(0x100));
+            if hp_after < threshold {
+                self.remove_blood_mana(u);
+            }
+            true
+        } else {
+            self.remove_blood_mana(u);
+            self.cv.v.set_base(u, 6, 0x100);
+            false
+        }
+    }
+
     /// Runs an animation variant on the unit's own animation fields:
     /// cancel its type-0 / type-1 events, reschedule, and update the
     /// unit's animation record.
@@ -407,13 +445,7 @@ impl<X: Pending + UseRest> UseView<'_, X> {
         let Some(rec) = self.cv.v.units.get_mut(u) else {
             return;
         };
-        if let Err(e) = anim::run_with_feel(
-            self.cv.game,
-            u,
-            &mut rec.anim,
-            form,
-            self.cv.v.h.rules.global_rules().animation.classic_25hz,
-        ) {
+        if let Err(e) = anim::run(self.cv.game, u, &mut rec.anim, form) {
             self.error(WiringError::Unit(e.into()));
         }
     }
@@ -532,10 +564,61 @@ impl<X: Pending + UseRest> ManaUnits for UseView<'_, X> {
         self.x().shapeshifted(u)
     }
     fn consume_charges(&mut self, u: UnitId, entry: &SkillEntry) -> bool {
-        self.xm().consume_charges(u, entry)
+        if entry.is_native() {
+            return false;
+        }
+        let Ok(guid) = u32::try_from(entry.owner_guid) else {
+            return false;
+        };
+        let Some(item) = self.cv.game.lists.find_unit(UnitType::Item, guid) else {
+            return false;
+        };
+        let skill = entry.skill;
+        let level = entry.base;
+        let skills_len = self.cv.v.h.tables.skills.skills.len() as i32;
+        if skill < 0 || skill >= skills_len || !(1..=63).contains(&level) {
+            return false;
+        }
+        let (shift, mask) = self.x().event_layer_split();
+        let layer = (((skill as u32) << shift.min(15)).wrapping_add((level as u32) & mask)) as u16;
+        let Some(root) = self.cv.v.stats.unit_list(item) else {
+            return false;
+        };
+        let stat = crate::items::recharge::CHARGED_SKILL;
+        let found = self
+            .cv
+            .v
+            .stats
+            .active_chain(root)
+            .into_iter()
+            .filter(|&l| self.cv.v.stats.flags(l) & crate::items::LIST_FLAGS != 0)
+            .find_map(|l| {
+                let v = self.cv.v.stats.base(l, stat, layer);
+                (v != 0).then_some((l, v))
+            });
+        let Some((list, val)) = found else {
+            return false;
+        };
+        let charges = val & 0xFF;
+        let max_charges = val >> 8;
+        if charges <= 0 || !(1..=255).contains(&max_charges) {
+            return false;
+        }
+        let new_charges = (charges - 1).clamp(0, max_charges);
+        let new_val = (new_charges & 0xFF) + (max_charges << 8);
+        self.cv
+            .v
+            .stats
+            .set(&mut *self.cv.v.h, list, stat, new_val, layer, Some(item));
+        if let Some(e) = self.list_entry_mut(u, entry) {
+            e.charges = new_charges;
+        }
+        let msg = crate::units::messages::update_item_stat(guid, stat, new_val, layer);
+        Pending::send(self.xm(), u, &msg);
+        true
     }
     fn pay_life(&mut self, u: UnitId, cost: i32) -> bool {
-        self.xm().pay_life(u, cost)
+        self.process_blood_mana(u, cost)
     }
     /// Sets the unit's base stat.
     fn set_stat(&mut self, u: UnitId, stat: u16, value: i32) {
@@ -544,7 +627,7 @@ impl<X: Pending + UseRest> ManaUnits for UseView<'_, X> {
 }
 
 /// A mod game's slots ([`SkillFunctions::mod_slot`]) ask its
-/// [`crate::rules::SkillProvider`] first; without an answer they do what D2RUST does
+/// [`crate::rules::SkillProvider`] first; without an answer they do what D2Gamma does
 /// for the slot. The bodies of `functions.tsv` status `spec'd-here` run
 /// here ([`bodies::run_start`] / [`bodies::run_do`] on this view); every
 /// other slot goes to [`UseRest::srvst`] / [`UseRest::srvdo`].
@@ -1067,6 +1150,30 @@ impl<X: Pending + UseRest> UseWorld for UseView<'_, X> {
 // ---- BodyWorld: the skill bodies on the wired units ----------------------
 
 impl<X: Pending + UseRest> UseView<'_, X> {
+    /// Starts `mode` with the skill in use kept.
+    fn request_keeping_skill(&mut self, m: UnitId, mode: i32, target: Option<UnitId>) -> i32 {
+        let r = Pending::mode_request(self.xm(), m, mode, target);
+        // D2Gamma's own: without a host
+        // answer the request is the monster mode set itself
+        // (the AI's mode request), so a revived corpse
+        // stands up.
+        let monster = self
+            .cv
+            .v
+            .units
+            .get(m)
+            .is_some_and(|r| r.ty == UnitType::Monster);
+        match u32::try_from(mode) {
+            Ok(mode) if r == 0 && monster => {
+                if let Some(t) = target {
+                    let t = crate::monsters::ai::ModeTarget::Unit(t);
+                    self.cv.v.h.x.set_mode_target(m, t);
+                }
+                i32::from(self.cv.v.monster_set_mode(&mut *self.cv.game, m, mode))
+            }
+            _ => r,
+        }
+    }
     fn body_tables(&self) -> Option<&bodies::BodyTables> {
         self.cv.v.h.bodies.as_deref()
     }
@@ -1074,7 +1181,37 @@ impl<X: Pending + UseRest> UseView<'_, X> {
 
 impl<X: Pending + UseRest> KickItems for UseView<'_, X> {
     fn toggle_weapon_lists(&mut self, u: UnitId, on: bool) {
-        Pending::toggle_weapon_lists(self.xm(), u, on);
+        let wpn = self.x().weapon_in_use(u);
+        let other = wpn.and_then(|i| {
+            let loc = if self.x().body_loc(i) == 4 { 5 } else { 4 };
+            self.x().item_at(u, loc)
+        });
+        let usable = |w: &Self, i: UnitId| {
+            w.x().item_is(i, 45)
+                && w.x().item_usable(i)
+                && w.cv
+                    .v
+                    .stats
+                    .unit_list(i)
+                    .is_some_and(|l| w.cv.v.stats.attached_unit(l) == Some(u))
+        };
+        let wpn = wpn.filter(|&i| usable(self, i));
+        let other = other.filter(|&o| Some(o) != wpn && usable(self, o));
+        if on {
+            if let Some(i) = wpn {
+                let l = self.cv.v.stats.unit_list(i);
+                self.cv.v.stats.equip(&mut *self.cv.v.h, u, l, false, true);
+            }
+        } else {
+            if let Some(i) = wpn {
+                let l = self.cv.v.stats.unit_list(i);
+                self.cv.v.stats.equip(&mut *self.cv.v.h, u, l, false, false);
+            }
+            if let Some(o) = other {
+                let l = self.cv.v.stats.unit_list(o);
+                self.cv.v.stats.equip(&mut *self.cv.v.h, u, l, false, false);
+            }
+        }
     }
     fn boots_damage(&self, item: UnitId) -> (i32, i32) {
         Pending::boots_damage(self.x(), item)
@@ -1373,7 +1510,11 @@ impl<'a, X: Pending + UseRest> BodyWorld for UseView<'a, X> {
         }
     }
     fn set_entry_param(&mut self, u: UnitId, i: u8, v: i32) {
-        self.xm().set_entry_param(u, i, v);
+        if let Some(e) = self.used_skill(u) {
+            self.set_entry_param_of(u, &e, i, v);
+        } else {
+            self.xm().set_entry_param(u, i, v);
+        }
     }
     fn stat_max(&self, u: UnitId, s: u16) -> i32 {
         let st = &self.cv.v.stats;
@@ -1405,16 +1546,40 @@ impl<'a, X: Pending + UseRest> BodyWorld for UseView<'a, X> {
     fn item_max_stack(&self, item: UnitId) -> i32 {
         self.x().item_max_stack(item)
     }
-    /// [`Pending::item_max_durability`]; unknown → the current
-    /// durability (nothing is changed).
     fn item_max_durability(&self, item: UnitId) -> i32 {
+        let max = self.cv.v.stats.unit_total(item, 73, 0);
+        if max > 0 {
+            return max;
+        }
         self.x()
             .item_max_durability(item)
             .unwrap_or_else(|| self.cv.v.stats.unit_total(item, 72, 0))
     }
     fn quantity_timer(&mut self, item: UnitId) {
-        let game = &mut *self.cv.game;
-        self.cv.v.h.x.quantity_timer(game, item);
+        const STAT_REPLENISH_QUANTITY: u16 = 253;
+        const EVENT_REPLENISH: u32 = 3;
+        let rate = self.cv.v.stats.unit_total(item, STAT_REPLENISH_QUANTITY, 0);
+        if rate <= 0 {
+            return;
+        }
+        let scheduled = self.cv.game.timers.unit_timers(item).into_iter().any(|id| {
+            self.cv
+                .game
+                .timers
+                .event(id)
+                .is_some_and(|(e, _, _)| u32::from(e) == EVENT_REPLENISH)
+        });
+        if !scheduled {
+            let delay = self.cv.game.ticks(2500 / rate + 1);
+            let at = self.cv.game.frame.wrapping_add(delay);
+            if let Err(e) = self
+                .cv
+                .game
+                .schedule_event(item, EVENT_REPLENISH, at, None, 0, 0)
+            {
+                self.cv.v.unit_error(e.into());
+            }
+        }
     }
     /// S→C 0x3E to the unit's client through the transport seam
     /// ([`Pending::send`]). Field widths: see
@@ -1425,10 +1590,16 @@ impl<'a, X: Pending + UseRest> BodyWorld for UseView<'a, X> {
         Pending::send(self.xm(), u, &msg);
     }
     fn attack_cleanup(&mut self, u: UnitId) {
-        self.xm().attack_cleanup(u);
+        let guid = self.cv.v.units.get(u).map_or(0, |r| r.guid);
+        let mut mark = [crate::wiring::action::ATTACK_CLEANUP_MARK; 5];
+        mark[1..].copy_from_slice(&guid.to_le_bytes());
+        Pending::send(self.xm(), u, &mark);
     }
     fn weapon_cleanup(&mut self, u: UnitId) {
-        self.xm().weapon_cleanup(u);
+        let guid = self.cv.v.units.get(u).map_or(0, |r| r.guid);
+        let mut mark = [crate::wiring::action::WEAPON_CLEANUP_MARK; 5];
+        mark[1..].copy_from_slice(&guid.to_le_bytes());
+        Pending::send(self.xm(), u, &mark);
     }
 
     /// Creates a missile on the real missile store.
@@ -1559,7 +1730,7 @@ impl<'a, X: Pending + UseRest> BodyWorld for UseView<'a, X> {
         self.cv.v.h.ai = Some(store);
     }
     fn blood_mana(&mut self, u: UnitId, cost: i32) {
-        self.xm().blood_mana(u, cost);
+        let _ = self.process_blood_mana(u, cost);
     }
     /// An 0xA3 record {n, k, lvl, unit, T, r, 0} on `u` (x = the roll,
     /// y = 0), the unit queued for update.
@@ -1585,7 +1756,7 @@ impl<'a, X: Pending + UseRest> BodyWorld for UseView<'a, X> {
     }
     // ---- batch 2 and 3
 
-    /// [`Pending::body_effect`]; the D2RUST fault
+    /// [`Pending::body_effect`]; the D2Gamma fault
     /// [`bodies::BodyEffect::EndlessProgressive`] is a
     /// [`WiringError::EndlessProgressive`] instead.
     fn effect(&mut self, e: bodies::BodyEffect<UnitId, UnitId, RoomId>) {
@@ -1755,6 +1926,46 @@ impl<'a, X: Pending + UseRest> BodyWorld for UseView<'a, X> {
                 c.cur = at;
                 return;
             }
+        }
+        if let bodies::BodyEffect::MinionCommand {
+            unit,
+            kind,
+            ty,
+            guid,
+            frame,
+        } = e
+        {
+            if let Some(store) = self.cv.v.h.ai.as_mut() {
+                let owner = store
+                    .control(unit)
+                    .and_then(|c| c.minion_owner)
+                    .and_then(|o| self.cv.game.lists.find_unit(o.ty, o.guid));
+                if let Some(leader) = owner.filter(|&o| {
+                    self.cv
+                        .v
+                        .units
+                        .get(o)
+                        .is_some_and(|r| r.ty == UnitType::Monster)
+                }) {
+                    let guids = store
+                        .control(leader)
+                        .map(|c| c.minions.clone())
+                        .unwrap_or_default();
+                    let cmd = crate::monsters::ai::AiCommand {
+                        params: [kind, ty, guid as i32, frame, 0],
+                    };
+                    for g in guids {
+                        if let Some(m) = self.cv.game.lists.find_unit(UnitType::Monster, g) {
+                            if let Some(c) = store.control_mut(m) {
+                                let at = c.cur.min(c.commands.len());
+                                c.commands.insert(at, cmd);
+                                c.cur = at;
+                            }
+                        }
+                    }
+                }
+            }
+            return;
         }
         // Leash owner: the AI control's owner that the first precheck
         // reads; none clears it (GUID −1).
@@ -1931,6 +2142,15 @@ impl<'a, X: Pending + UseRest> BodyWorld for UseView<'a, X> {
             crate::wiring::action::reaction::kill_by(&mut self.cv, u, killer);
             return;
         }
+        if let bodies::BodyEffect::Kill { u, .. } = e {
+            if self.cv.v.units.get(u).map(|r| r.ty) == Some(UnitType::Player) {
+                let game = &mut *self.cv.game;
+                self.cv.v.start_player_death(game, u, None);
+            } else {
+                crate::wiring::action::reaction::kill_by(&mut self.cv, u, None);
+            }
+            return;
+        }
         // The 0xA3 record {v, skill, lvl, unit, T, x, y}, the unit queued.
         if let bodies::BodyEffect::MsgA3 {
             u,
@@ -2003,7 +2223,7 @@ impl<'a, X: Pending + UseRest> BodyWorld for UseView<'a, X> {
             return;
         }
         if let bodies::BodyEffect::ModeRequestSend { m, mode, flag } = e {
-            bodies::BodyWorld::mode_request(self, m, mode, None);
+            self.request_keeping_skill(m, mode, None);
             if flag
                 && u32::try_from(mode)
                     .is_ok_and(|mode| crate::skills::use_::UseWorld::mode(self, m) == mode)
@@ -2107,6 +2327,52 @@ impl<'a, X: Pending + UseRest> BodyWorld for UseView<'a, X> {
                     data: cv.v.data,
                 };
                 crate::wiring::economy::monster_put_on(&mut *cv.v.h, &mut sim, m, item, loc);
+            }
+            return;
+        }
+        if let bodies::BodyEffect::UseItem { u, item, kind } = e {
+            if let Some(r) = self.cv.v.units.get(item) {
+                let mut mark = [USE_ITEM_MARK, 0, 0, 0, 0, kind as u8];
+                mark[1..5].copy_from_slice(&r.guid.to_le_bytes());
+                Pending::send(self.xm(), u, &mark);
+            }
+            return;
+        }
+        if let bodies::BodyEffect::OperateObject { u, object } = e {
+            let r = crate::wiring::action::objects::with_objects(
+                self.cv.game,
+                &mut self.cv.v,
+                |ctl, t, w| crate::world::objects::dispatch(ctl, t, w, object, Some(u)),
+            );
+            if let Some(Err(err)) = r {
+                self.error(WiringError::Object(err));
+            }
+            return;
+        }
+        if let bodies::BodyEffect::AutoPickup { u, item } = e {
+            if let Some(r) = self.cv.v.units.get(item) {
+                let mut mark = [AUTO_PICKUP_MARK; 5];
+                mark[1..].copy_from_slice(&r.guid.to_le_bytes());
+                Pending::send(self.xm(), u, &mark);
+            }
+            return;
+        }
+        if let bodies::BodyEffect::Sound { u, id } = e {
+            if let Ok(id) = u16::try_from(id) {
+                if let Err(err) = crate::units::sound::queue_sound(self.cv.game, u, id, Some(u)) {
+                    self.cv
+                        .v
+                        .unit_error(crate::game::GameError::from(err).into());
+                }
+            }
+            return;
+        }
+        if let bodies::BodyEffect::ItemLists { u, item, on } = e {
+            if let Some(l) = self.cv.v.stats.unit_list(item) {
+                self.cv
+                    .v
+                    .stats
+                    .equip(&mut *self.cv.v.h, u, Some(l), false, on);
             }
             return;
         }
@@ -2408,27 +2674,8 @@ impl<'a, X: Pending + UseRest> BodyWorld for UseView<'a, X> {
         }
     }
     fn mode_request(&mut self, m: UnitId, mode: i32, target: Option<UnitId>) -> i32 {
-        let r = Pending::mode_request(self.xm(), m, mode, target);
-        // D2RUST's own: without a host
-        // answer the request is the monster mode set itself
-        // (the AI's mode request), so a revived corpse
-        // stands up.
-        let monster = self
-            .cv
-            .v
-            .units
-            .get(m)
-            .is_some_and(|r| r.ty == UnitType::Monster);
-        match u32::try_from(mode) {
-            Ok(mode) if r == 0 && monster => {
-                if let Some(t) = target {
-                    let t = crate::monsters::ai::ModeTarget::Unit(t);
-                    self.cv.v.h.x.set_mode_target(m, t);
-                }
-                i32::from(self.cv.v.monster_set_mode(&mut *self.cv.game, m, mode))
-            }
-            _ => r,
-        }
+        crate::skills::use_::UseWorld::set_used_skill(self, m, None);
+        self.request_keeping_skill(m, mode, target)
     }
     /// An item unit is its own item handle here.
     fn as_item(&self, u: UnitId) -> Option<UnitId> {
@@ -2589,7 +2836,6 @@ impl<'a, X: Pending + UseRest> BodyWorld for UseView<'a, X> {
     fn action_event_between(&self, u: UnitId, a: i32, b: i32) -> bool {
         self.x().body_action_event_between(u, a, b)
     }
-    /// [`Pending::ai_chain_index`].
     fn chain_position(&self, class: i32) -> i32 {
         self.cv.v.h.monster_chain_position(class)
     }
@@ -2675,6 +2921,192 @@ impl<'a, X: Pending + UseRest> BodyWorld for UseView<'a, X> {
                         h,
                         unit,
                         class,
+                        u8::try_from(mode).unwrap_or(0),
+                        spread,
+                        flags as u16,
+                    )
+                })
+                .flatten();
+            if let Some(placed) = placed {
+                return placed;
+            }
+        }
+        if let bodies::MonsterSpawn::Leader {
+            room,
+            x,
+            y,
+            class,
+            mode,
+            spread,
+        } = q
+        {
+            let game = &mut *self.cv.game;
+            let v = &mut self.cv.v;
+            let mut sim = crate::units::hooks::Sim {
+                game,
+                units: &mut *v.units,
+                stats: &mut *v.stats,
+                data: v.data,
+            };
+            let placed =
+                v.h.with_monster_world(|w, h| {
+                    w.spawn_at(
+                        &mut sim,
+                        h,
+                        room,
+                        x,
+                        y,
+                        class,
+                        u8::try_from(mode).unwrap_or(0),
+                        spread,
+                        0,
+                    )
+                })
+                .flatten();
+            if let Some(placed) = placed {
+                if let Some(leader) = placed {
+                    if let Some(guid) = game.lists.unit(leader).map(|e| e.guid) {
+                        if let Some(ctl) = v.h.ai.as_mut().and_then(|s| s.control_mut(leader)) {
+                            ctl.flags |= 0x1;
+                            ctl.minion_owner = Some(crate::monsters::ai::UnitRef {
+                                ty: UnitType::Monster,
+                                guid,
+                            });
+                        }
+                    }
+                }
+                return placed;
+            }
+        }
+        if let bodies::MonsterSpawn::Minion {
+            leader,
+            x,
+            y,
+            class,
+            mode,
+            spread,
+        } = q
+        {
+            let (room, lead_guid) = self
+                .cv
+                .game
+                .lists
+                .unit(leader)
+                .and_then(|e| Some((e.room()?, e.guid)))?;
+            let game = &mut *self.cv.game;
+            let v = &mut self.cv.v;
+            let mut sim = crate::units::hooks::Sim {
+                game,
+                units: &mut *v.units,
+                stats: &mut *v.stats,
+                data: v.data,
+            };
+            let placed =
+                v.h.with_monster_world(|w, h| {
+                    w.spawn_at(
+                        &mut sim,
+                        h,
+                        room,
+                        x,
+                        y,
+                        class,
+                        u8::try_from(mode).unwrap_or(0),
+                        spread,
+                        0,
+                    )
+                })
+                .flatten();
+            if let Some(placed) = placed {
+                if let Some(minion) = placed {
+                    let min_guid = game.lists.unit(minion).map(|e| e.guid);
+                    if let Some(ai) = v.h.ai.as_mut() {
+                        if let Some(ctl) = ai.control_mut(minion) {
+                            ctl.minion_owner = Some(crate::monsters::ai::UnitRef {
+                                ty: UnitType::Monster,
+                                guid: lead_guid,
+                            });
+                        }
+                        if let (Some(g), Some(lctl)) = (min_guid, ai.control_mut(leader)) {
+                            lctl.minions.push(g);
+                        }
+                    }
+                }
+                return placed;
+            }
+        }
+        if let bodies::MonsterSpawn::NearLevel {
+            unit,
+            class,
+            mode,
+            spread,
+            flags,
+        } = q
+        {
+            let room = self.cv.game.lists.unit(unit).and_then(|e| e.room())?;
+            let level = self.cv.v.h.drlg.level_id(self.cv.game, room)?;
+            if level == 0 {
+                return None;
+            }
+            let remapped = {
+                let tables = &self.cv.v.h.tables;
+                let monstats = &tables.combat.monstats;
+                let base_of = |c: i32| -> Option<i32> {
+                    monstats
+                        .get(usize::try_from(c).ok()?)
+                        .map(|m| i32::from(m.baseid as i16))
+                };
+                match (tables.levels.get(level as usize), base_of(class)) {
+                    (Some(l), Some(b)) if l.nummon > 0 => {
+                        let mons = [
+                            l.mon1, l.mon2, l.mon3, l.mon4, l.mon5, l.mon6, l.mon7, l.mon8, l.mon9,
+                            l.mon10, l.mon11, l.mon12, l.mon13, l.mon14, l.mon15, l.mon16, l.mon17,
+                            l.mon18, l.mon19, l.mon20, l.mon21, l.mon22, l.mon23, l.mon24, l.mon25,
+                        ];
+                        let n = usize::from(l.nummon).min(mons.len());
+                        if let Some(&e) = mons[..n]
+                            .iter()
+                            .find(|&&e| base_of(i32::from(e as i16)) == Some(b))
+                        {
+                            i32::from(e as i16)
+                        } else {
+                            let lim = i32::from(l.monlvl1ex) + 1;
+                            let mut cur = monstats
+                                .get(usize::try_from(b).ok().unwrap_or(usize::MAX))
+                                .map_or(-1, |m| i32::from(m.nextinclass as i16));
+                            let mut accepted = class;
+                            for _ in 0..monstats.len() {
+                                let Some(m) =
+                                    usize::try_from(cur).ok().and_then(|i| monstats.get(i))
+                                else {
+                                    break;
+                                };
+                                if i32::from(m.level) > lim {
+                                    break;
+                                }
+                                accepted = cur;
+                                cur = i32::from(m.nextinclass as i16);
+                            }
+                            accepted
+                        }
+                    }
+                    _ => class,
+                }
+            };
+            let game = &mut *self.cv.game;
+            let v = &mut self.cv.v;
+            let mut sim = crate::units::hooks::Sim {
+                game,
+                units: &mut *v.units,
+                stats: &mut *v.stats,
+                data: v.data,
+            };
+            let placed =
+                v.h.with_monster_world(|w, h| {
+                    w.spawn_near(
+                        &mut sim,
+                        h,
+                        unit,
+                        remapped,
                         u8::try_from(mode).unwrap_or(0),
                         spread,
                         flags as u16,
@@ -2954,6 +3386,791 @@ fn dissolve_pack(store: &mut crate::monsters::ai::AiStore, game: &Game, t: UnitI
         let m = game.lists.find_unit(UnitType::Monster, g);
         if let Some(mc) = m.and_then(|m| store.control_mut(m)) {
             mc.minion_owner = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod e2_tests {
+    use std::sync::Arc;
+
+    use super::STATE_BLOOD_MANA;
+    use crate::game::Game;
+    use crate::items::recharge::CHARGED_SKILL;
+    use crate::items::LIST_FLAGS;
+    use crate::rng::Seed;
+    use crate::skills::fake::{blank, combat_tables, monster_rec, skill_rec, skill_tables};
+    use crate::skills::levels::consume_mana;
+    use crate::skills::list::{ListEntry, SkillList};
+    use crate::skills::use_::bodies::BodyTables;
+    use crate::skills::use_::{ModeTarget, ServerMsg, UseState};
+    use crate::skills::{SkillEntry, SkillUnits};
+    use crate::units::hooks::UnitData;
+    use crate::units::lifecycle::AllocRequest;
+    use crate::units::{UnitId, UnitType};
+    use crate::wiring::action::{ActionHooks, ActionSim, ActionTables, DrlgWorld, Pending};
+    use crate::wiring::interaction::tests::stat_data;
+    use crate::wiring::interaction::UseRest;
+    use d2_data::tables::Levels;
+
+    #[derive(Default)]
+    struct Stub {
+        sent: Vec<(UnitId, Vec<u8>)>,
+    }
+
+    impl Pending for Stub {
+        fn send(&mut self, player: UnitId, msg: &[u8]) {
+            self.sent.push((player, msg.to_vec()));
+        }
+        fn monster_death_start(
+            h: &mut ActionHooks<Self>,
+            sim: &mut crate::units::hooks::Sim<'_>,
+            unit: UnitId,
+            _: Option<UnitId>,
+        ) -> bool {
+            crate::units::modes::set_mode(sim, h, unit, 0).is_ok()
+        }
+    }
+
+    impl UseRest for Stub {
+        fn send(&mut self, _: UnitId, _: ServerMsg) {}
+        fn has_player_data(&self, _: UnitId) -> bool {
+            true
+        }
+        fn last_point_frame(&self, _: UnitId) -> i32 {
+            0
+        }
+        fn set_last_point_frame(&mut self, _: UnitId, _: i32) {}
+        fn cursor_item(&self, _: UnitId) -> bool {
+            false
+        }
+        fn in_own_inventory(&self, _: UnitId, _: UnitId) -> bool {
+            false
+        }
+        fn within_reach(&self, _: UnitId, _: UnitId) -> bool {
+            true
+        }
+        fn owner(&self, _: UnitId) -> Option<UnitId> {
+            None
+        }
+        fn is_pet(&self, _: UnitId, _: UnitId) -> bool {
+            false
+        }
+        fn is_ally(&self, _: UnitId, _: UnitId) -> bool {
+            false
+        }
+        fn left_skill(&self, _: UnitId) -> Option<SkillEntry> {
+            None
+        }
+        fn right_skill(&self, _: UnitId) -> Option<SkillEntry> {
+            None
+        }
+        fn set_left_skill(&mut self, _: UnitId, _: SkillEntry) {}
+        fn set_right_skill(&mut self, _: UnitId, _: SkillEntry) {}
+        fn find_entry(&self, _: UnitId, _: i32) -> Option<SkillEntry> {
+            None
+        }
+        fn find_entry_owned(&self, _: UnitId, _: i32, _: i32) -> Option<SkillEntry> {
+            None
+        }
+        fn owns_skill(&self, _: UnitId, _: i32) -> bool {
+            false
+        }
+        fn set_used_skill(&mut self, _: UnitId, _: Option<SkillEntry>) {}
+        fn used_skill_flags(&self, _: UnitId) -> u32 {
+            0
+        }
+        fn set_used_skill_flags(&mut self, _: UnitId, _: u32) {}
+        fn entry_mode(&self, _: UnitId, _: &SkillEntry) -> u32 {
+            0
+        }
+        fn attack_param4(&self, _: UnitId) -> i32 {
+            0
+        }
+        fn set_attack_param4(&mut self, _: UnitId, _: i32) {}
+        fn use_state(&mut self, _: UnitId, _: &SkillEntry) -> UseState {
+            UseState::Usable
+        }
+        fn shapeshifted(&self, _: UnitId) -> bool {
+            false
+        }
+        fn consume_charges(&mut self, _: UnitId, e: &SkillEntry) -> bool {
+            e.is_native() && !e.has_charges
+        }
+        fn pay_life(&mut self, _: UnitId, cost: i32) -> bool {
+            cost <= 0
+        }
+        fn can_dual_wield(&self, _: UnitId) -> bool {
+            false
+        }
+        fn equippable(&self, _: UnitId) -> bool {
+            true
+        }
+        fn bow_equipped(&self, _: UnitId) -> bool {
+            false
+        }
+        fn state_mask(&self, _: UnitId, _: u32) -> bool {
+            false
+        }
+        fn start_mode(&mut self, _: &mut Game, _: UnitId, _: u32, _: ModeTarget<UnitId>) {}
+        fn run_to(&mut self, _: UnitId, _: UnitId, _: SkillEntry) {}
+        fn target(&self, _: UnitId) -> Option<UnitId> {
+            None
+        }
+        fn clear_target(&mut self, _: UnitId) {}
+        fn event_arg(&self, _: UnitId) -> i32 {
+            0
+        }
+        fn set_event_arg(&mut self, _: UnitId, _: i32) {}
+        fn step_path(&mut self, _: UnitId) -> i32 {
+            0
+        }
+        fn target_position(&self, _: UnitId) -> Option<(i32, i32)> {
+            None
+        }
+        fn line_clear(&self, _: UnitId, _: (i32, i32), _: u32) -> bool {
+            true
+        }
+        fn set_aura_state(&mut self, _: UnitId, _: u16, _: i32, _: i32) {}
+        fn srvst(&mut self, _: u16, _: UnitId, _: i32, _: i32) -> i32 {
+            0
+        }
+        fn srvdo(&mut self, _: u16, _: UnitId, _: i32, _: i32, _: bool, _: bool, _: bool) -> i32 {
+            0
+        }
+    }
+
+    struct NoTiles;
+    impl crate::drlg::TileSource for NoTiles {
+        fn dt1(&self, _: &[u8]) -> Option<&[crate::drlg::TileInfo]> {
+            None
+        }
+    }
+    struct NoTypes;
+    impl crate::drlg::LevelTypes for NoTypes {
+        fn generate(
+            &mut self,
+            _: &mut crate::drlg::Drlg,
+            _: &crate::drlg::DrlgData,
+            _: crate::drlg::LevelIdx,
+        ) -> Result<(), crate::drlg::DrlgError> {
+            Ok(())
+        }
+        fn room_grids(
+            &mut self,
+            _: &mut crate::drlg::Drlg,
+            _: &crate::drlg::DrlgData,
+            _: crate::drlg::DrlgRoomId,
+        ) -> Result<crate::drlg::RoomGrids, crate::drlg::DrlgError> {
+            Ok(crate::drlg::RoomGrids::default())
+        }
+    }
+
+    fn make_sim() -> (Game, ActionSim<Stub>) {
+        let mut s0 = skill_rec();
+        s0.mana = 5;
+        s0.manashift = 8;
+        let mut s1 = skill_rec();
+        s1.mana = 4;
+        s1.manashift = 8;
+        s1.param5 = 20;
+        let skills = skill_tables(vec![s0, s1]);
+        let mut mon = monster_rec();
+        mon.killable = true;
+        let tables = ActionTables {
+            missiles: Vec::new(),
+            skills,
+            combat: combat_tables(vec![mon]),
+            levels: vec![blank::<Levels>(); 8],
+            skill_modes: vec![[0; 8]],
+            overlay_count: 0,
+            monequip: Vec::new(),
+            arena: Vec::new(),
+        };
+        let world = DrlgWorld {
+            dungeon: crate::drlg::Dungeon::default(),
+            data: Arc::new(crate::drlg::DrlgData::default()),
+            tiles: Box::new(NoTiles),
+            types: Box::new(NoTypes),
+        };
+        let hooks = ActionHooks::new(
+            Arc::new(tables),
+            world,
+            Seed::init_low(1234),
+            Stub::default(),
+        );
+        let unit_data = UnitData {
+            monsters: vec![
+                crate::units::hooks::MonsterInfo {
+                    enabled: true,
+                    aidel: [15, 15, 15],
+                    moves: (1 << 0) | (1 << 1) | (1 << 4) | (1 << 8),
+                    mode_chart: false,
+                };
+                560
+            ],
+            ..UnitData::default()
+        };
+        let sim = ActionSim::new(stat_data(), unit_data, hooks);
+        let mut game = Game::new();
+        game.lists.ensure_act(0).unwrap();
+        (game, sim)
+    }
+
+    fn alloc(game: &mut Game, sim: &mut ActionSim<Stub>, ty: UnitType, guid: u32) -> UnitId {
+        let req = AllocRequest {
+            ty,
+            class: 0,
+            room: None,
+            add: true,
+            fixed_guid: Some(guid),
+            mode: 0,
+            allied: ty == UnitType::Player,
+        };
+        sim.with(game, |g, v| v.allocate(g, &req, 0, 0)).unwrap()
+    }
+
+    #[test]
+    fn arch_05_casting_from_item_charges_consumes_a_charge_and_sends_0x3e() {
+        let (mut game, mut sim) = make_sim();
+        let player = alloc(&mut game, &mut sim, UnitType::Player, 1);
+        let item = alloc(&mut game, &mut sim, UnitType::Item, 42);
+        let item_guid = sim.sys.units.get(item).unwrap().guid;
+        let skill = 1i32;
+        let level = 3i32;
+        let layer = ((skill as u16) << 6) | (level as u16);
+        let init_val = (10 << 8) | 3;
+        let list = sim
+            .sys
+            .stats
+            .alloc(LIST_FLAGS, 0, UnitType::Item.index() as u32, item_guid);
+        sim.sys.stats.attach(&mut sim.sys.hooks, item, list, true);
+        sim.sys.stats.set(
+            &mut sim.sys.hooks,
+            list,
+            CHARGED_SKILL,
+            init_val,
+            layer,
+            Some(item),
+        );
+
+        let mut sl = SkillList::default();
+        sl.entries.push(ListEntry {
+            skill: skill as u16,
+            base: level,
+            owner: item_guid as i32,
+            charges: 3,
+            has_charges: true,
+            ..ListEntry::default()
+        });
+        sl.current = Some(0);
+        sim.sys.hooks.skill_lists.insert(player, sl);
+
+        let tables = sim.sys.hooks.tables.skills.clone();
+        let ok = sim.skill_use(&mut game, |w| {
+            consume_mana(w, &tables, Some(player), skill, level)
+        });
+        assert!(ok, "charged cast must consume a charge");
+        let after = sim.sys.stats.base(list, CHARGED_SKILL, layer);
+        assert_eq!(after, (10 << 8) | 2, "item stat 204 must drop from 3 to 2");
+        assert_eq!(sim.sys.hooks.skill_lists[&player].entries[0].charges, 2);
+        let want_msg = crate::units::messages::update_item_stat(
+            item_guid,
+            CHARGED_SKILL,
+            (10 << 8) | 2,
+            layer,
+        );
+        assert!(
+            sim.sys.hooks.x.sent.contains(&(player, want_msg)),
+            "client must receive S->C 0x3E for stat 204"
+        );
+        // Drain remaining two charges; once empty, further casts are refused.
+        assert!(sim.skill_use(&mut game, |w| consume_mana(
+            w,
+            &tables,
+            Some(player),
+            skill,
+            level
+        )));
+        assert!(sim.skill_use(&mut game, |w| consume_mana(
+            w,
+            &tables,
+            Some(player),
+            skill,
+            level
+        )));
+        assert_eq!(sim.sys.stats.base(list, CHARGED_SKILL, layer), 10 << 8);
+        assert_eq!(sim.sys.hooks.skill_lists[&player].entries[0].charges, 0);
+        assert!(!sim.skill_use(&mut game, |w| consume_mana(
+            w,
+            &tables,
+            Some(player),
+            skill,
+            level
+        )));
+    }
+
+    #[test]
+    fn arch_11_blood_mana_spends_life_and_clears_state_below_threshold() {
+        let (mut game, mut sim) = make_sim();
+        let player = alloc(&mut game, &mut sim, UnitType::Player, 1);
+        sim.with(&mut game, |_, v| {
+            v.set_base(player, 6, 30 * 256);
+            v.set_base(player, 8, 50 * 256);
+            let l = v
+                .create_state_list(
+                    player,
+                    STATE_BLOOD_MANA as u16,
+                    Some((UnitType::Player, 1)),
+                    0,
+                )
+                .unwrap();
+            v.stats.set_skill(l, 1, 1);
+            v.set_state(player, STATE_BLOOD_MANA as u16, true);
+        });
+        let tables = sim.sys.hooks.tables.skills.clone();
+        // Skill 1 costs 4 * 256; param5 threshold is 20 * 256.
+        let ok = sim.skill_use(&mut game, |w| consume_mana(w, &tables, Some(player), 1, 1));
+        assert!(ok, "Blood Mana cast with enough HP must succeed");
+        assert_eq!(sim.sys.stats.unit_total(player, 6, 0), 26 * 256);
+        assert_eq!(sim.sys.stats.unit_total(player, 8, 0), 50 * 256);
+        assert!(sim.sys.stats.has_state(player, STATE_BLOOD_MANA));
+
+        // Cast again twice (26 -> 22 -> 18 < 20): state 114 must clear.
+        assert!(sim.skill_use(&mut game, |w| consume_mana(w, &tables, Some(player), 1, 1)));
+        assert!(sim.sys.stats.has_state(player, STATE_BLOOD_MANA));
+        assert!(sim.skill_use(&mut game, |w| consume_mana(w, &tables, Some(player), 1, 1)));
+        assert_eq!(sim.sys.stats.unit_total(player, 6, 0), 18 * 256);
+        assert!(!sim.sys.stats.has_state(player, STATE_BLOOD_MANA));
+
+        // Re-apply Blood Mana with HP below cost: clamps to 256 (1 HP) and clears state.
+        sim.with(&mut game, |_, v| {
+            v.set_base(player, 6, 2 * 256);
+            let l = v
+                .create_state_list(
+                    player,
+                    STATE_BLOOD_MANA as u16,
+                    Some((UnitType::Player, 1)),
+                    0,
+                )
+                .unwrap();
+            v.stats.set_skill(l, 1, 1);
+            v.set_state(player, STATE_BLOOD_MANA as u16, true);
+        });
+        assert!(!sim.skill_use(&mut game, |w| consume_mana(w, &tables, Some(player), 1, 1)));
+        assert_eq!(sim.sys.stats.unit_total(player, 6, 0), 256);
+        assert!(!sim.sys.stats.has_state(player, STATE_BLOOD_MANA));
+    }
+
+    #[test]
+    fn new_l_use_item_effect_emits_use_item_mark() {
+        use crate::skills::use_::bodies::{BodyEffect, BodyWorld};
+        let (mut game, mut sim) = make_sim();
+        let player = alloc(&mut game, &mut sim, UnitType::Player, 1);
+        let item = alloc(&mut game, &mut sim, UnitType::Item, 2);
+        let item_guid = sim.sys.units.get(item).unwrap().guid;
+        sim.skill_use(&mut game, |w| {
+            w.effect(BodyEffect::UseItem {
+                u: player,
+                item,
+                kind: 2,
+            });
+        });
+        let mut want = [super::USE_ITEM_MARK, 0, 0, 0, 0, 2];
+        want[1..5].copy_from_slice(&item_guid.to_le_bytes());
+        assert!(
+            sim.sys.hooks.x.sent.contains(&(player, want.to_vec())),
+            "BodyEffect::UseItem must emit USE_ITEM_MARK with guid and kind"
+        );
+    }
+
+    #[test]
+    fn gap_23_telekinesis_effects_operate_pickup_and_sound() {
+        use crate::skills::use_::bodies::{BodyEffect, BodyWorld};
+        let (mut game, mut sim) = make_sim();
+        let player = alloc(&mut game, &mut sim, UnitType::Player, 1);
+        let item = alloc(&mut game, &mut sim, UnitType::Item, 2);
+        let item_guid = sim.sys.units.get(item).unwrap().guid;
+        // Set up an object (operatefn 1 = casket/chest) to prove OperateObject dispatches.
+        let mut obj_row = blank::<d2_data::tables::Objects>();
+        obj_row.operatefn = 11;
+        obj_row.mode0 = 1;
+        obj_row.mode1 = 1;
+        obj_row.mode2 = 1;
+        let obj_tables = Arc::new(crate::world::objects::ObjectTables {
+            objects: vec![obj_row],
+            shrines: Vec::new(),
+            levels: Vec::new(),
+            objgroup: Vec::new(),
+            leveldefs: Vec::new(),
+        });
+        let mut obj_seed = Seed::init_low(99);
+        let mut obj_state =
+            crate::wiring::action::objects::ObjectState::new(&mut obj_seed, obj_tables);
+        let obj = alloc(&mut game, &mut sim, UnitType::Object, 3);
+        let obj_guid = sim.sys.units.get(obj).unwrap().guid;
+        obj_state.control.data.insert(
+            obj,
+            crate::world::objects::ObjectData {
+                guid: obj_guid,
+                class: 0,
+                ..Default::default()
+            },
+        );
+        sim.sys.hooks.objects = Some(obj_state);
+
+        sim.skill_use(&mut game, |w| {
+            w.effect(BodyEffect::OperateObject {
+                u: player,
+                object: obj,
+            });
+            w.effect(BodyEffect::AutoPickup { u: player, item });
+            w.effect(BodyEffect::Sound {
+                u: player,
+                id: 0x13,
+            });
+        });
+        assert_ne!(
+            sim.sys.units.get(obj).unwrap().mode,
+            0,
+            "BodyEffect::OperateObject must open the chest object"
+        );
+        let mut want = [super::AUTO_PICKUP_MARK, 0, 0, 0, 0];
+        want[1..5].copy_from_slice(&item_guid.to_le_bytes());
+        assert!(
+            sim.sys.hooks.x.sent.contains(&(player, want.to_vec())),
+            "BodyEffect::AutoPickup must emit AUTO_PICKUP_MARK"
+        );
+        let snd = crate::units::sound::sound_message(&game, player, player);
+        assert!(
+            snd.is_some_and(|m| m.get(6) == Some(&0x13)),
+            "BodyEffect::Sound must queue sound 0x13 on player, got {snd:?}"
+        );
+    }
+
+    #[test]
+    fn gap_40_unsummon_stores_param_and_removes_pet() {
+        use crate::player::pets::PetLists;
+        use crate::skills::use_::bodies::{BodyEffect, BodyWorld};
+        let (mut game, mut sim) = make_sim();
+        let player = alloc(&mut game, &mut sim, UnitType::Player, 1);
+        let pet = alloc(&mut game, &mut sim, UnitType::Monster, 77);
+        let pet_guid = sim.sys.units.get(pet).unwrap().guid as i32;
+        let mut sl = SkillList::default();
+        sl.entries.push(ListEntry {
+            skill: 0,
+            base: 1,
+            owner: -1,
+            ..ListEntry::default()
+        });
+        sl.current = Some(0);
+        sim.sys.hooks.skill_lists.insert(player, sl);
+        let bodies = BodyTables {
+            pettype_count: 2,
+            pettype_group: vec![0, 0],
+            ..BodyTables::default()
+        };
+        sim.sys.hooks.bodies = Some(Arc::new(bodies));
+        let mut pl = PetLists::new(2);
+        pl.entries[1].nodes.push(crate::player::pets::PetNode {
+            guid: pet_guid,
+            flags: 0,
+            extra: [0; 3],
+        });
+        sim.sys.hooks.pet_lists.insert(player, pl);
+
+        sim.skill_use(&mut game, |w| {
+            w.set_entry_param(player, 1, pet_guid);
+            let e = w.used_skill(player).unwrap();
+            assert_eq!(
+                w.entry_param(player, &e, 1),
+                pet_guid,
+                "set_entry_param must persist in SkillList"
+            );
+            w.effect(BodyEffect::PetRemove {
+                owner: player,
+                guid: pet_guid,
+                kill: true,
+            });
+        });
+        assert!(
+            sim.sys.hooks.pet_lists[&player].entries[1].nodes.is_empty(),
+            "BodyEffect::PetRemove must unlink pet from owner pet_lists"
+        );
+    }
+
+    #[test]
+    fn gap_41_delayed_death_kills_unit_on_uninterruptable_end() {
+        use crate::skills::use_::bodies::helpers3::set_uninterruptable;
+        let (mut game, mut sim) = make_sim();
+        let m = alloc(&mut game, &mut sim, UnitType::Monster, 90);
+        sim.sys.units.get_mut(m).unwrap().mode = 1;
+        sim.with(&mut game, |_, v| {
+            v.set_state(m, 92, true);
+            v.set_state(m, 54, true);
+        });
+        sim.skill_use(&mut game, |w| {
+            set_uninterruptable(w, m, false);
+        });
+        assert_eq!(
+            sim.sys.units.get(m).unwrap().mode,
+            0,
+            "monster with DEATH_DELAY must enter death mode (0) when uninterruptable ends"
+        );
+        // Player with DEATH_DELAY also enters death mode (0) on uninterruptable end.
+        let p = alloc(&mut game, &mut sim, UnitType::Player, 91);
+        sim.sys.units.get_mut(p).unwrap().mode = 1;
+        sim.with(&mut game, |_, v| {
+            v.set_state(p, 92, true);
+            v.set_state(p, 54, true);
+        });
+        sim.skill_use(&mut game, |w| {
+            set_uninterruptable(w, p, false);
+        });
+        assert_eq!(
+            sim.sys.units.get(p).unwrap().mode,
+            0,
+            "player with DEATH_DELAY must enter death mode (0) when uninterruptable ends"
+        );
+    }
+
+    struct SpawnFakeWorld {
+        spawned: Vec<(i32, i32, i32)>,
+    }
+
+    impl<X: crate::wiring::action::Pending> crate::wiring::action::MonsterWorld<X> for SpawnFakeWorld {
+        fn type_init(
+            &mut self,
+            _: &mut crate::units::hooks::Sim<'_>,
+            _: &mut ActionHooks<X>,
+            _: UnitId,
+        ) {
+        }
+        fn umods(
+            &mut self,
+            _: &mut crate::units::hooks::Sim<'_>,
+            _: &mut ActionHooks<X>,
+            _: UnitId,
+            _: Option<UnitId>,
+            _: u8,
+        ) {
+        }
+        fn assign_umod(
+            &mut self,
+            _: &mut crate::units::hooks::Sim<'_>,
+            _: &mut ActionHooks<X>,
+            _: UnitId,
+            _: u8,
+        ) {
+        }
+        fn forget(&mut self, _: UnitId) {}
+        fn monster(&self, _: UnitId) -> Option<&crate::monsters::init::MonsterData> {
+            None
+        }
+        fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+            self
+        }
+        fn spawn_at(
+            &mut self,
+            sim: &mut crate::units::hooks::Sim<'_>,
+            h: &mut ActionHooks<X>,
+            room: crate::units::RoomId,
+            x: i32,
+            y: i32,
+            class: i32,
+            mode: u8,
+            _spread: i32,
+            _flags: u16,
+        ) -> Option<Option<UnitId>> {
+            let req = AllocRequest {
+                ty: UnitType::Monster,
+                class: class as u32,
+                room: Some(room),
+                add: true,
+                fixed_guid: None,
+                mode: u32::from(mode),
+                allied: false,
+            };
+            let u = crate::wiring::action::View::of(sim.units, sim.stats, sim.data, h)
+                .allocate(sim.game, &req, x, y)?;
+            if let Some(ai) = h.ai.as_mut() {
+                ai.entry(u).control = Some(crate::monsters::ai::AiControl::default());
+            }
+            self.spawned.push((class, x, y));
+            Some(Some(u))
+        }
+        fn spawn_near(
+            &mut self,
+            sim: &mut crate::units::hooks::Sim<'_>,
+            h: &mut ActionHooks<X>,
+            unit: UnitId,
+            class: i32,
+            mode: u8,
+            spread: i32,
+            flags: u16,
+        ) -> Option<Option<UnitId>> {
+            let room = sim.game.lists.unit(unit)?.room()?;
+            let (x, y) = h.path_position(unit);
+            self.spawn_at(sim, h, room, x, y, class, mode, spread, flags)
+        }
+    }
+
+    #[test]
+    fn gap_17_diab_prison_leader_and_minion_spawns() {
+        use crate::skills::use_::bodies::{BodyWorld, MonsterSpawn};
+        let (mut game, mut sim) = make_sim();
+        let room = game.lists.create_room(0).unwrap();
+        sim.sys.hooks.ai = Some(crate::monsters::ai::AiStore::default());
+        sim.sys.hooks.monster_world = Some(Box::new(SpawnFakeWorld {
+            spawned: Vec::new(),
+        }));
+
+        let (leader, minion) = sim.skill_use(&mut game, |w| {
+            let l = w.spawn_monster(MonsterSpawn::Leader {
+                room,
+                x: 11,
+                y: 11,
+                class: 340,
+                mode: 8,
+                spread: -1,
+            });
+            let m = l.and_then(|lead| {
+                w.spawn_monster(MonsterSpawn::Minion {
+                    leader: lead,
+                    x: 11,
+                    y: 9,
+                    class: 341,
+                    mode: 8,
+                    spread: -1,
+                })
+            });
+            (l, m)
+        });
+        let leader = leader.expect("MonsterSpawn::Leader must spawn bone prison leader");
+        let minion = minion.expect("MonsterSpawn::Minion must spawn bone prison minion");
+        let lead_guid = game.lists.unit(leader).unwrap().guid;
+        let min_guid = game.lists.unit(minion).unwrap().guid;
+        let ai = sim.sys.hooks.ai.as_ref().unwrap();
+        let lctl = ai.control(leader).unwrap();
+        let mctl = ai.control(minion).unwrap();
+        assert_ne!(lctl.flags & 0x1, 0, "leader must set leader flag");
+        assert_eq!(
+            lctl.minion_owner.map(|r| r.guid),
+            Some(lead_guid),
+            "leader must own itself"
+        );
+        assert_eq!(
+            mctl.minion_owner.map(|r| r.guid),
+            Some(lead_guid),
+            "minion must record leader as minion_owner"
+        );
+        assert!(
+            lctl.minions.contains(&min_guid),
+            "leader minion list must contain minion guid"
+        );
+    }
+
+    #[test]
+    fn gap_48_impregnate_near_level_remaps_and_spawns() {
+        use crate::skills::use_::bodies::{BodyWorld, MonsterSpawn};
+        let fx = crate::wiring::action::tests::Fx::new();
+        let (_, mut sim) = make_sim();
+        let mut game = fx.game;
+        sim.sys.hooks.drlg = fx.sim.sys.hooks.drlg;
+        let mut tables = (*sim.sys.hooks.tables).clone();
+        tables.combat.monstats.resize_with(555, monster_rec);
+        tables.combat.monstats[551].baseid = 551;
+        tables.combat.monstats[551].nextinclass = 552;
+        tables.combat.monstats[552].baseid = 551;
+        tables.combat.monstats[552].nextinclass = 0xFFFF;
+        let lvl = crate::wiring::action::tests::LEVEL as usize;
+        tables.levels[lvl].nummon = 1;
+        tables.levels[lvl].mon1 = 552;
+        sim.sys.hooks.tables = Arc::new(tables);
+        sim.sys.hooks.ai = Some(crate::monsters::ai::AiStore::default());
+        sim.sys.hooks.monster_world = Some(Box::new(SpawnFakeWorld {
+            spawned: Vec::new(),
+        }));
+        let req = AllocRequest {
+            ty: UnitType::Monster,
+            class: 0,
+            room: Some(fx.a),
+            add: true,
+            fixed_guid: None,
+            mode: 12,
+            allied: false,
+        };
+        let host = sim
+            .with(&mut game, |g, v| v.allocate(g, &req, 5, 5))
+            .unwrap();
+        let spawned = sim.skill_use(&mut game, |w| {
+            w.spawn_monster(MonsterSpawn::NearLevel {
+                unit: host,
+                class: 551,
+                mode: 1,
+                spread: 1,
+                flags: 0,
+            })
+        });
+        let worm = spawned.expect("MonsterSpawn::NearLevel must spawn pain worm");
+        assert_eq!(
+            sim.sys.units.get(worm).unwrap().class,
+            552,
+            "NearLevel must remap class 551 to level's class 552"
+        );
+    }
+
+    #[test]
+    fn gap_46_minion_command_propagates_to_pack_minions() {
+        use crate::monsters::ai::{AiControl, AiStore, UnitRef};
+        use crate::skills::use_::bodies::{BodyEffect, BodyWorld};
+        let (mut game, mut sim) = make_sim();
+        let leader = alloc(&mut game, &mut sim, UnitType::Monster, 10);
+        let minion1 = alloc(&mut game, &mut sim, UnitType::Monster, 11);
+        let minion2 = alloc(&mut game, &mut sim, UnitType::Monster, 12);
+        let target = alloc(&mut game, &mut sim, UnitType::Player, 1);
+        let lref = UnitRef {
+            ty: UnitType::Monster,
+            guid: game.lists.unit(leader).unwrap().guid,
+        };
+        let m1_guid = game.lists.unit(minion1).unwrap().guid;
+        let m2_guid = game.lists.unit(minion2).unwrap().guid;
+        let t_guid = game.lists.unit(target).unwrap().guid;
+
+        let mut store = AiStore::default();
+        store.entry(leader).control = Some(AiControl {
+            minion_owner: Some(lref),
+            minions: vec![m1_guid, m2_guid],
+            ..AiControl::default()
+        });
+        store.entry(minion1).control = Some(AiControl {
+            minion_owner: Some(lref),
+            ..AiControl::default()
+        });
+        store.entry(minion2).control = Some(AiControl {
+            minion_owner: Some(lref),
+            ..AiControl::default()
+        });
+        sim.sys.hooks.ai = Some(store);
+
+        sim.skill_use(&mut game, |w| {
+            w.effect(BodyEffect::MinionCommand {
+                unit: leader,
+                kind: 1,
+                ty: 0,
+                guid: t_guid,
+                frame: 500,
+            });
+        });
+
+        let ai = sim.sys.hooks.ai.as_ref().unwrap();
+        for m in [minion1, minion2] {
+            let c = ai.control(m).unwrap();
+            assert_eq!(
+                c.commands.get(c.cur).map(|x| x.params),
+                Some([1, 0, t_guid as i32, 500, 0]),
+                "BodyEffect::MinionCommand must push current command to pack minion"
+            );
         }
     }
 }

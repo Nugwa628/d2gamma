@@ -52,7 +52,7 @@ pub trait ServerMsg: Sized {
     const FIELDS: &'static [(&'static str, usize, usize)];
     /// Bytes the sender always writes with this value (offset, value).
     const CONSTS: &'static [(usize, u8)];
-    /// Bytes the server never writes (D2RUST writes them as 0).
+    /// Bytes the server never writes (D2Gamma writes them as 0).
     const UNWRITTEN: &'static [usize];
     /// Decodes exactly `SIZE` bytes starting with `ID`; checks
     /// [`Self::CONSTS`], ignores [`Self::UNWRITTEN`].

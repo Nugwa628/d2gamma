@@ -11,7 +11,7 @@
 //! a click passes the panels, the hover pick and the world-click
 //! dispatcher like a player's. Reads only read: the server snapshot of
 //! `state-dump` and the DRLG's rooms, taken on the server thread between
-//! two frames, and the client's UI and model (CONTRIBUTING.md rule 7).
+//! two frames, and the client's UI and model (CLAUDE.md rule 6).
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -136,6 +136,10 @@ pub fn query_reply(names: &[crate::app::repro::query::Name], state: &Value) -> V
     })
 }
 
+/// The error of a host that cannot start another game in its process.
+pub const NO_RESTART: &str =
+    "restart, load and save need autoplay-host; a `play` window keeps the game it opened";
+
 /// One command line of the protocol.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -193,6 +197,17 @@ pub enum Command {
     /// the game runs, applied as a settings menu change is (a `play` run
     /// only). VALUE is written as in the file; a bare word is a string.
     Setting(String, String),
+    /// A player command ([`super::player`]): `goto`, `talk`, `attack`...
+    Player(super::player::Line),
+    /// `restart [SEED]`: the same character in a new game, on the data
+    /// already loaded (`autoplay-host` only).
+    Restart(Option<u32>),
+    /// `load FILE [DIFFICULTY]`: a new game with that save (`autoplay-host`
+    /// only).
+    Load(std::path::PathBuf, u8),
+    /// `save FILE`: the character as it is now, written as a save file; the
+    /// game does not notice (`autoplay-host` only).
+    Save(std::path::PathBuf),
     /// `state`, `map`, `quit`.
     State,
     Map,
@@ -218,7 +233,25 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
         "R" | "r" => Ok(PointerButton::Right),
         _ => Err(format!("`{b}`: L or R")),
     };
+    if let Some(player) = super::player::parse(line) {
+        return player.map(Command::Player);
+    }
     match w.as_slice() {
+        ["restart"] => Ok(Command::Restart(None)),
+        ["restart", n] => Ok(Command::Restart(Some(
+            n.parse().map_err(|_| format!("`{n}`: not a seed"))?,
+        ))),
+        ["load", rest @ ..] if !rest.is_empty() => {
+            let difficulty = single_player::parse_difficulty(rest[rest.len() - 1]);
+            let named = usize::from(difficulty.is_some() && rest.len() > 1);
+            let file = rest[..rest.len() - named].join(" ");
+            let difficulty = difficulty.filter(|_| named == 1).unwrap_or(0);
+            Ok(Command::Load(file.into(), difficulty))
+        }
+        ["save", ..] => match line.trim_start().strip_prefix("save").map(str::trim) {
+            Some(p) if !p.is_empty() => Ok(Command::Save(p.into())),
+            _ => Err("save needs a FILE".into()),
+        },
         ["step", n] => Ok(Command::Step(
             n.parse().map_err(|_| format!("`{n}`: not a count"))?,
         )),
@@ -291,6 +324,36 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
     }
 }
 
+/// The local player's HUD numbers; life, mana and stamina as whole points.
+fn hud(w: &crate::bridge::world::ClientWorld) -> Option<Value> {
+    w.local().map(|p| {
+        let stat = |id: u16| w.total(p.key, id, 0);
+        json!({
+            "life": stat(6) >> 8, "life_max": stat(7) >> 8,
+            "mana": stat(8) >> 8, "mana_max": stat(9) >> 8,
+            "stamina": stat(10) >> 8, "stamina_max": stat(11) >> 8,
+            "level": stat(12), "exp": stat(13) as u32, "gold": stat(14),
+        })
+    })
+}
+
+/// Message counts keyed by their two-digit hex id.
+fn count_json(log: &MessageLog) -> Value {
+    let log = log.lock().unwrap_or_else(|e| e.into_inner());
+    log.iter()
+        .map(|(k, v)| (format!("{k:02X}"), json!(v)))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
+/// The HUD numbers and sent counts of [`state`], without a server snapshot.
+pub fn vitals(world: &World, sent: &MessageLog) -> Value {
+    json!({
+        "client": {"sent": count_json(sent)},
+        "hud": hud(world.resource::<BridgeResource>().0.world()),
+    })
+}
+
 /// `state`: the server snapshot and the client's view, read between
 /// two passes. `counts`: the passes and message counts of the caller.
 pub fn state<C: Clock + Send + 'static>(
@@ -305,7 +368,7 @@ pub fn state<C: Clock + Send + 'static>(
         .map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let snap: Value = serde_json::from_str(&snap.to_json_line())?;
     let local = local_player(server);
-    let w = &world.resource::<BridgeResource>().0.world().clone();
+    let w = world.resource::<BridgeResource>().0.world();
     let ui = world.non_send::<WorldViewUi>();
     // The drawn frame's camera anchor: the local player's position the
     // world view and the hover pick read (the walk prediction).
@@ -449,17 +512,59 @@ pub fn state<C: Clock + Send + 'static>(
             "skipped": s.skipped_frames,
         })
     });
-    // The numbers the HUD draws from: the local player's stat totals
-    // in the client model, life, mana and stamina as whole points.
-    let hud = w.local().map(|p| {
-        let stat = |id: u16| w.total(p.key, id, 0);
-        json!({
-            "life": stat(6) >> 8, "life_max": stat(7) >> 8,
-            "mana": stat(8) >> 8, "mana_max": stat(9) >> 8,
-            "stamina": stat(10) >> 8, "stamina_max": stat(11) >> 8,
-            "level": stat(12), "exp": stat(13), "gold": stat(14),
+    let missiles: Vec<Value> = w
+        .objclient
+        .set_c
+        .iter()
+        .filter_map(|(k, u)| {
+            if k.unit_type != crate::bridge::world::MISSILE {
+                return None;
+            }
+            let m = w.objclient.missiles.get(k)?;
+            Some(json!({
+                "g": k.guid,
+                "class": u.class,
+                "x": m.pos.0 >> 16,
+                "y": m.pos.1 >> 16,
+                "dir": m.direction,
+                "skill": m.skill,
+                "owner": m.owner.map(|o| o.guid),
+                "owner_type": m.owner.map(|o| o.unit_type),
+                "frame": m.frame >> 8,
+                "current": m.current,
+                "flat": m.flat,
+            }))
         })
-    });
+        .collect();
+    let overlays: Vec<Value> = view_state
+        .map(|s| {
+            s.missiles
+                .active_overlays()
+                .into_iter()
+                .map(|o| {
+                    json!({
+                        "id": o.id,
+                        "unit_type": o.unit.map(|u| u.unit_type),
+                        "unit": o.unit.map(|u| u.guid),
+                        "kind": o.kind,
+                        "frame": o.frame,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let sounds: Value = world
+        .get_resource::<crate::app::sound::GameAudio>()
+        .and_then(|a| a.driver.as_ref())
+        .and_then(|d| d.lock().ok())
+        .map(|d| {
+            d.requested_counts()
+                .iter()
+                .map(|(id, count)| (id.to_string(), json!(count)))
+                .collect::<serde_json::Map<_, _>>()
+                .into()
+        })
+        .unwrap_or_else(|| json!({}));
     Ok(json!({
         "k": "state",
         "format": FORMAT,
@@ -485,19 +590,20 @@ pub fn state<C: Clock + Send + 'static>(
             "cursor": cursor,
             "market": o.map(|o| crate::app::market::state(&o.market())),
             "chat": o.and_then(|o| o.chat_window().map(|w| crate::app::chat::state(&w))),
-            "received": counts.received.lock().unwrap_or_else(|e| e.into_inner()).iter()
-                .map(|(k, v)| (format!("{k:02X}"), *v)).collect::<std::collections::BTreeMap<_, _>>(),
+            "received": count_json(counts.received),
             "tiles": tiles,
             "objects": objects,
             "superuniques": superuniques,
+            "missiles": missiles,
+            "overlays": overlays,
+            "sounds": sounds,
             "hover": hover,
             "anim": anim,
             "view": view,
             "exit_requested": w.exit_requested,
-            "sent": counts.sent.lock().unwrap_or_else(|e| e.into_inner()).iter()
-                .map(|(k, v)| (format!("{k:02X}"), *v)).collect::<std::collections::BTreeMap<_, _>>(),
+            "sent": count_json(counts.sent),
         },
-        "hud": hud,
+        "hud": hud(w),
         "snap": snap,
     }))
 }
@@ -695,8 +801,8 @@ mod tests {
         assert_eq!(parse_command("pause"), Ok(Command::Pause));
         assert_eq!(parse_command("resume"), Ok(Command::Resume));
         assert_eq!(
-            parse_command("shot artifacts/a b.png"),
-            Ok(Command::Shot("artifacts/a b.png".into()))
+            parse_command("shot E:/work/artifacts/a b.png"),
+            Ok(Command::Shot("E:/work/artifacts/a b.png".into()))
         );
         for bad in [
             "step-ticks",

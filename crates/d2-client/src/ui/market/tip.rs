@@ -1,4 +1,4 @@
-// D2RUST's own: a market listing's item tip.
+// D2Gamma's own: a market listing's item tip.
 //! A listing's item comes as its save-format record (contract
 //! `Goods::Item`), not as the item message the game client sees in play.
 //! The client reads the record with the save format's item reader

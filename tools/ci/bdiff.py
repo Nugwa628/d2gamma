@@ -16,6 +16,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dev"))
+from game_rate import GAME_HZ  # noqa: E402
+
 try:
     from .bincache import Cache, ROOT
 except ImportError:
@@ -156,7 +159,7 @@ def normalized_scenario(source):
     if not 1 <= rate <= 1000:
         raise ValueError("invalid scenario tick_rate")
     def ticks(value):
-        return (int(value) * 60 + rate - 1) // rate
+        return (int(value) * GAME_HZ + rate - 1) // rate
     lines = []
     end = None
     for line in source_lines:
@@ -179,14 +182,14 @@ def normalized_scenario(source):
         lines.append(line)
     if end is None or not 0 <= end <= 1_000_000:
         raise ValueError("scenario needs end in 0..1000000")
-    lines.insert(1, "tick_rate 60")
+    lines.insert(1, f"tick_rate {GAME_HZ}")
     return "\n".join(lines) + "\n", end
 
 
 def run_command(command, out, timeout, perf=False, acceptable=(0,)):
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, D2RUST_HOME=str(out / "user"), D2RUST_LOG_DIR=str(out / "logs"))
+    env = dict(os.environ, D2GAMMA_HOME=str(out / "user"), D2GAMMA_LOG_DIR=str(out / "logs"))
     env.pop("D2_PERF_OUT", None)
     if perf:
         env["D2_PERF_OUT"] = str(out / "perf.json")
@@ -221,7 +224,7 @@ def run_scenario(exe, scenario, out, game_dir=None, timeout=120, perf=False):
             cmd += ["--game-dir", game_dir]
         code = run_command(cmd, folder, timeout, perf, acceptable=(0, 1))
         report = read(folder / "repro.json")
-        if (report.get("tick_rate") != 60 or report.get("ticks") != end or
+        if (report.get("tick_rate") != GAME_HZ or report.get("ticks") != end or
                 report.get("exit") != code or report.get("verdict") != ("pass" if code == 0 else "fail")):
             raise ValueError(f"incomplete/unsupported repro report in {folder}")
         this_outcome = {"exit": code, "first_failure": report.get("first_failure")}
@@ -244,7 +247,7 @@ def run_scenario(exe, scenario, out, game_dir=None, timeout=120, perf=False):
                 raise RuntimeError("replay changed at an overlapping query tick")
             snapshots[q["at"]] = snap
     dump = out / "state.jsonl"
-    header = {"k": "header", "format": "state-1", "tick_rate": 60, "start_frame": origin}
+    header = {"k": "header", "format": "state-1", "tick_rate": GAME_HZ, "start_frame": origin}
     dump.write_text("\n".join(json.dumps(x) for x in [header, *[snapshots[t] for t in sorted(snapshots)]])
                     + "\n", encoding="utf-8")
     write(out / "run.json", {"binary": str(exe), "scenario": str(scenario),

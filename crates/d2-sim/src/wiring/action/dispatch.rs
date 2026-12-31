@@ -804,7 +804,7 @@ impl<X: Pending> TickHooks for ActionSim<X> {
             }
         }
         self.with(game, |g, v| v.room_switch(g, client, new));
-        // A mod game's level hook, after D2RUST's level change.
+        // A mod game's level hook, after D2Gamma's level change.
         if let (Some(p), Some(to)) = (player, to) {
             if from != Some(to) {
                 self.mod_event(game, |e, h| e.level_entered(h, p, from, to));
@@ -847,7 +847,7 @@ impl<X: Pending> TickHooks for ActionSim<X> {
     /// client-list order) S→C 0x5B of P(C) to J, 0x5B of P(J) to C, then
     /// to J one 0x8E CorpseAssign per corpse of P(C); then 0x5B of P(J)
     /// to J. Then to J one 0x65 per state-4 client's player
-    /// (list order). Then to J one 0x8D (GUID, party word; D2RUST
+    /// (list order). Then to J one 0x8D (GUID, party word; D2Gamma
     /// has no parties) per player unit without state 7 (hash-bucket
     /// order). Then the join 0x5A (code 2, when the name has a NUL in its
     /// 16 bytes) to every state-4 client, the joiner included. A

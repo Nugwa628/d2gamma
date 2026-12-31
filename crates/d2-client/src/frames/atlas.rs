@@ -21,6 +21,8 @@
 //! tried; else a new page opens, up to `max_pages`. A frame set goes in
 //! whole or not at all.
 
+use std::sync::{atomic::AtomicU64, Arc};
+
 /// Width and height of one atlas page (render-pipeline §A2).
 pub const PAGE_SIZE: u32 = 2048;
 /// Pixels of index 0 between slots and around the page edge.
@@ -147,6 +149,47 @@ impl AtlasPage {
             pixels: vec![0; (PAGE_SIZE * PAGE_SIZE) as usize],
             dirty: true,
             generation: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AtlasPatch {
+    pub slot: AtlasSlot,
+    /// Row-major `slot.w * slot.h` palette indices.
+    pub pixels: Arc<[u8]>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AtlasBatch {
+    pub version: u64,
+    pub patches: Arc<[AtlasPatch]>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AtlasSync {
+    /// Globally unique monotonic epoch (new `GpuAtlas` or `restart()`).
+    pub epoch: u64,
+    /// Total atlas pages active at `version`.
+    pub pages: u32,
+    /// Highest version already applied before `batches[0]` (`0` on a fresh epoch).
+    pub base_version: u64,
+    pub version: u64,
+    /// Unacked batches in ascending `version` order.
+    pub batches: Arc<[AtlasBatch]>,
+    /// Render world stores `version` (Release) after applying patches for `epoch`.
+    pub acked: Arc<AtomicU64>,
+}
+
+impl AtlasSync {
+    pub fn empty() -> Self {
+        Self {
+            epoch: 0,
+            pages: 0,
+            base_version: 0,
+            version: 0,
+            batches: Arc::from([]),
+            acked: Arc::new(AtomicU64::new(0)),
         }
     }
 }

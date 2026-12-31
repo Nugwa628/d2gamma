@@ -13,7 +13,7 @@
 //! a waypoint's level name is drawn above `Waypoint`.
 // An `OpenWarp` object in mode 2 (classes 74, 194, 195, 386) names the level
 // its room's warp tile leads to. A
-// multiplayer portal's owner suffix is not drawn (D2RUST is single player).
+// multiplayer portal's owner suffix is not drawn (D2Gamma is single player).
 
 use crate::bridge::hover::unit_feet;
 use crate::bridge::world::{ClientWorld, KindData, UnitKey, TILE};

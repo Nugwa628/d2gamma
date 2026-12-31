@@ -11,7 +11,7 @@
 //! update of the regeneration tick) and 0x99 / 0x9A (the item cast:
 //! a skill an item casts on hit or when struck). The 0x9E
 //! hireling records are sent at once by `world::hirelings::level` (the
-//! same bytes); 0x23 has no D2RUST writer yet.
+//! same bytes); 0x23 has no D2Gamma writer yet.
 
 use super::reaction::UNIT_FLAG_SOFT_HIT;
 use crate::game::Game;

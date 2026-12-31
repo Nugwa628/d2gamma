@@ -1,4 +1,4 @@
-// D2RUST's own: the shared stash's places on the stash panel.
+// D2Gamma's own: the shared stash's places on the stash panel.
 //! Where the shared stash's parts sit on the stash panel (ui 0x19), in
 //! the panel's own pixels: x from the left panel slot's first column
 //! ([`Screen::sx`]), y from the row the game's stash grid is laid out from

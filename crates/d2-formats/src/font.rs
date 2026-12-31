@@ -3,7 +3,7 @@
 //! Each game font is a pair of files: a DC6 sprite holding one frame per
 //! glyph, and a `.tbl` font table describing the glyphs. [`FontTable::parse`]
 //! takes the bytes of the table from the player's game data. Text rendering in
-//! D2RUST looks up a character code here to find its glyph frame and size in
+//! D2Gamma looks up a character code here to find its glyph frame and size in
 //! the DC6 sheet.
 //!
 //! Layout (little-endian): a 12-byte header, then 14-byte glyph records up to

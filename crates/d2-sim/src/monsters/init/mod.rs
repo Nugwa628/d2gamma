@@ -6,7 +6,7 @@
 //! (type 7) with the callback bodies ([`callbacks`], [`find`]), and the
 //! init-owned pieces of the client name draw and the monster assign
 //! message. A mod game's umods (`docs/plans/mods/seams.md` MS5) run before
-//! D2RUST's ([`run_umod_init`], [`dispatch`]).
+//! D2Gamma's ([`run_umod_init`], [`dispatch`]).
 //!
 //! Every call into another system goes through [`InitHost`]; each
 //! monster's data block is a [`MonsterData`] in a [`MonsterStore`] the
@@ -249,7 +249,7 @@ impl MonsterData {
     }
 }
 
-/// Work D2RUST has no body for yet.
+/// Work D2Gamma has no body for yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unhandled {
     /// A callback address without a body (none of `umods.tsv`'s).

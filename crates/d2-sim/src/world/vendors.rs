@@ -691,7 +691,7 @@ pub struct GlobalLists {
 }
 
 impl GlobalLists {
-    /// D2RUST's global lists.
+    /// D2Gamma's global lists.
     pub fn build(t: &VendorTables) -> Self {
         Self::build_for(t, &crate::rules::ORIGINAL)
     }
@@ -776,7 +776,7 @@ pub struct VendorRecord {
 }
 
 impl VendorRecord {
-    /// The record's vendor data at creation under D2RUST's store roles:
+    /// The record's vendor data at creation under D2Gamma's store roles:
     /// a trader gets the copy of its column and its flags; a
     /// non-trader gets empty lists.
     pub fn new(class: u16, act: u8, trader: bool, globals: &GlobalLists) -> Self {
@@ -892,7 +892,7 @@ pub trait VendorWorld: NpcLink {
     /// Game type (a client leaving skips type 3).
     fn game_type(&self) -> u8;
     /// The rules the game runs under (store roles, MS8e). Default:
-    /// D2RUST's own.
+    /// D2Gamma's own.
     fn rules(&self) -> &crate::rules::Ruleset {
         &crate::rules::ORIGINAL
     }

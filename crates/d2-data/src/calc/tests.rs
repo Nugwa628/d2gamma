@@ -872,7 +872,7 @@ fn token_actions() {
     assert_eq!(len(format!("300 {}100000", "lvl ".repeat(508))), 0);
 }
 
-/// Compiler quirks that are kept on purpose, and the cases D2RUST rejects.
+/// Compiler quirks that are kept on purpose, and the cases D2Gamma rejects.
 #[test]
 fn kept_quirks_and_rejected_cases() {
     let e = |s: &str| eval_const(&hex(s));

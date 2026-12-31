@@ -1,0 +1,15 @@
+scenario 2
+tick_rate 25
+# BUG-244: Mephisto's bone bridge extends for a player next to it once he is dead.
+name bug-244-mephistos-bridge
+seed 1234
+end 330
+char class 4
+char level 80
+char area 2 102
+at 0 dev god on
+at 2 poke goto unit 1:242
+at 100 dev kill screen
+at 160 check unit(monster, 242).mode == dead
+at 200 poke goto unit 2:341
+at 320 check unit(object, 341).mode_id == 2

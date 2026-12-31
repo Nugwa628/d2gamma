@@ -13,7 +13,7 @@ pub const JOURNAL_KEEP_DAYS: u32 = 7;
 /// affected (open question 15).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RollbackMode {
-    /// The rollbacks wait for the owner (`d2rust-audit rollback ID`).
+    /// The rollbacks wait for the owner (`d2gamma-audit rollback ID`).
     #[default]
     OwnerConfirms,
     /// The rollbacks are applied as soon as the audit fails.

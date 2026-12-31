@@ -163,7 +163,7 @@ impl LoadingScreen {
             return None;
         }
         if std::mem::take(&mut self.preload_held) {
-            // L6 r3 (D2RUST's own): the last preload picture stays presented
+            // L6 r3 (D2Gamma's own): the last preload picture stays presented
             // for this pass.
             return None;
         }

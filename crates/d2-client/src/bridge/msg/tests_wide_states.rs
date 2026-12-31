@@ -115,7 +115,7 @@ fn the_original_wire_refuses_the_wide_state() {
     let r = recv_on(&mut m, Wire::Original, &msg);
     assert_eq!((r.messages, r.discarded_bytes), (0, msg.len()));
     assert!(m.unit(P).states.is_empty());
-    // D2RUST's own state messages are the same on both wires.
+    // D2Gamma's own state messages are the same on both wires.
     let a7 = change(StateChange::Delayed, 254, &[]);
     assert_eq!(a7, [0xA7, PLAYER, 1, 0, 0, 0, 254]);
     for wire in [Wire::Original, Wire::Mod] {

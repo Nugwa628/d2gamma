@@ -1,6 +1,6 @@
 //! Item, inventory and cube intents of the server.
 //!
-//! Only ids whose behaviour D2RUST defines get a handler here; every
+//! Only ids whose behaviour D2Gamma defines get a handler here; every
 //! other item id stays the [`super::super::SimGame`] stub. The table
 //! [`ITEM_IDS`] lists each item-related C→S id and the part of the game
 //! that owns it.

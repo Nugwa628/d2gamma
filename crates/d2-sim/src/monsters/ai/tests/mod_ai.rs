@@ -1,21 +1,21 @@
 //! A mod game's AI (`docs/plans/mods/seams.md` MS5): its table rows and
-//! bodies answer before D2RUST's, past D2RUST's table and in place of its
-//! own; without an answer D2RUST's run.
+//! bodies answer before D2Gamma's, past D2Gamma's table and in place of its
+//! own; without an answer D2Gamma's run.
 
 use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::rules::{ModRules, MonsterProvider, Ruleset};
 
-/// A monstats `AI` index past D2RUST's table.
+/// A monstats `AI` index past D2Gamma's table.
 const NEW_AI: u16 = 200;
 /// The mod's own init and think ids.
 const MOD_INIT: u32 = 1;
 const MOD_THINK: u32 = 2;
-/// D2RUST's Zombie: AI row 3 and its think.
+/// D2Gamma's Zombie: AI row 3 and its think.
 const ZOMBIE_AI: u16 = 3;
 const ZOMBIE: u32 = 0x005E_FE20;
-/// A special AI state D2RUST has no row for.
+/// A special AI state D2Gamma has no row for.
 const NEW_STATE: u32 = 30;
 
 const MOD_ROW: AiRecord = AiRecord {
@@ -27,7 +27,7 @@ const MOD_ROW: AiRecord = AiRecord {
 
 /// The mod's AI: row `NEW_AI` and special state `NEW_STATE` run its own
 /// init and think; with `replace` its think also stands in for the
-/// Zombie's. Its think walks to (1, 2) through D2RUST's mode helper.
+/// Zombie's. Its think walks to (1, 2) through D2Gamma's mode helper.
 #[derive(Debug, Default)]
 struct ModAi {
     replace: bool,
@@ -132,14 +132,14 @@ fn a_mod_special_state_row_installs() {
     reinstall(&mut w, NEW_STATE);
     let c = w.store.control(mon).unwrap();
     assert_eq!((c.function, c.special_state), (MOD_THINK, NEW_STATE));
-    // D2RUST's rows stay for the states it has.
+    // D2Gamma's rows stay for the states it has.
     reinstall(&mut w, 0);
     assert_eq!(w.store.control(mon).unwrap().function, ZOMBIE);
 }
 
 #[test]
-fn a_mod_think_replaces_d2rusts_for_its_id() {
-    // D2RUST's Zombie, then the same think with a mod that leaves it,
+fn a_mod_think_replaces_d2gammas_for_its_id() {
+    // D2Gamma's Zombie, then the same think with a mod that leaves it,
     // then one that replaces it.
     let run = |replace: Option<bool>| {
         let mut w = World::new(monstats(ZOMBIE_AI, [0; 5], 15));

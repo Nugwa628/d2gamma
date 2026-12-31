@@ -49,7 +49,7 @@ the steps, and **checks the right behaviour**: it fails while the bug is there a
 it's fixed. `repro` runs it headless in seconds:
 
 ```sh
-D2Gamma-Game.exe repro tools/scenarios/bugs/BUG-013.scn --out artifacts/bug-013
+D2Gamma-Game.exe repro tools/scenarios/bugs/BUG-013.scn --out E:/work/artifacts/<lane>/bug-013
 ```
 
 How a scenario file is written:
@@ -74,7 +74,7 @@ A PR that fixes a ticket:
    branch: repro: PASS bug-013-gold-label (20 ticks, 1500 ms); artifacts in ...
    ```
 
-The scenarios read the player's game files, so they run on a PC with the game installed (`D2_GAME_DIR`), never in CI
+The scenarios read the player's game files, so they run on the Windows dev host (`D2_GAME_DIR`), never in CI
 for now. CI does check that every scenario in the folder parses and plans
 (`crates/d2-client/tests/bug_scenarios.rs`); the same file has an ignored test that runs them all
 on real data and expects each to pass.

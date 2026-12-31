@@ -1,6 +1,6 @@
 //! A mod game's quality routines (`docs/plans/mods/seams.md` MS7d):
 //! asked first for the qualities its item provider answers, also past
-//! D2RUST's; `None` runs D2RUST's routine.
+//! D2Gamma's; `None` runs D2Gamma's routine.
 
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use crate::items::quality::dispatch;
 use crate::items::{q, req, ItemRequest};
 use crate::rules::{ModRules, Ruleset};
 
-/// A quality D2RUST has none for.
+/// A quality D2Gamma has none for.
 const MOD_QUALITY: u8 = 12;
 /// The stat the mod's routine writes through property function 1.
 const STAT_A: u16 = 7;
@@ -74,7 +74,7 @@ fn run(t: &ItemTables, i: usize, quality: u8) -> (bool, Item<FakeStats>) {
 }
 
 #[test]
-fn a_quality_past_d2rusts_makes_no_item_under_original() {
+fn a_quality_past_d2gammas_makes_no_item_under_original() {
     let (t, i) = tables_with(Ruleset::Original);
     assert!(!run(&t, i, MOD_QUALITY).0);
 }
@@ -89,8 +89,8 @@ fn a_mod_quality_runs_its_routine() {
     assert!((5..=9).contains(&it.stats.item_list(STAT_A, 0)));
 }
 
-/// A mod's refusal of magic makes no item; its `None` runs D2RUST's magic
-/// routine (no affix rows: down to normal, as under D2RUST's rules).
+/// A mod's refusal of magic makes no item; its `None` runs D2Gamma's magic
+/// routine (no affix rows: down to normal, as under D2Gamma's rules).
 #[test]
 fn a_mod_overrides_magic_or_falls_through() {
     let (t, i) = tables_with(mod_rules(Some(false)));

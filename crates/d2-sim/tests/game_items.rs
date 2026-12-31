@@ -169,7 +169,7 @@ fn live_qualityitems_count() {
     assert_eq!(tables().qualityitems.len(), 8);
 }
 
-/// The bytes above each unique row's u16 rarity are zero, and D2RUST's
+/// The bytes above each unique row's u16 rarity are zero, and D2Gamma's
 /// projected u32 rarity equals the typed column.
 #[test]
 #[ignore = "needs original game files in D2_GAME_DIR"]

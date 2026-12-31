@@ -5,7 +5,7 @@
 //! bytes, stored blue, green, red. [`Pl2::parse`] reads the matching `.pl2`,
 //! which holds the act's on-screen palette and the 256-entry index-to-index
 //! maps the renderer uses for lighting, item color variations, translucent
-//! blends and text colors. Renderers in D2RUST turn palette indices from
+//! blends and text colors. Renderers in D2Gamma turn palette indices from
 //! DC6/DCC/DT1 pixels into colors, and use the `.pl2` maps for lighting and
 //! blends.
 //!
@@ -229,7 +229,7 @@ impl Pl2 {
     /// The file bytes of this table (the inverse of [`Pl2::parse`]), for a
     /// reader that wants the flat layout from a decoded table. The base
     /// palette's fourth byte per color is not kept by `parse` and is
-    /// written as 0; nothing in D2RUST reads it.
+    /// written as 0; nothing in D2Gamma reads it.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(PL2_FIXED + self.text_colors.len() * PL2_TEXT_COLOR);
         for c in &self.base_palette.colors {

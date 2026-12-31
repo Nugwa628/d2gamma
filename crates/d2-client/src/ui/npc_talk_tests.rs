@@ -280,12 +280,15 @@ fn every_frame_of_a_scrolling_dialog_lays_out() {
 fn imbue_runs_the_item_socket_dialog() {
     let (mut ui, mut root) = setup();
     let mut w = world(CHARSI);
+    let mut record = [0; 96];
+    record[6] = 1 << 1;
+    ui.apply_output(&Output::QuestFlags { record }, &w).unwrap();
     ui.open_npc_menu(NPC, CHARSI, 10, &w);
     poll(&mut ui, &mut root, &w);
     let rows = ui.npc_menu().unwrap().rows;
     let k = rows
         .iter()
-        .position(|r| r.kind == Some(crate::ui::layout::OptionKind::Imbue))
+        .position(|r| r.kind == Some(crate::ui::layout::OptionKind::ItemService))
         .unwrap();
     let p = ui.npc_menu_row_point(k).unwrap();
     click(&mut ui, &mut root, &w, p);
@@ -310,11 +313,28 @@ fn imbue_runs_the_item_socket_dialog() {
             })
             .all(|c| c == Screen::R800.rect()));
     }
+    let ids = |root: &UiRoot, w: &ClientWorld| {
+        let s = Strs::new();
+        let mut els = root.ui_elements(&UiCtx {
+            tick: w.frames,
+            world: w,
+            strings: &s,
+        });
+        els.retain(|e| e.id.starts_with("socket."));
+        els
+    };
+    let els = ids(&root, &w);
+    let names: Vec<&str> = els.iter().map(|e| e.id.as_str()).collect();
+    assert_eq!(names, ["socket.item", "socket.ok", "socket.close"]);
+    assert_eq!(els[0].rect, Rect::new(123, 106, 89, 115));
+    assert!(els[1].idle.is_some(), "no item is placed");
     ui.imbue_place(555);
     // No click within 400 ms of the open.
     w.frames += 10;
     // Button 0 (hit 122–154 × 224–256).
-    click(&mut ui, &mut root, &w, Point::new(130, 230));
+    let ok = ids(&root, &w)[1].clone();
+    assert!(ok.idle.is_none() && ok.rect.contains(Point::new(122, 256)));
+    click(&mut ui, &mut root, &w, ok.at);
     let mut want = vec![0x38, 0, 0, 0, 0];
     want.extend_from_slice(&NPC.to_le_bytes());
     want.extend_from_slice(&555u32.to_le_bytes());
@@ -326,6 +346,7 @@ fn imbue_runs_the_item_socket_dialog() {
         vec![want]
     );
     assert_eq!(ui.socket_step(), Some(Step::Waiting));
+    assert!(ids(&root, &w).is_empty(), "the dialog takes no click now");
     ui.apply_output(
         &Output::OpenUi {
             guid: NPC,
@@ -533,7 +554,10 @@ fn a_click_skipping_the_b2_line_ends_the_interaction() {
     let mut w = world(AKARA);
     {
         let mut st = ui.npcm.borrow_mut();
-        st.talk.pending_open = Some((NPC, GOSSIP));
+        st.talk.pending_open = Some(DialogOpen::Npc {
+            unit: Some(NPC),
+            id: u32::from(GOSSIP),
+        });
         st.talk.menu_after = Some((NPC, AKARA, 1, 0));
     }
     poll(&mut ui, &mut root, &w);
@@ -723,4 +747,217 @@ fn the_interaction_ending_mid_text_stops_its_speech() {
     poll(&mut ui, &mut root, &w);
     assert!(ui.npc_dialog_lines().is_none(), "the text goes");
     assert_eq!(speech_closes(&mut ui), 1, "and its line stops");
+}
+
+fn frames_in(ms: u64) -> u64 {
+    ms.div_ceil(crate::ui::ui_clock::STEP_MS)
+}
+
+/// S→C 0x27 type 2: the object 90 shows the text `id`.
+fn object_text(id: u16) -> Output {
+    let mut b = [0u8; 40];
+    b[..2].copy_from_slice(&[0x27, 2]);
+    b[2..6].copy_from_slice(&90u32.to_le_bytes());
+    b[6] = 1;
+    b[10..12].copy_from_slice(&id.to_le_bytes());
+    Output::NpcText {
+        bytes: b,
+        present: true,
+        object_class: 357,
+    }
+}
+
+fn sent(root: &mut UiRoot) -> Vec<Vec<u8>> {
+    root.take_intents().iter().map(|i| i.0.clone()).collect()
+}
+
+fn msg(id: u8, values: &[u32]) -> Vec<u8> {
+    let mut v = vec![id];
+    v.extend(values.iter().flat_map(|n| n.to_le_bytes()));
+    v
+}
+
+const MOLDY_TOME: u16 = 127;
+const JOURNAL: u16 = 396;
+const ALTAR: u16 = 20002;
+const FROZEN_ANYA: u16 = 20131;
+const LAST_ALTAR: u16 = 20169;
+
+#[test]
+fn an_object_s_text_shows_and_a_skip_answers_it() {
+    for id in [MOLDY_TOME, JOURNAL, ALTAR, FROZEN_ANYA, LAST_ALTAR] {
+        let (mut ui, mut root) = setup();
+        let mut w = world(AKARA);
+        let mut strs = Strs::new();
+        strs.0.push((id, w16("4\nOf an object")));
+        ui.apply_output(&object_text(id), &w).unwrap();
+        ui.npc_menu_poll(&w, &mut root, &strs);
+        assert_eq!(texts(&ui.npc_dialog_lines().unwrap()), ["Of an object"]);
+        assert!(
+            sent(&mut root).is_empty(),
+            "{id}: answered before it was read"
+        );
+        w.frames += frames_in(200);
+        w.drlg_updates += frames_in(200) as u32;
+        let esc = UiEvent::Action(ActionId(Action::GameMenu.index() as u16));
+        send(&mut ui, &mut root, &w, esc);
+        poll(&mut ui, &mut root, &w);
+        assert!(ui.npc_dialog_lines().is_none());
+        assert_eq!(sent(&mut root), [msg(0x31, &[u32::MAX, u32::from(id)])]);
+        assert!(!ui.npc_menu_up() && !ui.is_open(9));
+    }
+}
+
+#[test]
+fn an_object_s_text_that_scrolls_out_answers_once() {
+    let (mut ui, mut root) = setup();
+    let mut w = world(AKARA);
+    let mut strs = Strs::new();
+    strs.0.push((JOURNAL, w16("67\nOf an object")));
+    ui.apply_output(&object_text(JOURNAL), &w).unwrap();
+    for _ in 0..2000 {
+        ui.npc_menu_poll(&w, &mut root, &strs);
+        w.frames += 1;
+        w.drlg_updates += 1;
+    }
+    assert!(ui.npc_dialog_lines().is_none());
+    assert_eq!(
+        sent(&mut root),
+        [msg(0x31, &[u32::MAX, u32::from(JOURNAL)])]
+    );
+}
+
+#[test]
+fn an_object_s_text_the_server_does_not_wait_for_is_not_answered() {
+    let (mut ui, mut root) = setup();
+    let mut w = world(AKARA);
+    ui.apply_output(&object_text(GOSSIP), &w).unwrap();
+    poll(&mut ui, &mut root, &w);
+    assert!(ui.npc_dialog_lines().is_some());
+    w.frames += frames_in(200);
+    w.drlg_updates += frames_in(200) as u32;
+    click(&mut ui, &mut root, &w, Point::new(400, 300));
+    poll(&mut ui, &mut root, &w);
+    assert!(ui.npc_dialog_lines().is_none());
+    assert!(sent(&mut root).is_empty());
+}
+
+mod staff_window {
+    use super::*;
+    use crate::bridge::items::{mode, ItemArtRow, ItemArtRows};
+    use crate::ui::panels::inv_items::tests::world as item_world;
+
+    const ORIFICE: u32 = 90;
+    const STAFF: u32 = 9;
+    const SIZE: (u16, u16) = (28, 112);
+
+    fn open(code: &[u8; 4]) -> (OriginalUi, UiRoot, ClientWorld) {
+        let (mut ui, mut root) = setup();
+        let mut art = ItemArtRows::default();
+        art.0.insert(
+            *code,
+            ItemArtRow {
+                inv_w: 1,
+                inv_h: 4,
+                inv_file: "invstaff".into(),
+                flippy_file: String::new(),
+                beltable: false,
+            },
+        );
+        ui.set_item_art(art);
+        ui.set_item_frame_sizes(std::collections::BTreeMap::from([(
+            "invstaff".to_string(),
+            (SIZE.0.into(), SIZE.1.into()),
+        )]));
+        let mut w = item_world(&[(STAFF, mode::CURSOR, (0, 0, 0, 0), code)], Some(STAFF));
+        let me = w.local_player.unwrap();
+        w.units.get_mut(&me).unwrap().mode = 1;
+        w.frames = 100;
+        ui.apply_output(&result(0), &w).unwrap();
+        poll(&mut ui, &mut root, &w);
+        // The window takes no click within 400 ms of its open.
+        w.frames += frames_in(400) + 1;
+        (ui, root, w)
+    }
+
+    fn result(code: u8) -> Output {
+        Output::OpenUi {
+            guid: ORIFICE,
+            code,
+            arg: 1,
+        }
+    }
+
+    /// The places the staff's picture is drawn at.
+    fn staff_draws(ui: &OriginalUi, root: &UiRoot, w: &ClientWorld) -> Vec<Point> {
+        let file = ui
+            .shared
+            .borrow()
+            .tables
+            .files
+            .id(&crate::ui::panels::inv_items::item_file_name("invstaff"))
+            .unwrap();
+        let s = Strs::new();
+        let ctx = UiCtx {
+            tick: w.frames,
+            world: w,
+            strings: &s,
+        };
+        let mut out: Vec<UiDraw> = Vec::new();
+        root.draw(&ctx, &mut out);
+        out.iter()
+            .filter_map(|d| match d {
+                UiDraw::Image(i) if i.image.file == file => Some(i.at),
+                _ => None,
+            })
+            .collect()
+    }
+
+    const PLACE: Point = Point { x: 150, y: 150 };
+    const OK: Point = Point { x: 130, y: 240 };
+
+    #[test]
+    fn it_opens_takes_the_staff_draws_it_and_hands_it_in() {
+        let (mut ui, mut root, w) = open(b"hst ");
+        assert!(ui.is_open(UI_SOCKET));
+        assert_eq!(ui.socket_step(), Some(Step::Open));
+        assert!(sent(&mut root).is_empty());
+        click(&mut ui, &mut root, &w, PLACE);
+        assert_eq!(ui.socket_step(), Some(Step::Placed));
+        let left = 167 - i32::from(SIZE.0) / 2;
+        assert_eq!(
+            staff_draws(&ui, &root, &w),
+            [Point::new(left, 106 + i32::from(SIZE.1))],
+            "in the window only, not on the cursor too"
+        );
+        let mut later = w.clone();
+        later.frames += 11;
+        click(&mut ui, &mut root, &later, OK);
+        let me = later.local_player.unwrap().guid;
+        assert_eq!(sent(&mut root), [msg(0x44, &[me, ORIFICE, STAFF, 3])]);
+        ui.apply_output(&result(5), &later).unwrap();
+        poll(&mut ui, &mut root, &later);
+        assert_eq!(ui.socket_step(), None);
+        assert!(!ui.is_open(UI_SOCKET));
+        assert!(sent(&mut root).is_empty());
+    }
+
+    #[test]
+    fn it_refuses_every_other_item() {
+        let (mut ui, mut root, w) = open(b"msf ");
+        click(&mut ui, &mut root, &w, PLACE);
+        assert_eq!(ui.socket_step(), Some(Step::Open));
+    }
+
+    #[test]
+    fn esc_gives_the_staff_back_and_tells_the_server() {
+        let (mut ui, mut root, w) = open(b"hst ");
+        click(&mut ui, &mut root, &w, PLACE);
+        let esc = UiEvent::Action(ActionId(Action::GameMenu.index() as u16));
+        send(&mut ui, &mut root, &w, esc);
+        let me = w.local_player.unwrap().guid;
+        assert_eq!(sent(&mut root), [msg(0x44, &[me, ORIFICE, 0, 2])]);
+        assert!(!ui.is_open(UI_SOCKET) && !ui.is_open(9));
+        assert_eq!(staff_draws(&ui, &root, &w).len(), 1, "on the cursor again");
+    }
 }

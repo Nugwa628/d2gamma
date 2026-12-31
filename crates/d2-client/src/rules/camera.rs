@@ -34,7 +34,7 @@ pub const PANEL_HEIGHT: i32 = 40;
 /// Client tick in milliseconds.
 pub const TICK_MS: u32 = 40;
 /// The client tick in milliseconds, the one constant every client clock
-/// reads (D2RUST's own clock, unverified; `q-fix-prov-frame-clock`).
+/// reads (D2Gamma's own clock, unverified; `q-fix-prov-frame-clock`).
 pub const CLIENT_TICK_MS: u32 = TICK_MS;
 /// Half the width of a tile cell in client pixels: `sx = (tx − ty) × 80`.
 pub const CELL_HALF_WIDTH: i32 = 80;
@@ -81,7 +81,7 @@ impl FrameSize {
     };
     /// The 800 × 600 frame (resolution mode 2): the test tools' check frame,
     /// and the frame of a process that never chose one.
-    pub const D2RUST: FrameSize = FrameSize {
+    pub const D2GAMMA: FrameSize = FrameSize {
         width: 800,
         height: 600,
     };
@@ -103,7 +103,7 @@ impl FrameSize {
     /// tools' frames.
     pub const ALL: [FrameSize; 4] = [
         FrameSize::PLAY,
-        FrameSize::D2RUST,
+        FrameSize::D2GAMMA,
         FrameSize::LOW,
         FrameSize::WIDE,
     ];
@@ -194,9 +194,9 @@ impl FrameSize {
     /// tool can choose another of [`FrameSize::ALL`] with
     /// [`FrameSize::set_play`] before the app starts. A process that chose
     /// none (unit tests, check runs) draws the 800 × 600 check frame,
-    /// [`FrameSize::D2RUST`].
+    /// [`FrameSize::D2GAMMA`].
     pub fn play() -> FrameSize {
-        PLAY_FRAME.get().copied().unwrap_or(FrameSize::D2RUST)
+        PLAY_FRAME.get().copied().unwrap_or(FrameSize::D2GAMMA)
     }
 
     /// The play frame [`FrameSize::set_play`] chose, if it was called.
@@ -395,6 +395,10 @@ pub struct Camera {
     pub tile: ClientPos,
     /// Unit origin `(cx_u, cy_u)`.
     pub unit: ClientPos,
+    /// Pixels beyond every frame edge the world is still drawn in: 0 for the game's
+    /// frame; the picture between two ticks slides, so its draw list reaches further
+    /// ([`Camera::with_margin`]).
+    pub margin: i32,
 }
 
 impl Camera {
@@ -414,7 +418,55 @@ impl Camera {
                 x: player.x - size.width / 2 + dx,
                 y: player.y - size.height / 2 + 16 + dy,
             },
+            margin: 0,
         }
+    }
+
+    /// This camera with `margin` more pixels of world on every side. Positions are the
+    /// same; only the culling and the tile clip reach further.
+    pub fn with_margin(self, margin: i32) -> Self {
+        Camera { margin, ..self }
+    }
+
+    /// The clip of a map tile: the frame down to the world's bottom edge
+    /// ([`FrameSize::world_bottom`]), grown by the margin.
+    pub fn tile_clip(&self) -> Rect {
+        let (m, size) = (self.margin, self.size);
+        let bottom = size.world_bottom().clamp(0, size.height);
+        Rect::new(-m, -m, (size.width + 2 * m) as u32, (bottom + 2 * m) as u32)
+    }
+
+    /// The clip of everything else drawn in the world, grown by the margin.
+    pub fn draw_clip(&self) -> Rect {
+        let (m, c) = (self.margin, Rect::world_clip());
+        let grown = 2 * m as u32;
+        Rect::new(c.x - m, c.y - m, c.width + grown, c.height + grown)
+    }
+
+    /// This camera when the ground is shown `(dx, dy)` pixels from where it puts it.
+    pub fn slid(self, (dx, dy): (i32, i32)) -> Self {
+        let back = |p: ClientPos| ClientPos {
+            x: p.x - dx,
+            y: p.y - dy,
+        };
+        Camera {
+            tile: back(self.tile),
+            unit: back(self.unit),
+            ..self
+        }
+    }
+
+    /// Where the margin's box tests see screen position `(x, y)`, and the size of the
+    /// box: the frame grown by the margin, with its top-left at (0, 0).
+    pub fn boxed(&self, (x, y): (i32, i32)) -> ((i32, i32), (u32, u32)) {
+        let m = self.margin;
+        (
+            (x + m, y + m),
+            (
+                (self.size.width + 2 * m) as u32,
+                (self.size.height + 2 * m) as u32,
+            ),
+        )
     }
 
     /// The draw position (X, Y) of a unit at client `at` with the per-unit extra offsets
@@ -461,7 +513,9 @@ impl Camera {
     /// `H − 47`, or `H` with the world drawn under the HUD).
     pub fn floor_roof_visible(&self, handed: (i32, i32)) -> bool {
         let (x, y) = handed;
-        (-80..self.size.width + 80).contains(&x) && (-80..self.size.world_bottom()).contains(&y)
+        let m = self.margin;
+        (-80 - m..self.size.width + 80 + m).contains(&x)
+            && (-80 - m..self.size.world_bottom() + m).contains(&y)
     }
 
     /// Whether a wall block at screen `(x, y)` (its top-left) is drawn:
@@ -479,7 +533,8 @@ impl Camera {
             s if s > 0 => span - 32..w,
             _ => -32..w,
         };
-        xs.contains(&x) && (-32..self.size.height + 32).contains(&y)
+        let m = self.margin;
+        (xs.start - m..xs.end + m).contains(&x) && (-32 - m..self.size.height + 32 + m).contains(&y)
     }
 }
 
@@ -526,7 +581,7 @@ impl Shake {
         })
     }
 
-    /// The D2RUST envelope time of the frame `ticks` client ticks after
+    /// The D2Gamma envelope time of the frame `ticks` client ticks after
     /// the start (`t = 40 × ticks`).
     pub fn time_of(ticks: u32) -> u32 {
         Self::time_at(ticks, d2_sim::tick::TickRate::BASE)
@@ -565,10 +620,10 @@ mod frame_tests {
         assert!((ratio / (16.0 / 9.0) - 1.0).abs() < 0.002);
         assert_eq!(w.ui_left(), 134);
         assert_eq!(w.ui_left() * 2 + UI_BOX_WIDTH, w.width);
-        assert_eq!(FrameSize::D2RUST.ui_left(), 0);
+        assert_eq!(FrameSize::D2GAMMA.ui_left(), 0);
         assert_eq!(FrameSize::LOW.ui_left(), 0);
         assert_eq!(w.resolution_mode(), 2);
-        assert_eq!(w.play_height(), FrameSize::D2RUST.play_height());
+        assert_eq!(w.play_height(), FrameSize::D2GAMMA.play_height());
         assert!(FrameSize::ALL.contains(&w));
     }
 
@@ -604,7 +659,7 @@ mod frame_tests {
         assert!(!cam.wall_block_visible(1280, 0));
         // A process that never chose a frame draws the check frame.
         assert_eq!(FrameSize::play_chosen(), None);
-        assert_eq!(FrameSize::play(), FrameSize::D2RUST);
+        assert_eq!(FrameSize::play(), FrameSize::D2GAMMA);
     }
 
     /// The 16:9 camera is the 800 × 600 camera moved 134 px right: the
@@ -618,7 +673,7 @@ mod frame_tests {
         };
         let mode = OpenMode::NONE;
         let wide = Camera::new(FrameSize::WIDE, mode, player, (3, -2));
-        let base = Camera::new(FrameSize::D2RUST, mode, player, (3, -2));
+        let base = Camera::new(FrameSize::D2GAMMA, mode, player, (3, -2));
         assert_eq!(wide.view.right - wide.view.left, 1068);
         assert_eq!(wide.unit_draw(player, (0, 0)), (534 - 3, 292 + 2));
         for at in [
@@ -648,7 +703,7 @@ mod frame_tests {
     fn the_wide_frame_culls_at_its_own_edges() {
         let p = ClientPos { x: 0, y: 0 };
         let wide = Camera::new(FrameSize::WIDE, OpenMode::NONE, p, (0, 0));
-        let base = Camera::new(FrameSize::D2RUST, OpenMode::NONE, p, (0, 0));
+        let base = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, p, (0, 0));
         assert!(wide.floor_roof_visible((1067 + 80, 0)));
         assert!(!wide.floor_roof_visible((1068 + 80, 0)));
         assert!(!base.floor_roof_visible((1067 + 80, 0)));
@@ -674,7 +729,7 @@ mod frame_tests {
         let cam = |size, mode| Camera::new(size, OpenMode::new(mode).unwrap(), p, (0, 0));
         for (size, span) in [
             (FrameSize::PLAY, 320),
-            (FrameSize::D2RUST, 400),
+            (FrameSize::D2GAMMA, 400),
             (FrameSize::LOW, 320),
             (FrameSize::WIDE, 320),
         ] {
@@ -696,14 +751,14 @@ mod frame_tests {
             assert_eq!(cam(size, 1).wall_block_visible(w - span, 0), !hides);
         }
         // The 4:3 rule as before: W / 4 and the W / 2 wall bound.
-        assert_eq!(cam(FrameSize::D2RUST, 2).view.shift_x, 800 / 4);
+        assert_eq!(cam(FrameSize::D2GAMMA, 2).view.shift_x, 800 / 4);
         assert_eq!(cam(FrameSize::LOW, 1).view.shift_x, -(640 / 4));
         // The world is drawn in every open mode of the 16:9 frame (both
         // panels leave 428 columns between them); at 4:3 mode 3 covers it.
         for m in 0..=3 {
             let mode = OpenMode::new(m).unwrap();
             assert!(FrameSize::WIDE.draws_world(mode));
-            for size in [FrameSize::D2RUST, FrameSize::LOW] {
+            for size in [FrameSize::D2GAMMA, FrameSize::LOW] {
                 assert_eq!(size.draws_world(mode), m != 3);
             }
         }

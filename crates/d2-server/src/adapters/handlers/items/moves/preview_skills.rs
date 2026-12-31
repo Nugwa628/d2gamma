@@ -9,7 +9,7 @@
 //! The stat 97 / 107 callback runs once per
 //! change of a player's total, in write order (the stat host queues
 //! them, `ActionHooks::oskill_changes`), at the move call's end and
-//! after each loaded item (`world/item_save.rs`). PROVISIONAL (D2RUST's
+//! after each loaded item (`world/item_save.rs`). PROVISIONAL (D2Gamma's
 //! own): this callback skips the right hand's state 85 / aura teardown and
 //! the skill refresh and pet maximum that follow it; the full callback is
 //! `d2_sim::skills::stat_cb`.

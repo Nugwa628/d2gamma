@@ -1,4 +1,4 @@
-// D2RUST's own: selling from the shared stash (the stash's Market category).
+// D2Gamma's own: selling from the shared stash (the stash's Market category).
 //! The New listing form (mock 2 of `docs/plans/market-ui.md`, module K3):
 //! at the town stash, the shared stash panel's Market category shows the
 //! shared item pages, and this form stands beside the panel, over the

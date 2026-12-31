@@ -12,7 +12,7 @@ use d2_sim::units::UnitType;
 use d2_sim::wiring::action::HirelingCall;
 use d2_sim::world::hirelings::life::{Loader, SavedHireling};
 use d2_sim::world::hirelings::{flags, HirelingRow, HirelingRows, HirelingTables, PetNode};
-use d2_sim::world::npc::class;
+use d2_sim::world::npc::{class, NpcWorld};
 
 use super::trade_quests::Fx;
 
@@ -366,4 +366,55 @@ fn an_npc_act_change_is_queued_for_the_host() {
     fx.h.clock.0 += 40;
     assert!(fx.h.frame().unwrap().ticked);
     assert!(fx.h.game.events.hooks().act_changes.is_empty());
+}
+
+/// A hireling next to her owner falls with them and stays as one body;
+/// the revive gives that same hireling back, once.
+#[test]
+fn a_hireling_dies_with_her_owner_and_is_revived_once() {
+    let mut fx = Fx::new(|_| {});
+    let p = fx.player;
+    let s = &mut fx.h.game;
+    let room = s.game.lists.create_room(0).unwrap();
+    let req = AllocRequest {
+        ty: UnitType::Monster,
+        class: 0,
+        room: None,
+        add: true,
+        fixed_guid: None,
+        mode: 1,
+        allied: false,
+    };
+    let merc = s
+        .events
+        .with(&mut s.game, |g, v| v.allocate(g, &req, 0, 0))
+        .unwrap();
+    s.game.lists.room_insert(merc, room).unwrap();
+    let gm = fx.guid(merc);
+    fx.world().state.hireling_tables = Some(tables(0x0D00));
+    fx.world().state.hirelings.list_mut(p).nodes = vec![PetNode {
+        guid: gm,
+        name: 0x0D00,
+        ..PetNode::default()
+    }];
+    fx.h.connect(0);
+    fx.h.clock.0 += 40;
+    assert!(fx.h.frame().unwrap().ticked);
+    fx.h.game.events.hooks().owner_deaths = Some(vec![p]);
+    fx.h.clock.0 += 40;
+    assert!(fx.h.frame().unwrap().ticked);
+    let mode = |fx: &Fx| fx.h.game.events.sys.units.get(merc).unwrap().mode;
+    assert!(matches!(mode(&fx), 0 | 12), "mode {}", mode(&fx));
+    assert!(fx.world().state.hirelings.list(p).unwrap().nodes[0].dead);
+    assert_eq!(mercs(&fx), [merc]);
+
+    let s = &mut fx.h.game;
+    s.world.desk(&mut s.game, &mut s.events, |desk, _, _| {
+        NpcWorld::revive_mercenary(desk, p, merc)
+    });
+    assert_eq!(mode(&fx), 1);
+    assert_eq!(mercs(&fx), [merc]);
+    let nodes = &fx.world().state.hirelings.list(p).unwrap().nodes;
+    assert_eq!(nodes.len(), 1);
+    assert_eq!((nodes[0].guid, nodes[0].dead), (gm, false));
 }

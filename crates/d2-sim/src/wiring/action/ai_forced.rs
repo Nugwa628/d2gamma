@@ -49,10 +49,13 @@ impl<X: Pending> View<'_, X> {
         }
     }
 
-    /// Alignment: a player or monster's
-    /// stat 172 in its state-105 list (0 without the list); 2 for any
-    /// other unit type; 0 for no unit.
+    /// Alignment: 0 without a stat list (objects, tiles, unknown units);
+    /// a player or monster's stat 172 in its state-105 list (0 without the
+    /// list); 2 for any other unit type with a stat list.
     pub fn alignment_stat(&self, unit: UnitId) -> u8 {
+        if self.stats.unit_list(unit).is_none() {
+            return 0;
+        }
         match self.units.get(unit).map(|r| r.ty) {
             Some(UnitType::Player | UnitType::Monster) => self
                 .state_list(unit, crate::combat::range::STATE_ALIGNMENT)

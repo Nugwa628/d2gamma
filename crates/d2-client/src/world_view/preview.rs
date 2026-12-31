@@ -5,9 +5,9 @@
 //! and stays the one the capture compare uses. Nothing drawn through a
 //! fill is verified against the base game.
 //!
-//! The fills, each `D2RUST's own, unverified`:
+//! The fills, each `D2Gamma's own, unverified`:
 //! - **Light:** lit by [`super::preview_light`] (the light map, PL2
-//!   shades); with `D2RUST_FULLBRIGHT=1` full bright, as follows.
+//!   shades); with `D2GAMMA_FULLBRIGHT=1` full bright, as follows.
 //! - **Full-bright light:** Tiles draw with no light map (the source
 //!   index unchanged, as a light byte of 0xFF); the
 //!   feed states no frame light, so unit shade stays the rules'.
@@ -33,16 +33,18 @@ use crate::composite::ComponentFrame;
 use crate::frames::{FramePart, FrameSet, FrameSetKey, IndexFrame};
 use crate::rules::blend::{shadow_tile_ops, wall_draw, WallDraw};
 use crate::rules::draw_order::source::TileArt;
-use crate::rules::draw_order::{NearRooms, OrderedTile, TileArray, TileKind, UnitFacts};
+use crate::rules::draw_order::{Dt1Facts, NearRooms, OrderedTile, TileArray, TileKind, UnitFacts};
 use crate::rules::shading::ShadeTables;
-use crate::scene::{BlendOp, DrawKey, ShadeChain};
+use crate::rules::TileLook;
+use crate::scene::{BlendOp, ShadeChain};
+use bevy::platform::collections::HashMap;
 
 use super::near_rooms::{Dt1Entry, MapState};
-use super::tile_assets::{tile_key, TileAssets};
+use super::tile_assets::TileAssets;
 use super::{ViewAssets, ViewError};
 
 /// The path of the empty frame a skipped item draws (not an archive path).
-pub const SKIP_PATH: &str = "d2rust/preview/skip";
+pub const SKIP_PATH: &str = "d2gamma/preview/skip";
 
 /// The key of the empty frame set: one 1 × 1 frame of index 0
 /// (transparent).
@@ -77,13 +79,14 @@ pub fn skipped_art() -> TileArt {
             set: skip_key(),
             index: 0,
         },
-        blocks: Vec::new(),
+        blocks: Arc::default(),
         shade: ShadeChain::EMPTY,
         blend: BlendOp::Opaque,
+        look: TileLook::default(),
     }
 }
 
-// D2RUST's own, unverified (the preview): the unit facts the model lacks are zero, the
+// D2Gamma's own, unverified (the preview): the unit facts the model lacks are zero, the
 // sight test answers visible (with the unit tables the feed runs the test
 // of `model_feed::preview_facts`). Flag-ex 0x80 is
 // the last frame's sight test (`MapState` keeps it).
@@ -98,7 +101,7 @@ pub fn unit_facts(world: &ClientWorld, unit: &ClientUnit) -> UnitFacts {
     }
 }
 
-// D2RUST's own, unverified (the preview): no motion record; the table offset is the
+// D2Gamma's own, unverified (the preview): no motion record; the table offset is the
 // feed's ([`Preview::object_offsets`]).
 /// A unit's extra offset in the preview (the composite with no
 /// record and `TableOffset::None`).
@@ -106,7 +109,7 @@ pub fn unit_offset() -> (i32, i32) {
     (0, 0)
 }
 
-// D2RUST's own, unverified (the preview): full bright (no light map); the
+// D2Gamma's own, unverified (the preview): full bright (no light map); the
 // blend is the tile rule's for the record's kind and alpha byte. Shadow tiles draw
 // blended (Blended Shadows on); without the act's tables they and
 // translucent walls cannot be drawn as the rules say: shadow tiles are
@@ -137,7 +140,7 @@ pub fn tile_ops(
     }
 }
 
-// D2RUST's own, unverified (the preview): no weather state is fed, so no water floor.
+// D2Gamma's own, unverified (the preview): no weather state is fed, so no water floor.
 /// Clears the water bit (material 0x2) of every floor record.
 pub fn dry_floors(near: &mut NearRooms) {
     for room in &mut near.rooms {
@@ -174,6 +177,47 @@ pub fn entries(map: &MapState, counts: &[[usize; 3]]) -> Vec<Dt1Entry> {
     out
 }
 
+/// What a tile's art depends on: the whole [`OrderedTile`] but its place in
+/// the draw order, which the frame and the wider picture between ticks
+/// number apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct TileArtKey {
+    room: usize,
+    array: TileArray,
+    record: usize,
+    kind: TileKind,
+    cell: (i32, i32),
+    dt1: Dt1Facts,
+    alpha: u8,
+    fade_state: u8,
+}
+
+impl TileArtKey {
+    fn of(tile: &OrderedTile) -> Self {
+        let OrderedTile {
+            room,
+            array,
+            record,
+            kind,
+            cell,
+            dt1,
+            alpha,
+            fade_state,
+            key: _,
+        } = *tile;
+        TileArtKey {
+            room,
+            array,
+            record,
+            kind,
+            cell,
+            dt1,
+            alpha,
+            fade_state,
+        }
+    }
+}
+
 /// The preview's state in the model feed: the tile art and the log of
 /// what was skipped.
 #[derive(Debug, Clone, Default)]
@@ -182,7 +226,7 @@ pub struct Preview {
     /// The palette act of the last prepared frame (its shade tables).
     act: u8,
     /// The preview's light (`preview_light`); full bright with
-    /// `D2RUST_FULLBRIGHT=1`.
+    /// `D2GAMMA_FULLBRIGHT=1`.
     pub light: super::preview_light::PreviewLight,
     logged: Arc<Mutex<BTreeSet<String>>>,
     /// Selected warp map records, rebuilt each frame without changing DRLG.
@@ -191,18 +235,13 @@ pub struct Preview {
         d2_sim::drlg::tiles::RecordKind,
         usize,
     )>,
-    /// The frame's per-block shades by draw key (`preview_blocks`), filled
-    /// by [`Self::tile_art`], read by `ViewSource::tile_blocks`.
-    block_shades: Arc<Mutex<BTreeMap<DrawKey, Vec<crate::rules::BlockShade>>>>,
-    /// The frame's tile light digests by draw key, for the rendering facts,
-    /// filled by [`Self::tile_art`].
-    tile_lights: Arc<Mutex<BTreeMap<DrawKey, String>>>,
-    /// The frame's wall alpha bytes by draw key, filled by
-    /// [`Self::tile_art`] for walls drawn translucent (alpha below 0xFF).
-    tile_alphas: Arc<Mutex<BTreeMap<DrawKey, u8>>>,
+    /// The frame's tile art so far ([`Self::tile_art`]).
+    arts: Arc<Mutex<HashMap<TileArtKey, TileArt>>>,
     /// `objects` Xoffset / Yoffset by class (`unit_assets::object_offsets`),
     /// added to an object's draw offset.
     pub object_offsets: Arc<BTreeMap<u32, (i32, i32)>>,
+    /// No tile light digests: only a dumped frame reads them.
+    pub no_digests: bool,
 }
 
 impl Preview {
@@ -214,39 +253,6 @@ impl Preview {
         }
     }
 
-    /// Stores the per-block shades of the tile with draw key `key`.
-    pub(crate) fn put_block_shades(&self, key: DrawKey, shades: Vec<crate::rules::BlockShade>) {
-        if let Ok(mut b) = self.block_shades.lock() {
-            b.insert(key, shades);
-        }
-    }
-
-    /// The light digest of the tile with draw key `key` this frame.
-    pub fn tile_light_of(&self, key: DrawKey) -> Option<String> {
-        self.tile_lights
-            .lock()
-            .ok()
-            .and_then(|b| b.get(&key).cloned())
-    }
-
-    /// The alpha byte of the translucent wall with draw key `key` this
-    /// frame.
-    pub fn tile_alpha_of(&self, key: DrawKey) -> Option<u8> {
-        self.tile_alphas
-            .lock()
-            .ok()
-            .and_then(|b| b.get(&key).copied())
-    }
-
-    /// The per-block shades of the tile with draw key `key` this frame.
-    pub fn block_shades_of(&self, key: DrawKey) -> Vec<crate::rules::BlockShade> {
-        self.block_shades
-            .lock()
-            .ok()
-            .and_then(|b| b.get(&key).cloned())
-            .unwrap_or_default()
-    }
-
     /// Logs `message` the first time it is seen; returns whether it was new.
     pub fn log_once(&self, message: String) -> bool {
         let new = self
@@ -255,7 +261,7 @@ impl Preview {
             .map(|mut l| l.insert(message.clone()))
             .unwrap_or(false);
         if new {
-            bevy::log::warn!("preview (D2RUST's own, unverified): skipped: {message}");
+            bevy::log::warn!("preview (D2Gamma's own, unverified): skipped: {message}");
         }
         new
     }
@@ -276,6 +282,16 @@ impl Preview {
         entries: &[Dt1Entry],
         assets: &mut ViewAssets,
     ) -> Result<(), ViewError> {
+        self.prepare_entries(world, entries, assets)
+    }
+
+    pub fn prepare_entries<'a>(
+        &mut self,
+        world: &ClientWorld,
+        entries: impl IntoIterator<Item = &'a Dt1Entry>,
+        assets: &mut ViewAssets,
+    ) -> Result<(), ViewError> {
+        self.forget_arts();
         self.act = world.palette_act.unwrap_or(0);
         self.warp_highlight.clear();
         if let Some(key) = self
@@ -295,13 +311,11 @@ impl Preview {
                 }
             }
         }
-        if let Ok(mut b) = self.block_shades.lock() {
-            b.clear();
-        }
         if let Err(m) = self.tiles.ensure_shades(self.act, &mut assets.maps) {
             self.log_once(m);
         }
-        self.light.ensure_shifts(world, &mut assets.maps);
+        self.light
+            .ensure_looks(world, self.tiles.source().as_deref(), assets);
         // The act's tables when the tiles hold them; else the UI path's
         // (`app::ui::push_text_colors`) stay: the UI rectangles of draw
         // mode 2 read them.
@@ -309,7 +323,7 @@ impl Preview {
             assets.shades = Some(t);
         }
         ensure_skip(assets)?;
-        for m in self.tiles.ensure(entries, assets) {
+        for m in self.tiles.ensure_iter(entries, assets) {
             self.log_once(m);
         }
         Ok(())
@@ -330,27 +344,58 @@ impl Preview {
 
     /// The art of an ordered tile: its DT1 frame and blocks with the
     /// preview's [`tile_ops`]; a tile that is not resident is skipped
-    /// ([`skipped_art`]), and so is one that is not drawn.
+    /// ([`skipped_art`]), and so is one that is not drawn. The picture
+    /// between ticks draws the frame's tiles again: those are kept.
     pub fn tile_art(&self, map: Option<&MapState>, tile: &OrderedTile) -> TileArt {
-        let Some((path, index)) = map.and_then(|m| m.entry(tile.room, tile.array, tile.record))
-        else {
+        self.tile_art_for(map, tile, true)
+    }
+
+    pub fn tile_art_for(
+        &self,
+        map: Option<&MapState>,
+        tile: &OrderedTile,
+        visible: bool,
+    ) -> TileArt {
+        if !visible && matches!(tile.kind, TileKind::Floor { .. } | TileKind::Roof { .. }) {
+            return skipped_art();
+        }
+        let key = TileArtKey::of(tile);
+        if let Ok(mut arts) = self.arts.lock() {
+            return arts
+                .entry(key)
+                .or_insert_with(|| self.make_tile_art(map, tile))
+                .clone();
+        }
+        self.make_tile_art(map, tile)
+    }
+
+    /// Forgets the tiles' art: another frame, or another light.
+    pub(super) fn forget_arts(&mut self) {
+        if let Ok(mut arts) = self.arts.lock() {
+            arts.clear();
+        }
+    }
+
+    fn make_tile_art(&self, map: Option<&MapState>, tile: &OrderedTile) -> TileArt {
+        let Some(entry) = map.and_then(|m| m.entry(tile.room, tile.array, tile.record)) else {
             self.log_once(format!(
                 "no DT1 entry for room {} {:?} record {}",
                 tile.room, tile.array, tile.record
             ));
             return skipped_art();
         };
-        let key = match tile_key(path, *index) {
-            Ok(k) => k,
-            Err(m) => {
-                self.log_once(m);
-                return skipped_art();
-            }
-        };
-        let Some(blocks) = self.tiles.blocks(&key) else {
-            // `prepare` logged why (or the entry appeared after it ran).
-            if self.tiles.failure(&key).is_none() {
-                self.log_once(format!("{} tile {index}: not resident", key.path()));
+        let Some(meta) = self.tiles.entry_meta(entry) else {
+            if self.tiles.entry_failure(entry).is_none() {
+                match self.tiles.key(entry) {
+                    Ok(key) => {
+                        if self.tiles.failure(&key).is_none() {
+                            self.log_once(format!("{} tile {}: not resident", key.path(), entry.1));
+                        }
+                    }
+                    Err(m) => {
+                        self.log_once(m);
+                    }
+                }
             }
             return skipped_art();
         };
@@ -358,7 +403,7 @@ impl Preview {
         else {
             return skipped_art();
         };
-        // Lit (preview_light, D2RUST's own, unverified): a tile's light is one
+        // Lit (preview_light, D2Gamma's own, unverified): a tile's light is one
         // flat value; shadow tiles keep their blend-table chain.
         let shade = match tile.kind {
             TileKind::ShadowTile => shade,
@@ -367,59 +412,44 @@ impl Preview {
                 .tile_chain(tile.kind, &tile.dt1, tile.cell)
                 .unwrap_or(shade),
         };
+        let mut look = TileLook::default();
         if !matches!(tile.kind, TileKind::ShadowTile) {
-            let grids = self.tiles.grids(&key).unwrap_or_default();
-            let shades = self.light.block_shades(
+            look.blocks = self.light.block_shades_arc(
                 tile.kind,
                 &tile.dt1,
                 tile.cell,
                 (tile.alpha, tile.fade_state),
                 blend,
-                blocks,
-                grids,
+                &meta.blocks,
+                &meta.grids,
             );
-            if let Ok(k) = DrawKey::new(tile.key.pass, tile.key.major, tile.key.minor, 0) {
-                if let (Some(d), Ok(mut m)) = (
+            if !self.no_digests {
+                look.light =
                     self.light
-                        .tile_light_digest(tile.kind, &tile.dt1, tile.cell, tile.fade_state),
-                    self.tile_lights.lock(),
-                ) {
-                    m.insert(k, d);
-                }
-                // pass 1: TileDrawTrans takes the alpha.
-                if let Ok(mut m) = self.tile_alphas.lock() {
-                    if matches!(blend, BlendOp::IndexTableSrcRow(_)) {
-                        m.insert(k, tile.alpha);
-                    } else {
-                        m.remove(&k);
-                    }
-                }
-                if !shades.is_empty() {
-                    self.put_block_shades(k, shades);
-                }
+                        .tile_light_digest(tile.kind, &tile.dt1, tile.cell, tile.fade_state);
             }
+            // pass 1: TileDrawTrans takes the alpha.
+            look.alpha = matches!(blend, BlendOp::IndexTableSrcRow(_)).then_some(tile.alpha);
         }
-        let (shade, blend) = if self.warp_tile_highlighted(map, tile) {
-            match self.tiles.shades(self.act) {
-                Some(t) => {
-                    if let Ok(k) = DrawKey::new(tile.key.pass, tile.key.major, tile.key.minor, 0) {
-                        self.put_block_shades(k, Vec::new());
-                    }
-                    (
-                        ShadeChain::new(&[t.highlight]).expect("one highlight map"),
-                        BlendOp::Opaque,
-                    )
-                }
-                None => (shade, blend),
+        let (shade, blend) = match self.tiles.shades(self.act) {
+            Some(t) if self.warp_tile_highlighted(map, tile) => {
+                look.blocks = Arc::default();
+                (
+                    ShadeChain::new(&[t.highlight]).expect("one highlight map"),
+                    BlendOp::Opaque,
+                )
             }
-        } else {
-            (shade, blend)
+            _ => (shade, blend),
         };
         TileArt {
-            frame: ComponentFrame { set: key, index: 0 },
-            blocks: blocks.to_vec(),
+            frame: ComponentFrame {
+                set: meta.key.clone(),
+                index: 0,
+            },
+            blocks: meta.blocks.clone(),
             shade,
             blend,
+            look,
         }
     }
 }
@@ -429,6 +459,7 @@ mod tests {
     use super::*;
     use crate::bridge::world::{MONSTER, PLAYER};
     use crate::bridge::UnitKey;
+    use crate::rules::draw_order::OrderKey;
     use crate::rules::shading::ShadeTables;
     use crate::scene::MapTable;
 
@@ -436,6 +467,37 @@ mod tests {
         let pl2 =
             d2_formats::palette::Pl2::parse(&super::super::tile_assets::tests::pl2()).unwrap();
         ShadeTables::push(&mut MapTable::new(), &pl2)
+    }
+
+    #[test]
+    fn a_tiles_art_is_kept_whatever_its_place_in_the_order() {
+        let tile = |minor, alpha| OrderedTile {
+            room: 0,
+            array: TileArray::Wall,
+            record: 3,
+            kind: TileKind::Wall,
+            cell: (4, 5),
+            dt1: Dt1Facts::default(),
+            alpha,
+            fade_state: 0,
+            key: OrderKey {
+                pass: 6,
+                major: 1,
+                minor,
+            },
+        };
+        let mut p = Preview::default();
+        // Marked, so an art made again would show.
+        let mut art = p.tile_art(None, &tile(1, 0xFF));
+        art.look.alpha = Some(7);
+        let key = TileArtKey::of(&tile(1, 0xFF));
+        p.arts.lock().unwrap().insert(key, art.clone());
+        assert_eq!(p.tile_art(None, &tile(2, 0xFF)), art);
+        assert_eq!(p.arts.lock().unwrap().len(), 1);
+        // Another alpha is another art, and so is another frame's.
+        assert_ne!(p.tile_art(None, &tile(1, 0x80)), art);
+        p.forget_arts();
+        assert_ne!(p.tile_art(None, &tile(1, 0xFF)), art);
     }
 
     #[test]
@@ -558,5 +620,51 @@ mod tests {
         assert!(p.log_once("x".into()));
         assert!(!p.log_once("x".into()));
         assert_eq!(p.logged(), ["x"]);
+    }
+
+    #[test]
+    fn invisible_floor_and_roof_return_skipped_without_poisoning_arts() {
+        let mut assets = ViewAssets::new(crate::app::play::unspecified_palette());
+        let mut p = Preview::new(TileAssets::new(
+            Some(super::super::tile_assets::tests::source()),
+            None,
+        ));
+        let entry: Dt1Entry = (b"Act1/Town/floor.dt1".to_vec(), 0);
+        p.prepare_entries(&ClientWorld::default(), [&entry], &mut assets)
+            .unwrap();
+        let want_key = super::super::tile_assets::tile_key(&entry.0, 0).unwrap();
+        let map = MapState::with_entry_for_test(entry);
+        let tile = |array, kind| OrderedTile {
+            room: 0,
+            array,
+            record: 0,
+            kind,
+            cell: (4, 5),
+            dt1: Dt1Facts::default(),
+            alpha: 0xFF,
+            fade_state: 0,
+            key: OrderKey {
+                pass: 1,
+                major: 1,
+                minor: 0,
+            },
+        };
+        for (array, kind) in [
+            (TileArray::Floor, TileKind::Floor { layer: 1 }),
+            (TileArray::Wall, TileKind::Roof { pass: 1 }),
+        ] {
+            let t = tile(array, kind);
+            assert_eq!(p.tile_art_for(Some(&map), &t, false), skipped_art());
+            assert!(p.arts.lock().unwrap().is_empty());
+            let real = p.tile_art_for(Some(&map), &t, true);
+            assert_eq!(real.frame.set, want_key);
+            assert_eq!(real.blocks.len(), 1);
+            assert_eq!(p.arts.lock().unwrap().len(), 1);
+            p.forget_arts();
+        }
+        let wall = tile(TileArray::Wall, TileKind::Wall);
+        let wall_art = p.tile_art_for(Some(&map), &wall, false);
+        assert_eq!(wall_art.frame.set, want_key);
+        assert_eq!(p.arts.lock().unwrap().len(), 1);
     }
 }

@@ -23,7 +23,7 @@ use d2_sim::wiring::economy::{EconomyCube, GameFields, QuestRest};
 use d2_sim::wiring::interaction::{Desk, HirelingRest, NpcRest, PlayerQuestsRef, VendorRest};
 use d2_sim::world::cube::{CraftProperty, CubeWorld, StatRead};
 use d2_sim::world::npc::{HireList, ImbueMods, InteractionList, InvEntry, ItemFacts, NpcRecord};
-use d2_sim::world::quests::{PlayerQuests, QuestChain, TextList, UnitKind};
+use d2_sim::world::quests::{PlayerQuests, TextList, UnitKind};
 use d2_sim::world::vendors::price::Bonus;
 use d2_sim::world::vendors::{NpcLink, Transaction, VendorWorld};
 
@@ -156,8 +156,6 @@ impl HirelingRest for Probe {
         None
     }
     fn free_unit(&mut self, _: UnitId) {}
-    fn queue_room_removal(&mut self, _: UnitId) {}
-    fn death_event(&mut self, _: UnitId) {}
     fn dismiss(&mut self, _: UnitId) {}
     fn warp_to(&mut self, _: UnitId, _: UnitId) {}
     fn level_events(&mut self, _: UnitId, _: UnitId) {}
@@ -181,9 +179,6 @@ impl QuestRest for Probe {
         0
     }
     fn set_player_byte_4c(&mut self, _: UnitId, _: u8) {}
-    fn quest_chain(&mut self, _: UnitId) -> Option<&mut QuestChain> {
-        None
-    }
     fn unit_act(&self, _: UnitId) -> Option<u8> {
         Some(0)
     }

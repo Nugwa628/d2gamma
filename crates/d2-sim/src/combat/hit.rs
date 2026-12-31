@@ -538,7 +538,7 @@ pub fn dodge<W: CombatWorld>(w: &mut W, _a: W::Unit, d: W::Unit, avoid: bool) ->
 }
 
 /// The defender's chance of avoid `kind`: the game's formula hook first,
-/// else D2RUST's `own` value.
+/// else D2Gamma's `own` value.
 fn avoid_chance<W: CombatWorld>(
     w: &mut W,
     d: W::Unit,

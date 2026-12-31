@@ -1,4 +1,4 @@
-//! Machine check for CONTRIBUTING.md hard rule 6 (determinism in `d2-sim`).
+//! Machine check for CLAUDE.md hard rule 6 (determinism in `d2-sim`).
 //!
 //! Scans the non-test sources of `crates/d2-sim/src` for constructs that can
 //! make the simulation depend on anything but its inputs and the seeded RNG:
@@ -528,7 +528,7 @@ pub fn judge(hits: &[Hit], allow: &[Allow]) -> Vec<String> {
         }
         if !ok {
             out.push(format!(
-                "{}:{}: determinism rule `{}` (CONTRIBUTING.md rule 6)",
+                "{}:{}: determinism rule `{}` (CLAUDE.md rule 6)",
                 h.file, h.line, h.rule
             ));
         }

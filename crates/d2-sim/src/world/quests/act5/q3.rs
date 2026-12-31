@@ -936,6 +936,83 @@ fn anya_to_town<W: QuestWorld>(ctl: &mut QuestControl, w: &mut W, i: usize) {
     super::sequence(ctl, w, CHAIN);
 }
 
+pub fn drehya_portal_setup<W: QuestWorld>(ctl: &mut QuestControl, w: &mut W, unit: UnitId) -> bool {
+    let Some(i) = ctl.find(CHAIN) else {
+        return false;
+    };
+    let p = w.unit_xy(unit).unwrap_or((0, 0));
+    x(ctl, i).outside_pos = p;
+    true
+}
+
+pub fn drehya_leaves_cave<W: QuestWorld>(ctl: &mut QuestControl, w: &mut W) {
+    let Some(i) = ctl.find(CHAIN) else { return };
+    let e = x(ctl, i);
+    e.outside_may_close = true;
+    e.anya = 2;
+    anya_to_town(ctl, w, i);
+}
+
+pub fn drehya_spawn_outside_portal<W: QuestWorld>(
+    ctl: &mut QuestControl,
+    w: &mut W,
+    unit: UnitId,
+) -> bool {
+    let Some(i) = ctl.find(CHAIN) else {
+        return false;
+    };
+    if x(ctl, i).outside_portal {
+        return true;
+    }
+    if x(ctl, i).anya == 0 {
+        return false;
+    }
+    let (px, py) = x(ctl, i).outside_pos;
+    let room = w
+        .unit_position(unit)
+        .and_then(|(_, _, r)| w.room_at(r, px, py));
+    let Some(room) = room else {
+        x(ctl, i).outside_pos = (px.wrapping_add(3), py.wrapping_add(3));
+        return false;
+    };
+    if let Some(o) = w.spawn_object(room, px, py, PORTAL, 1) {
+        let g = w.guid(o);
+        let e = x(ctl, i);
+        e.outside_portal = true;
+        e.outside_portal_guid = g;
+        return true;
+    }
+    false
+}
+
+pub fn drehya_portal_coords<W: QuestWorld>(
+    ctl: &mut QuestControl,
+    w: &mut W,
+    unit: UnitId,
+) -> Option<(i32, i32)> {
+    let i = ctl.find(CHAIN)?;
+    let e = x(ctl, i);
+    if e.anya == 0 {
+        return None;
+    }
+    if e.outside_portal {
+        return Some(e.outside_pos);
+    }
+    Some(w.unit_xy(unit).unwrap_or((0, 0)))
+}
+
+pub fn drehya_update<W: QuestWorld>(ctl: &mut QuestControl, w: &mut W) {
+    let Some(i) = ctl.find(CHAIN) else { return };
+    if ctl.records[i].not_intro && ctl.records[i].status < 2 {
+        status_to_all(ctl, w, i, 2);
+    }
+}
+
+pub fn drehya_wait(ctl: &QuestControl) -> bool {
+    ctl.find(CHAIN)
+        .is_some_and(|i| ctl.records[i].extra.a5.q3.anya == 0)
+}
+
 /// Init 68 `0x0058A610` (dummy 461, Nihlathak in town, §5.9).
 pub fn nihlathak_town_dummy_init<W: QuestWorld>(ctl: &mut QuestControl, w: &mut W, object: UnitId) {
     let Some(i) = ctl.find(CHAIN) else { return };

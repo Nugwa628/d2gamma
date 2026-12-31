@@ -145,7 +145,7 @@ pub fn stat_update(guid: u32, stat: u8, value: u32) -> [u8; 10] {
 /// GUID u32@1, bonus u8@5 (signed on the client, 0x80 = +128), element
 /// u8@6 (0 = any), page u8@7 (4 = any).
 // Settled: the base game never sends 0x93
-// (the sender has no caller), so no D2RUST code calls this
+// (the sender has no caller), so no D2Gamma code calls this
 // builder; it exists for the contract test only.
 pub fn skill_bonus(guid: u32, bonus: u8, element: u8, page: u8) -> [u8; 8] {
     let mut m = [0u8; 8];
@@ -293,7 +293,7 @@ pub fn base_skill_levels(guid: u32, entries: &[(u16, u8)]) -> Option<Vec<u8>> {
 
 /// S→C 0x7E (5 bytes): the base game
 /// writes only the id byte; bytes 1–4 are uninitialised stack memory
-/// there. D2RUST sends zeros (edge case 10; the scenario comparison masks
+/// there. D2Gamma sends zeros (edge case 10; the scenario comparison masks
 /// them, `specs/tools/scenario-masks.tsv`).
 pub const GAME_ENTRY_DONE: [u8; 5] = [0x7E, 0, 0, 0, 0];
 

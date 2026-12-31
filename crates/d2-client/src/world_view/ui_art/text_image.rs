@@ -4,7 +4,7 @@
 //!
 //! The look follows HD Text (`[video] hd_text`, [`super::hd_text::hd_fonts`]),
 //! like all other text:
-//! - **On:** D2RUST's shipped outline font ([`super::hd_fonts::HD_FONT`]) at
+//! - **On:** D2Gamma's shipped outline font ([`super::hd_fonts::HD_FONT`]) at
 //!   the role's size.
 //! - **Off:** the game's own bitmap font for the role, read from the
 //!   player's game files, enhanced like in-game text (Scale2x up to the

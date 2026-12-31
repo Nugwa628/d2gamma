@@ -1,7 +1,7 @@
 //! `state-dump --client-out FILE`: a dump of the client model's units. One
 //! `snap` per server tick
 //! that ran, holding the client model's units in format `state-1` with
-//! header `side` = `d2rust-client`: set S ([`ClientWorld::units`]) and set C
+//! header `side` = `d2gamma-client`: set S ([`ClientWorld::units`]) and set C
 //! (`objclient.set_c`), each unit tagged `"set":"S"` / `"set":"C"`, sorted
 //! by (`set`, `ut`, `g`). Reads the model only; not game logic.
 //!
@@ -36,7 +36,7 @@ pub fn header(
     rate: d2_sim::tick::TickRate,
 ) -> String {
     let h = Header {
-        side: "d2rust-client".into(),
+        side: "d2gamma-client".into(),
         tool: tool.into(),
         date: date.into(),
         command: command.into(),

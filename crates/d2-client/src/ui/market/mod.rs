@@ -1,4 +1,4 @@
-// D2RUST's own: the market window.
+// D2Gamma's own: the market window.
 //! The market window (module K2 of `docs/plans/market-ui.md`): a window
 //! over the game with four tabs, Browse, My shop, Offers and Deliveries.
 //! Browse is the browser: filters with live counts on the left

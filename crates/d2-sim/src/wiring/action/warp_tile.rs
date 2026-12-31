@@ -26,14 +26,14 @@ use super::{Pending, View};
 
 /// The unit type of a host-placed monster preset: a level types provider's
 /// own preset-list entry (class = monstats class) that population does not
-/// read (it takes type 1). D2RUST's own type, used only by the play
+/// read (it takes type 1). D2Gamma's own type, used only by the play
 /// preview's synthetic levels. Real levels never need it: their DS1
 /// presets use type 1 (monster), 2 (object) and 4 (item), and the preset
 /// walk creates Duriel or the Burial Grounds' Blood Raven (class 267,
 /// mode 1, quest chain 2) from those (check `w3-01-burial-blood-raven`).
 pub const HOST_MONSTER_PRESET: u32 = 6;
 /// Preset unit type for an object the host's level types provider lists
-/// (the Duriel preview level; D2RUST's own, see above): created through the
+/// (the Duriel preview level; D2Gamma's own, see above): created through the
 /// object state's `create_object` (allocation and the object init).
 pub const HOST_OBJECT_PRESET: u32 = 7;
 

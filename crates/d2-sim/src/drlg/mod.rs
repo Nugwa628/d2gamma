@@ -164,7 +164,7 @@ pub fn is_town(id: u32) -> bool {
     TOWN_LEVELS.contains(&id)
 }
 
-/// Invalid generation states (returned instead of aborting) and D2RUST API misuse.
+/// Invalid generation states (returned instead of aborting) and D2Gamma API misuse.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum DrlgError {
     #[error("unknown act {0}")]

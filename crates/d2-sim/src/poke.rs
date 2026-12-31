@@ -137,7 +137,7 @@ pub enum Directive {
         y: Coord,
         free: bool,
     },
-    /// D2RUST's own test aid: one move of at most
+    /// D2Gamma's own test aid: one move of at most
     /// [`HOP`] sub-tiles per axis toward (x, y), the first free spot of
     /// [`hop_candidates`] from the unit's current position.
     Hop {
@@ -1427,7 +1427,7 @@ fn created(game: &Game, u: Option<UnitId>) -> PokeResult {
 }
 
 /// Runs `d` on the game: resolves its references on the current
-/// state, then calls the D2RUST path of its row. No I/O; it draws only what
+/// state, then calls the D2Gamma path of its row. No I/O; it draws only what
 /// that path draws.
 pub fn apply<X: WorldPending>(
     game: &mut Game,

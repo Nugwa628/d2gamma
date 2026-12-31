@@ -10,7 +10,7 @@
 //! adapter that wires it.
 
 use crate::game::Game;
-use crate::monsters::ai::{ModeTarget, PortalNpc, QuestCall};
+use crate::monsters::ai::{ModeTarget, QuestCall};
 use crate::units::hooks::Sim;
 use crate::units::{RoomId, UnitId, UnitType};
 
@@ -89,7 +89,7 @@ pub enum KillStep {
 
 /// What a host's seams queue for the quest control (the kill parse
 /// and the quest add link); the quest-owning host drains them each
-/// tick ([`Pending::take_quest_events`]). D2RUST's own: the play
+/// tick ([`Pending::take_quest_events`]). D2Gamma's own: the play
 /// host's route from the monster seams to the quest control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuestEvent {
@@ -276,10 +276,6 @@ pub trait Pending {
     fn save_monsters(&self, game: &Game, room: RoomId) -> bool {
         false
     }
-    /// The unit has state `state`. Default: no.
-    fn unit_has_state(&self, unit: UnitId, state: u16) -> bool {
-        false
-    }
     /// The unit has a state with the `udead` flag.
     /// Default: no.
     fn udead_state(&self, unit: UnitId) -> bool {
@@ -330,15 +326,6 @@ pub trait Pending {
     /// The path part of detaching a unit from its room: precise and client
     /// x / y set to 0, point count 0, previous room, path flag 0x2.
     fn detach_path(&mut self, unit: UnitId, room: RoomId) {}
-    /// Re-creates an item record with ground expiry `expiry` in `room`.
-    fn restore_item(
-        &mut self,
-        game: &mut Game,
-        room: RoomId,
-        rec: &crate::units::inactive::ItemRecord,
-        expiry: i32,
-    ) {
-    }
     /// Whether the room is in level 108 and passes the sanctuary gate check.
     /// Default: no.
     fn sanctuary_gate(&self, game: &Game, room: RoomId) -> bool {
@@ -363,10 +350,6 @@ pub trait Pending {
     }
     /// Whether the unit is a prime evil.
     fn is_prime_evil(&self, unit: UnitId) -> bool {
-        false
-    }
-    /// Whether unit flag 0x80000000 (revived) is set.
-    fn is_revived(&self, unit: UnitId) -> bool {
         false
     }
     /// Whether the unit is in a moving mode.
@@ -410,10 +393,6 @@ pub trait Pending {
     fn montype_matches(&self, layer: u16, montype: i32) -> bool {
         false
     }
-    /// The monster bonus for `players` players in the game.
-    fn player_count_bonus(&self, players: i32) -> i32 {
-        0
-    }
 
     // ---- monster data ---------------------------------------------
 
@@ -456,16 +435,10 @@ pub trait Pending {
     fn path_target(&self, unit: UnitId) -> Option<UnitId> {
         None
     }
-    /// Sets the path facing.
-    fn set_facing(&mut self, unit: UnitId, dir: i32) {}
     /// The monster footprint test for `class` at (x, y) in `room`; `false`
     /// (no room) by default.
     fn footprint_ok(&self, game: &Game, class: i32, room: Option<RoomId>, x: i32, y: i32) -> bool {
         false
-    }
-    /// SandRaider's help search (target scan 1).
-    fn nearest_evil_monster(&mut self, game: &mut Game, unit: UnitId) -> Option<UnitId> {
-        None
     }
 
     // ---- the Act II-V AI bodies ([`crate::monsters::ai::AiActs`]) ----
@@ -478,28 +451,8 @@ pub trait Pending {
     fn ai_owner(&self, game: &Game, unit: UnitId) -> Option<UnitId> {
         None
     }
-    /// A monster's owner record (type, GUID).
-    fn ai_owner_record(&self, unit: UnitId) -> Option<(i32, u32)> {
-        None
-    }
-    /// A quest flag on the player's quest record of the difficulty.
-    fn ai_quest_flag(&self, player: UnitId, difficulty: u8, quest: i32, flag: i32) -> bool {
-        false
-    }
-    /// The player's portal GUID.
-    fn ai_portal_guid(&self, player: UnitId) -> Option<u32> {
-        None
-    }
     /// Monster data `nComponent[i]`.
     fn ai_component(&self, unit: UnitId, i: usize) -> u8 {
-        0
-    }
-    /// The unit's target unit.
-    fn ai_target_unit(&self, game: &Game, unit: UnitId) -> Option<UnitId> {
-        None
-    }
-    /// The monstats chain byte of `class`.
-    fn ai_chain_index(&self, class: i32) -> i32 {
         0
     }
     /// The class to use in the room's level; `class` itself by default.
@@ -522,10 +475,6 @@ pub trait Pending {
     fn ai_add_right_skill(&mut self, game: &mut Game, unit: UnitId, skill: i32, level: i32) {}
     /// Assigns `skill` at `level` to the unit.
     fn ai_assign_skill(&mut self, game: &mut Game, unit: UnitId, skill: i32, level: i32) {}
-    /// Sets the skill entry's parameter; false (no entry) by default.
-    fn ai_set_skill_param(&mut self, unit: UnitId, skill: i32, value: i32) -> bool {
-        false
-    }
     /// Checks whether the unit can use `skill` on `target` or at (x, y).
     fn ai_skill_check(
         &mut self,
@@ -549,62 +498,6 @@ pub trait Pending {
     ) -> Option<UnitId> {
         None
     }
-    /// The path pattern.
-    fn ai_path_pattern(&self, unit: UnitId) -> i32 {
-        0
-    }
-    /// Sets the path pattern.
-    fn ai_set_path_pattern(&mut self, unit: UnitId, pattern: i32) {}
-    /// Places the unit at (x, y) in `room`; false by default.
-    fn ai_place_unit(
-        &mut self,
-        game: &mut Game,
-        unit: UnitId,
-        room: Option<RoomId>,
-        x: i32,
-        y: i32,
-    ) -> bool {
-        false
-    }
-    /// Stamps a collision pattern at (x, y) in `room`.
-    fn ai_stamp_pattern(
-        &mut self,
-        game: &mut Game,
-        room: Option<RoomId>,
-        x: i32,
-        y: i32,
-        pattern: i32,
-        mask: u16,
-    ) {
-    }
-    /// Clears collision bits of one cell.
-    fn ai_clear_cell(&mut self, game: &mut Game, room: Option<RoomId>, x: i32, y: i32, bits: u16) {}
-    /// Whether the cell at (x, y) collides with `mask`.
-    fn ai_point_collides(
-        &self,
-        game: &Game,
-        room: Option<RoomId>,
-        x: i32,
-        y: i32,
-        mask: u16,
-    ) -> bool {
-        false
-    }
-    /// Whether a given pattern collides with `mask` at the unit's position.
-    fn ai_pattern_collides(&self, game: &Game, unit: UnitId, pattern: i32, mask: u16) -> bool {
-        false
-    }
-    /// A free point of `size` near (x, y) in `room`.
-    fn ai_free_point(
-        &mut self,
-        game: &mut Game,
-        room: Option<RoomId>,
-        x: i32,
-        y: i32,
-        size: i32,
-    ) -> Option<(i32, i32)> {
-        None
-    }
     /// A free spot for a monster of `class` near a start point.
     fn ai_free_spot_for(
         &mut self,
@@ -619,24 +512,6 @@ pub trait Pending {
     /// The room containing (x, y).
     fn ai_room_at(&self, game: &Game, unit: UnitId, x: i32, y: i32) -> Option<RoomId> {
         None
-    }
-    /// Moves the unit in a radius around `target` in `mode`.
-    fn ai_move_in_radius(
-        &mut self,
-        game: &mut Game,
-        unit: UnitId,
-        target: UnitId,
-        mode: u8,
-        a: i32,
-        b: i32,
-    ) -> bool {
-        false
-    }
-    /// Sets the unit's path target unit.
-    fn ai_set_path_target(&mut self, unit: UnitId, target: UnitId) {}
-    /// Path type 2 and compute toward the target; whether it has points.
-    fn ai_path_has_points(&mut self, game: &mut Game, unit: UnitId, target: UnitId) -> bool {
-        false
     }
     /// The direction (in 64 steps) from the unit toward `target`.
     fn ai_direction64(&self, unit: UnitId, target: UnitId) -> i32 {
@@ -657,22 +532,10 @@ pub trait Pending {
     ) -> Option<UnitId> {
         None
     }
-    /// SandMaggotQueen's spawn class; -1 by default.
-    fn ai_queen_spawn_class(&self, unit: UnitId) -> i32 {
-        -1
-    }
-    /// Kills the unit with `killer` as the attacker.
-    fn ai_kill(&mut self, game: &mut Game, unit: UnitId, killer: Option<UnitId>) {}
     /// The unit leaves its room and is removed.
     fn ai_remove_unit(&mut self, game: &mut Game, unit: UnitId) {}
-    /// Baal clone owner links.
-    fn ai_link_clone(&mut self, game: &mut Game, unit: UnitId, clone: UnitId) {}
     /// Reinitializes the unit as `class` in `mode`.
     fn ai_reinit_class(&mut self, game: &mut Game, unit: UnitId, class: i32, mode: u8) {}
-    /// BaalThrone's change-class stat list.
-    fn ai_change_class_list(&mut self, game: &mut Game, unit: UnitId, class: i32) {}
-    /// WillOWisp's magic-find stat list.
-    fn ai_wisp_buff(&mut self, game: &mut Game, target: UnitId, value: i32, expire: i32) {}
     /// WillOWisp's unit find; nothing found by default.
     fn ai_wisp_find(&mut self, game: &mut Game, unit: UnitId) -> Vec<UnitId> {
         Vec::new()
@@ -681,18 +544,12 @@ pub trait Pending {
     fn ai_wave(&self, w: i32) -> Option<(i32, i32)> {
         None
     }
-    /// Clears the room's portal flag.
-    fn ai_clear_room_portal_flag(&mut self, game: &mut Game, room: Option<RoomId>) {}
     /// A quest call of the Act II–V bodies; false by default.
     fn ai_quest_call(&mut self, game: &mut Game, unit: UnitId, call: QuestCall) -> bool {
         false
     }
-    /// Records the unit's last attacker.
-    fn set_last_attacker(&mut self, defender: UnitId, attacker: UnitId) {}
     /// Called after a monster's hit.
     fn monster_hit_hook(&mut self, attacker: UnitId) {}
-    /// Called after a non-lethal hit on a monster.
-    fn monster_damaged_hook(&mut self, defender: UnitId) {}
     /// Unique-mod hook for a missile's monster owner.
     fn unique_mod_missile(&mut self, game: &mut Game, owner: UnitId, missile: UnitId) {}
 
@@ -702,55 +559,12 @@ pub trait Pending {
     fn target_nodes(&self, game: &Game) -> crate::game::TargetLists {
         Default::default()
     }
-    /// The secondary target search.
-    fn secondary_target(&mut self, game: &mut Game, unit: UnitId) -> (Option<UnitId>, i32, bool) {
-        (None, 0x7FFF_FFFF, false)
-    }
-    /// The candidates of target scan 6 before the callback's filter: the
-    /// live units hostile to `unit`, in scan order; `None` = the host runs the whole search itself
-    /// ([`Self::secondary_target`]).
-    fn secondary_candidates(&mut self, game: &mut Game, unit: UnitId) -> Option<Vec<UnitId>> {
-        None
-    }
-    /// The nearest player: the NPC itself when none.
-    fn nearest_player(&mut self, game: &mut Game, unit: UnitId) -> (UnitId, bool) {
-        (unit, false)
-    }
-    /// Target scan 8: a door.
-    fn find_door(&mut self, game: &mut Game, unit: UnitId) -> Option<UnitId> {
-        None
-    }
     /// objects.txt `MonsterOK`.
     fn door_monster_ok(&self, door: UnitId) -> bool {
         false
     }
-    /// Target scan 11: the special walk target.
-    fn special_walk_target(&mut self, game: &mut Game, unit: UnitId) -> Option<(UnitId, i32)> {
-        None
-    }
     // ---- AI quest calls -------------------------------------------
 
-    /// Portal coordinates set up; `true` (nothing to report) by default.
-    fn portal_setup(&mut self, game: &mut Game, unit: UnitId, npc: PortalNpc) -> bool {
-        true
-    }
-    fn spawn_town_portal(&mut self, game: &mut Game, unit: UnitId, npc: PortalNpc) {}
-    /// The out-of-town portal; `false` (none spawned) by default.
-    fn spawn_outside_portal(&mut self, game: &mut Game, unit: UnitId, npc: PortalNpc) -> bool {
-        false
-    }
-    fn portal_coords(
-        &mut self,
-        game: &mut Game,
-        unit: UnitId,
-        npc: PortalNpc,
-    ) -> Option<(i32, i32)> {
-        None
-    }
-    fn drehya_update(&mut self, game: &mut Game) {}
-    fn drehya_wait(&mut self, game: &mut Game) -> bool {
-        false
-    }
     /// The Npc class cases; defaults: no quest state. Jerhyn without a
     /// palace spawn (chain 11 extra byte 0x0D = 0: a fresh or act-1-done
     /// character) gives palace-active = 1 and (a, b) = (1, 0), so his think
@@ -786,6 +600,8 @@ pub trait Pending {
     }
     /// Sets the used skill to none.
     fn clear_current_skill(&mut self, unit: UnitId) {}
+    /// The unit is gone: a host drops what it kept by its id.
+    fn unit_freed(&mut self, unit: UnitId) {}
     /// A missile parameter record's init callback with an id that has no
     /// body here (the others run in `missiles::init_cb`).
     fn missile_init_callback(&mut self, game: &mut Game, missile: UnitId, callback: u32, arg: u32) {
@@ -804,8 +620,6 @@ pub trait Pending {
         level: i32,
     ) {
     }
-    /// Thorns.
-    fn thorns(&mut self, a: UnitId, d: UnitId, record: &mut crate::combat::DamageRecord) {}
 
     // ---- unit events, reaction, overlays ---------------------------
 
@@ -924,10 +738,6 @@ pub trait Pending {
 
     // ---- items ----------------------------------------------------
 
-    /// A stat of the unit with `layer` (the item and skill getter).
-    fn item_stat(&self, unit: UnitId, stat: u16, layer: u16) -> i32 {
-        0
-    }
     /// The unit's skill list.
     fn skill_list(&self, unit: UnitId) -> Vec<crate::skills::SkillEntry> {
         Vec::new()
@@ -997,8 +807,6 @@ pub trait Pending {
     fn weapon_hit_class(&self, unit: UnitId) -> u32 {
         0
     }
-    /// Switches the dual-wield state of `a` (off-hand or main hand) on or off.
-    fn dual_wield_switch(&mut self, a: UnitId, offhand: bool, on: bool) {}
     /// The attack weapon of a player, and of a monster. Default:
     /// [`Self::weapon`].
     fn attack_weapon(&self, unit: UnitId) -> Option<UnitId> {
@@ -1008,8 +816,6 @@ pub trait Pending {
     fn item_two_handed(&self, item: UnitId) -> bool {
         false
     }
-    /// Toggles the dual-wield stat. Default: nothing.
-    fn dual_wield_toggle(&mut self, unit: UnitId) {}
 
     // ---- objects, interaction, messages ----------------------------
 
@@ -1140,7 +946,7 @@ pub trait Pending {
     /// beyond `r` (the client walks and sends 0x13 again on arrival) and
     /// operates within it; [`Pending::object_in_range`] is then this
     /// test. Default: none (the seams above decide).
-    /// D2RUST's own (play preview).
+    /// D2Gamma's own (play preview).
     fn object_preview_range(&self) -> Option<i32> {
         None
     }
@@ -1156,12 +962,6 @@ pub trait Pending {
     }
     /// A step of the kill with no written body ([`KillStep`]).
     fn kill_step(&mut self, game: &mut Game, step: KillStep, defender: UnitId, attacker: UnitId) {}
-    /// The player credited for a kill by a monster attacker: its owner, or
-    /// the owner of a flag-0x800 stat list on the attacker, then the
-    /// defender. Default: none (no experience).
-    fn kill_credited_player(&self, attacker: UnitId, defender: UnitId) -> Option<UnitId> {
-        None
-    }
     /// Player `p`'s hireling share of the kill experience. Default:
     /// nothing.
     fn kill_hireling_share(&mut self, p: UnitId, attacker: UnitId, defender: UnitId, e: i32) {}
@@ -1235,12 +1035,6 @@ pub trait Pending {
     fn monster_flag_100(&self, unit: UnitId) -> bool {
         false
     }
-    /// The animation refresh of the stepping death (base id 78).
-    fn refresh_animation(&mut self, game: &mut Game, unit: UnitId) {}
-    /// The `monstats` `SplEndDeath` action of the death end: 1 reinitializes
-    /// the unit as `minion` (mode 1) and then runs a follow-up step; 2 kills
-    /// the unit's owner. Neither is implemented here. Default: nothing.
-    fn death_end_action(&mut self, game: &mut Game, unit: UnitId, action: u8, minion: u16) {}
 
     // ---- skill bodies (their other systems) ----------------------
 
@@ -1281,12 +1075,6 @@ pub trait Pending {
     fn item_max_durability(&self, item: UnitId) -> Option<i32> {
         None
     }
-    /// The quantity-replenish timer of the item.
-    fn quantity_timer(&mut self, game: &mut Game, item: UnitId) {}
-    /// Attack-mode cleanup.
-    fn attack_cleanup(&mut self, unit: UnitId) {}
-    /// Weapon cleanup.
-    fn weapon_cleanup(&mut self, unit: UnitId) {}
     /// Passive refresh.
     fn passive_refresh(&mut self, unit: UnitId) {}
     /// The buff callback's refresh.
@@ -1297,8 +1085,6 @@ pub trait Pending {
     fn passive_state_apply(&mut self, unit: UnitId, entry: &crate::skills::SkillEntry) {}
     /// Sets the unit's AI state `k` from the curse bodies.
     fn set_ai_state(&mut self, unit: UnitId, k: i32) {}
-    /// Aura mana under blood mana.
-    fn blood_mana(&mut self, unit: UnitId, cost: i32) {}
 
     // ---- skill bodies, batch 2 and 3 ------------------------------
 
@@ -1341,11 +1127,6 @@ pub trait Pending {
     fn minion_owner_ident(&self, unit: UnitId) -> Option<(u32, u32)> {
         None
     }
-    /// Whether a handler with this key and skill field exists. Default:
-    /// none.
-    fn has_handler(&self, unit: UnitId, key_type: i32, key: i32, skill: i32) -> bool {
-        false
-    }
     /// Param `i` (1…4) of the unit's skill entry. Default: 0.
     fn entry_param(&self, unit: UnitId, e: &crate::skills::SkillEntry, i: u8) -> i32 {
         0
@@ -1368,12 +1149,6 @@ pub trait Pending {
     fn skill_sequence(&self, unit: UnitId) -> Option<Vec<[u8; 6]>> {
         None
     }
-    /// Rewinds the unit's animation to position `p`.
-    fn anim_rewind(&mut self, unit: UnitId, p: i32) {}
-    /// Restarts the unit's animation with value `v`.
-    fn anim_restart(&mut self, unit: UnitId, v: i32) {}
-    /// Continues the unit's animation from frame `f`.
-    fn anim_from(&mut self, unit: UnitId, f: i32) {}
     /// The room level's act. Default: 0.
     fn room_act(&self, room: RoomId) -> i32 {
         0
@@ -1545,8 +1320,6 @@ pub trait Pending {
     ) -> Option<UnitId> {
         None
     }
-    /// Turns the weapon lists off or back on for the kick damage.
-    fn toggle_weapon_lists(&mut self, unit: UnitId, on: bool) {}
     /// The two damage bytes of the boots' items record. Default: (0, 0).
     fn boots_damage(&self, item: UnitId) -> (i32, i32) {
         (0, 0)
@@ -1646,7 +1419,7 @@ pub trait Pending {
         false
     }
 
-    /// A mod game's skill reset of `player` in place of D2RUST's own
+    /// A mod game's skill reset of `player` in place of D2Gamma's own
     /// ([`crate::rules::SkillProvider::respec`]): true when the mod did
     /// it. Runs on the skill use view, so a
     /// [`crate::wiring::interaction::UseRest`] value routes it to
@@ -1731,7 +1504,7 @@ pub trait Pending {
     /// The join's Iron Golem re-summon: routed
     /// to [`crate::wiring::interaction::skill_events::golem_resummon`] by
     /// a [`crate::wiring::interaction::UseRest`] value. True when a golem
-    /// was made. Default: false. D2RUST's own, unverified (REC-265).
+    /// was made. Default: false. D2Gamma's own, unverified (REC-265).
     fn golem_resummon(h: &mut ActionHooks<Self>, sim: &mut Sim<'_>, player: UnitId) -> bool
     where
         Self: Sized,

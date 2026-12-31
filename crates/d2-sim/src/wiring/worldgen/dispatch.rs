@@ -161,7 +161,7 @@ impl<X: WorldPending> TickHooks for WorldSim<X> {
             let created = {
                 let WorldHost { game, v, .. } = &mut *h;
                 v.spawn_host_objects(game, r);
-                // D2RUST's own, play preview only: the monsters a
+                // D2Gamma's own, play preview only: the monsters a
                 // level types provider lists for the host
                 // (`HOST_MONSTER_PRESET`). Real levels need no such type: the
                 // Burial Grounds create Blood Raven by the DS1 preset
@@ -182,7 +182,7 @@ impl<X: WorldPending> TickHooks for WorldSim<X> {
         if !self.lend(|a| a.restore(game, r)) {
             self.host(game, |h| {
                 h.v.h.x.restore_inactive_units(r);
-                // A D2RUST-only path (REC-230): without the inactive store
+                // A D2Gamma-only path (REC-230): without the inactive store
                 // the room's warp tiles were stored and freed on their own
                 // at its deactivation; they come back after the host's
                 // monsters and items, as the store's other records do. The game's rule is the store,

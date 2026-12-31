@@ -6,7 +6,7 @@
 //! an output or an error.
 //!
 //! Test-only: the encoder lives in the MPQ test-support writer, and the reader being
-//! checked is the one D2RUST uses to load the player's game archives.
+//! checked is the one D2Gamma uses to load the player's game archives.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -22,7 +22,7 @@ use super::{adpcm, compression, Archive, SectorStats};
 fn open(w: &MpqWriter) -> Archive {
     static N: AtomicUsize = AtomicUsize::new(0);
     let path = std::env::temp_dir().join(format!(
-        "d2rust-mpq-huffman-{}-{}.mpq",
+        "d2gamma-mpq-huffman-{}-{}.mpq",
         std::process::id(),
         N.fetch_add(1, Ordering::Relaxed)
     ));

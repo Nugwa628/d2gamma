@@ -468,7 +468,7 @@ fn stats_reader_columns() {
 
 #[test]
 fn stats_without_terminator_rejected() {
-    // Edge case 2: the game never ends; D2RUST rejects with 18. Build a file
+    // Edge case 2: the game never ends; D2Gamma rejects with 18. Build a file
     // ending inside the stats bit stream.
     let s = sample(false);
     let f = write(&s, &Tables::v114d()).unwrap();
@@ -1315,7 +1315,7 @@ fn hireling_items_written_by_the_writer_round_trip_through_the_loader() {
     assert!(!f.windows(2).any(|w| w == [0x6A, 0x66]));
 }
 
-// A save D2RUST writes must load in the game, so a model the loader could not
+// A save D2Gamma writes must load in the game, so a model the loader could not
 // frame is refused instead of written.
 #[test]
 fn writer_refuses_models_the_loader_cannot_frame() {

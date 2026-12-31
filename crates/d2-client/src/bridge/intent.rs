@@ -3,7 +3,7 @@
 //! sends what the server's queues would refuse.
 //!
 //! On a mod game's wire ([`Wire::Mod`]) the C→S mod envelope is sendable
-//! too (`docs/plans/mods/seams.md` MS13); on D2RUST's own wire its id is
+//! too (`docs/plans/mods/seams.md` MS13); on D2Gamma's own wire its id is
 //! refused like any unknown id.
 
 use d2_proto::envelope::{self, Direction, Wire};
@@ -40,7 +40,7 @@ pub fn encode<M: FixedMessage>(msg: &M) -> Vec<u8> {
     b
 }
 
-/// The send queue of `msg` on D2RUST's own wire, or why it may not be sent.
+/// The send queue of `msg` on D2Gamma's own wire, or why it may not be sent.
 pub fn route(msg: &[u8]) -> Result<SendQueue, IntentError> {
     route_on(Wire::Original, msg)
 }

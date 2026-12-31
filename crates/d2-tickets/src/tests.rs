@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 use super::body::{TicketBody, MAX_BUILD, MAX_CHARACTER, MAX_NODE, MAX_REALM, MAX_TICKET};
 use super::*;
 
-const REALM: &str = "d2rust";
+const REALM: &str = "d2gamma";
 const NODE: &str = "fi-1";
 
 fn at(s: u64) -> SystemTime {
@@ -140,7 +140,7 @@ fn another_game_servers_ticket_is_refused() {
     );
 
     let mut g = grant(5);
-    g.realm = "pd2".into();
+    g.realm = "sample-mod".into();
     assert_eq!(
         checker.verify(&ticket(&issuer, &g), at(1)),
         Err(TicketError::WrongRealm)

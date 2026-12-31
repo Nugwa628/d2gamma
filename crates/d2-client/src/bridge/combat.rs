@@ -2,7 +2,7 @@
 //! to attack a monster: the skill row facts from the client
 //! `skills` rows, `range(P, skill)`, and the play preview's answers for
 //! the inputs the model does not hold (hover, hostility, melee range).
-//! Each preview answer is marked `D2RUST's own, unverified`.
+//! Each preview answer is marked `D2Gamma's own, unverified`.
 
 use crate::controls::click::{range, SkillRowFacts};
 
@@ -53,7 +53,7 @@ pub fn in_melee_only_state(inputs: &ModelInputs, u: &ClientUnit) -> bool {
 }
 
 /// [`skill_range`] of skill `id` for the player `p`; `NONE` outside the
-/// table. D2RUST's own, unverified (preview): the preview player holds no
+/// table. D2Gamma's own, unverified (preview): the preview player holds no
 /// items, so no bow or crossbow is equipped (`both` reads as h2h).
 pub fn range_of(inputs: &ModelInputs, p: Option<&ClientUnit>, id: u16) -> u8 {
     let melee_only = p.is_some_and(|u| in_melee_only_state(inputs, u));
@@ -76,7 +76,7 @@ fn is_npc(inputs: &ModelInputs, u: &ClientUnit) -> bool {
 
 /// The hovered unit for a click at world sub-tile `at`.
 ///
-/// D2RUST's own, unverified (TODO: hover): the model has no hover (no
+/// D2Gamma's own, unverified (TODO: hover): the model has no hover (no
 /// sprite boxes), so the
 /// preview hovers the nearest monster that is not a town NPC (NPC
 /// clicks stay with their own path) and passes the selectable gate
@@ -116,7 +116,7 @@ pub fn hover_at(world: &ClientWorld, inputs: &ModelInputs, at: (i32, i32)) -> Op
 /// The hostility test with (P, U) for a monster.
 ///
 /// In town: 1 (no pet list in the preview). Out of town:
-/// D2RUST's own, unverified (the relation flags, `alSel` / `noSel` and
+/// D2Gamma's own, unverified (the relation flags, `alSel` / `noSel` and
 /// the unit alignment are not in the model): a monster is hostile
 /// unless its set-up `Align` is 1 (an ally); without set-up columns it
 /// is hostile.
@@ -147,7 +147,7 @@ pub fn hostile(world: &ClientWorld, inputs: &ModelInputs, u: UnitKey) -> bool {
 /// Followed: P's room in town → 1 (the dead-player and pet clauses need
 /// the party and `TargetPet` reads the model lacks); P = U → 0; a player
 /// P and an object or item U → 1; the `alSel` / `noSel` clauses run
-/// (measured with a Fire Bolt). PROVISIONAL (D2RUST's own, as
+/// (measured with a Fire Bolt). PROVISIONAL (D2Gamma's own, as
 /// [`hostile`]; the pet's state-105 stat 172 := 2 is known, the arrow's
 /// fate beside it is not: a draws comparison of the ticks around the
 /// Teeth release):

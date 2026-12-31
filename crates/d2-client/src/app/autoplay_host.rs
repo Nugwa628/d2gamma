@@ -27,6 +27,7 @@ use bevy::prelude::*;
 use serde_json::{json, Value};
 
 use super::autoplay_front::{FrontPhase, FrontStep};
+use super::control::player::{self, live, Player};
 use super::control::protocol;
 pub use super::control::protocol::{parse_command, Command, FORMAT};
 use super::play::{add_live_client, LiveClient};
@@ -111,6 +112,12 @@ pub struct HostArgs {
     /// `--save-dir DIR`: the Save folder the front end lists and creates
     /// characters in (`--front`).
     pub save_dir: Option<PathBuf>,
+    /// `--script FILE`: run its lines instead of stdin's, stop at the first
+    /// that fails.
+    pub script: Option<PathBuf>,
+    /// `--repeat N`: run the script N times, each in a new game from the
+    /// same seed, and compare how they end.
+    pub repeat: Option<u32>,
 }
 
 /// Parses the options after `autoplay-host`.
@@ -137,6 +144,11 @@ pub fn parse_args(args: &[String]) -> Result<HostArgs> {
             "--source" => a.source = Some(value()?.clone()),
             "--front" => a.front = true,
             "--save-dir" => a.save_dir = Some(PathBuf::from(value()?)),
+            "--script" => a.script = Some(PathBuf::from(value()?)),
+            "--repeat" => {
+                let n = value()?.parse().context("--repeat")?;
+                a.repeat = Some(std::cmp::max(n, 1));
+            }
             "--res" => {
                 let v = value()?;
                 a.res = Some(crate::rules::camera::FrameSize::parse(v).with_context(|| {
@@ -145,6 +157,9 @@ pub fn parse_args(args: &[String]) -> Result<HostArgs> {
             }
             other => bail!("autoplay-host: unknown option {other}"),
         }
+    }
+    if a.repeat.is_some() && (a.script.is_none() || a.front) {
+        bail!("autoplay-host --repeat needs --script FILE and no --front");
     }
     if a.front {
         if a.save.is_some() || a.new.is_some() {
@@ -399,8 +414,44 @@ fn approach_waypoint(
     bail!("interactunit: no walkable path from {from:?} to {target:?}")
 }
 
+/// `1`: headless runs compose every frame's pixels and run systems on worker threads, as a windowed run does.
+pub const FULL_FRAMES_VAR: &str = "D2GAMMA_FULL_FRAMES";
+
+/// Whether this process composes full frames ([`FULL_FRAMES_VAR`]).
+pub fn full_frames() -> bool {
+    std::env::var_os(FULL_FRAMES_VAR).is_some_and(|v| v == "1")
+}
+
+/// Drops picture-only work and runs the systems on this thread, where repro's log capture sees them.
+fn skip_picture(app: &mut App) {
+    let world = app.world_mut();
+    world.insert_resource(crate::world_view::present::NoPicture);
+    world
+        .resource_mut::<crate::world_view::WorldViewState>()
+        .feed
+        .set_no_digests(true);
+    for (_, schedule) in world.resource_mut::<Schedules>().iter_mut() {
+        schedule.set_executor(bevy::ecs::schedule::SingleThreadedExecutor::new());
+    }
+}
+
+/// What a host was started from, to start it again.
+#[derive(Clone)]
+struct Origin {
+    data: GameData,
+    character: single_player::Character,
+    start_flags: Option<u32>,
+    hardcore: bool,
+    seed: Option<u32>,
+    coverage: bool,
+    rules: d2_sim::rules::Ruleset,
+}
+
 /// The running host: the app, its server thread and its clock.
 pub struct Host {
+    origin: Origin,
+    /// What the player commands remember of this game.
+    player: Player,
     app: App,
     server: Server,
     ms: Arc<AtomicU32>,
@@ -497,6 +548,15 @@ impl Host {
         enabled: bool,
         rules: d2_sim::rules::Ruleset,
     ) -> Result<Self> {
+        let origin = Origin {
+            data: data.clone(),
+            character: character.clone(),
+            start_flags,
+            hardcore,
+            seed,
+            coverage: enabled,
+            rules: rules.clone(),
+        };
         let seed = single_player::game_seed(&character, seed);
         let hardcore = hardcore
             || super::save::base_save(&character).header.status & d2_formats::d2s::status::HARDCORE
@@ -542,6 +602,9 @@ impl Host {
                 gpu: false,
             },
         )?;
+        if !full_frames() {
+            skip_picture(&mut app);
+        }
         app.world_mut()
             .non_send_mut::<WorldViewUi>()
             .root
@@ -559,6 +622,8 @@ impl Host {
         }
         eprintln!("autoplay-host: seed {seed}");
         let mut host = Host {
+            origin,
+            player: Player::default(),
             app,
             server,
             ms,
@@ -578,6 +643,73 @@ impl Host {
             bail!("the join did not run in 2000 passes");
         }
         Ok(host)
+    }
+
+    /// Starts `origin` in this host's place, on the data already loaded.
+    fn start_again(&mut self, origin: Origin) -> Result<()> {
+        *self = Self::start_configured(
+            origin.data,
+            origin.character,
+            origin.start_flags,
+            origin.hardcore,
+            origin.seed,
+            origin.coverage,
+            origin.rules,
+        )?;
+        Ok(())
+    }
+
+    /// The same character in a new game; `seed` replaces the game seed.
+    pub fn restart(&mut self, seed: Option<u32>) -> Result<()> {
+        let mut origin = self.origin.clone();
+        origin.seed = seed.or(origin.seed);
+        self.start_again(origin)
+    }
+
+    /// A new game with the character of the save `path`.
+    pub fn load(&mut self, path: &std::path::Path, difficulty: u8) -> Result<()> {
+        let mut origin = self.origin.clone();
+        origin.character = single_player::load_character(&origin.data, path, difficulty)
+            .with_context(|| format!("load {}", path.display()))?;
+        origin.start_flags = None;
+        origin.hardcore = false;
+        self.start_again(origin)
+    }
+
+    /// Writes the character as it is now to the save file `path`.
+    pub fn save(&self, path: &std::path::Path) -> Result<()> {
+        use super::save;
+        let GameData::Live(live) = &self.origin.data;
+        let mut base = save::base_save(&self.origin.character);
+        if self.origin.hardcore {
+            base.header.status |= d2_formats::d2s::status::HARDCORE;
+        }
+        let appearance = save::appearance_tables(&live.tables.fixed).map_err(anyhow::Error::msg)?;
+        let store = save::FileStore {
+            path: path.to_owned(),
+            base,
+            tables: Arc::new(live.save.clone()),
+            appearance: Some(Arc::new(appearance)),
+            codec: crate::kit_mod::character_codec(),
+        };
+        let bytes = self
+            .server
+            .lock()
+            .expect("server lock")
+            .with(move |l| store.record(&mut l.host_mut().game))
+            .map_err(|e| anyhow::anyhow!("save: {e:?}"))?
+            .map_err(|e| anyhow::anyhow!("save: {e}"))?;
+        Ok(save::write_bytes(path, &bytes)?)
+    }
+
+    /// Runs a player command to its end; its reply.
+    pub fn play(&mut self, line: &player::Line) -> Result<Value> {
+        let GameData::Live(live) = self.origin.data.clone();
+        live::load_names(self.app.world_mut(), &live).map_err(anyhow::Error::msg)?;
+        let mut player = std::mem::take(&mut self.player);
+        let reply = player.run(self, line);
+        self.player = player;
+        Ok(reply)
     }
 
     /// The server thread (for runners that set up or read the game
@@ -673,6 +805,11 @@ impl Host {
         protocol::state(self.app.world(), &self.server, &counts)
     }
 
+    /// The HUD numbers and sent counts of [`Self::state`] alone.
+    pub fn vitals(&self) -> Value {
+        protocol::vitals(self.app.world(), &self.sent)
+    }
+
     fn pointer(&mut self, at: Point, event: Option<UiEvent>) {
         protocol::pointer(&mut self.ui(), at, event);
     }
@@ -695,6 +832,19 @@ impl Host {
                 Ok(Some(
                     json!({"k": "ok", "cmd": "step", "passes": self.passes}),
                 ))
+            }
+            Command::Player(line) => self.play(&line).map(Some),
+            Command::Restart(seed) => {
+                self.restart(seed)?;
+                ok("restart")
+            }
+            Command::Load(path, difficulty) => {
+                self.load(&path, difficulty)?;
+                ok("load")
+            }
+            Command::Save(path) => {
+                self.save(&path)?;
+                ok("save")
             }
             Command::WalkLevel(level) => {
                 self.key(0x20);
@@ -1045,6 +1195,149 @@ impl Host {
     }
 }
 
+impl player::Game for Host {
+    fn hz(&self) -> u32 {
+        d2_sim::tick::TickRate::GAME.hz()
+    }
+    fn view(&mut self) -> Result<player::View, String> {
+        live::view(self.app.world())
+    }
+    fn items(&mut self) -> Result<Vec<player::Item>, String> {
+        live::items_of(self.app.world())
+    }
+    fn map(&mut self, levels: &[u32]) -> Result<Vec<player::LevelMap>, String> {
+        live::map(self.app.world(), &self.server, levels)
+    }
+    fn links(&mut self) -> Result<Vec<player::Link>, String> {
+        live::links(self.app.world(), &self.server)
+    }
+    fn elements(&mut self) -> Result<Vec<crate::ui::ui_ids::UiElement>, String> {
+        Ok(live::elements(self.app.world()))
+    }
+    fn input(&mut self, input: player::Input) -> Result<(), String> {
+        let keys = live::input(self.app.world_mut(), input);
+        self.keys.extend(keys);
+        Ok(())
+    }
+    fn tick(&mut self, n: u32) -> Result<(), String> {
+        self.step(n);
+        Ok(())
+    }
+    fn sent(&mut self, id: u8) -> Result<u32, String> {
+        Ok(live::count(&self.sent, id))
+    }
+    fn received(&mut self, id: u8) -> Result<u32, String> {
+        Ok(live::count(&self.received, id))
+    }
+    fn state(&mut self) -> Result<Value, String> {
+        Host::state(self).map_err(|e| format!("{e:#}"))
+    }
+    fn skill_id(&mut self, name: &str) -> Result<Option<u16>, String> {
+        live::skill_id(self.app.world(), name)
+    }
+    fn level_id(&mut self, name: &str) -> Result<Option<u32>, String> {
+        live::level_id(self.app.world(), name)
+    }
+    fn classes(&mut self, target: &player::Spec) -> Result<Vec<(u8, u32)>, String> {
+        Ok(live::classes(self.app.world(), target))
+    }
+    fn help(&mut self, command: &d2_proto::dev::DevCommand) -> Result<String, String> {
+        live::help(self.app.world(), &self.server, command)
+    }
+}
+
+/// How one run of a script ended.
+struct ScriptRun {
+    failed: Option<String>,
+    digest: u64,
+}
+
+/// Runs the lines of `script`, printing each reply, up to the first that
+/// fails.
+fn run_script(
+    session: &mut Session,
+    script: &str,
+    run: u32,
+    out: &mut impl Write,
+) -> Result<ScriptRun> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let start = std::time::Instant::now();
+    let mut digest = DefaultHasher::new();
+    let (mut commands, mut failed) = (0, None);
+    let mut passes = 0;
+    for (n, line) in script.lines().enumerate() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let since = std::time::Instant::now();
+        let before = session.passes();
+        let command = parse_command(t);
+        let again = matches!(command, Ok(Command::Restart(_) | Command::Load(..)));
+        let reply = command
+            .map_err(anyhow::Error::msg)
+            .and_then(|c| session.run(c));
+        // A new game starts its own count.
+        passes += session.passes() - if again { 0 } else { before };
+        let mut reply = match reply {
+            Ok(Some(v)) => v,
+            Ok(None) => break,
+            Err(e) => json!({"k": "error", "error": format!("{e:#}")}),
+        };
+        commands += 1;
+        reply["line"] = json!(n + 1);
+        reply.to_string().hash(&mut digest);
+        if reply["k"] == "error" {
+            failed = Some(format!("line {}: `{t}`: {}", n + 1, reply["error"]));
+        }
+        reply["wall_ms"] = json!(since.elapsed().as_millis() as u64);
+        writeln!(out, "{reply}")?;
+        out.flush()?;
+        if failed.is_some() {
+            break;
+        }
+    }
+    if let Session::Game(h) = session {
+        h.state()?["snap"].to_string().hash(&mut digest);
+    }
+    let digest = digest.finish();
+    let hz = d2_sim::tick::TickRate::GAME.hz();
+    writeln!(
+        out,
+        "{}",
+        json!({
+            "k": "script", "run": run, "ok": failed.is_none(), "failed": failed,
+            "commands": commands, "ticks": passes,
+            "game_seconds": passes / u64::from(hz),
+            "wall_seconds": start.elapsed().as_secs(),
+            "digest": format!("{digest:016x}"),
+        })
+    )?;
+    out.flush()?;
+    Ok(ScriptRun { failed, digest })
+}
+
+/// `--script`: every run, and an error when one fails or two end differently.
+fn serve_script(session: &mut Session, a: &HostArgs, out: &mut impl Write) -> Result<()> {
+    let path = a.script.as_ref().context("--script")?;
+    let script =
+        std::fs::read_to_string(path).with_context(|| format!("--script {}", path.display()))?;
+    let mut first = None;
+    for run in 1..=a.repeat.unwrap_or(1) {
+        if let (true, Session::Game(h)) = (run > 1, &mut *session) {
+            h.restart(None)?;
+        }
+        let r = run_script(session, &script, run, out)?;
+        if let Some(f) = r.failed {
+            bail!("{}: {f}", path.display());
+        }
+        if *first.get_or_insert(r.digest) != r.digest {
+            bail!("{}: run {run} ended differently from run 1", path.display());
+        }
+    }
+    Ok(())
+}
+
 /// `d2-client autoplay-host...`: starts the game, prints the hello line and
 /// serves commands until `quit` or the end of stdin.
 pub fn serve(args: &[String]) -> Result<()> {
@@ -1069,6 +1362,9 @@ pub fn serve(args: &[String]) -> Result<()> {
     };
     writeln!(out, "{hello}")?;
     out.flush()?;
+    if a.script.is_some() {
+        return serve_script(&mut session, &a, &mut out);
+    }
     for line in std::io::stdin().lock().lines() {
         let line = line?;
         let t = line.trim();
@@ -1099,6 +1395,14 @@ pub(crate) enum Session {
 }
 
 impl Session {
+    /// The ticks of the game that runs now.
+    fn passes(&self) -> u64 {
+        match self {
+            Session::Front(_) => 0,
+            Session::Game(h) => h.passes,
+        }
+    }
+
     /// Runs one command; its reply, `None` for `quit`. A `step N` that
     /// starts the game on the front end runs the rest of its N in the
     /// game.

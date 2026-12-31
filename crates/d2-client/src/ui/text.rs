@@ -600,7 +600,7 @@ impl TextRules for OriginalText {
 /// remap), `ÿ` + any other unit but `m` skips those 2 units; `LF` resets x and
 /// moves y up one line step; every other unit is drawn at the pen, which then
 /// moves right by its advance. `ÿm` (a MonsterIndicators cel) is
-/// not drawn by D2RUST: an error.
+/// not drawn by D2Gamma: an error.
 fn vertical_window(
     g: &GlyphLookup<'_>,
     text: &[u16],

@@ -8,7 +8,7 @@
 //! listing, buy, offer, answer, post, shop edits and pages, offers,
 //! deliveries, claim and price checks. The market behind the link is the
 //! one D2Gamma's own window asks: the realm's in an online game, the
-//! in-process fake with `D2RUST_MARKET=fake`, none in single player.
+//! in-process fake with `D2GAMMA_MARKET=fake`, none in single player.
 //!
 //! - The mod holds a clone of the [`ModMarket`] it registered (its panel
 //!   factory hands one to each panel it makes); every clone is the same

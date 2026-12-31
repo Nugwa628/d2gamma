@@ -1,7 +1,7 @@
-//! HD Text's font: the outline font D2RUST ships, and how each of the
+//! HD Text's font: the outline font D2Gamma ships, and how each of the
 //! game's bitmap fonts is drawn with it at the screen's resolution.
 //!
-//! D2RUST ships one openly licensed font ([`HD_FONT`]: Marcellus SC, SIL
+//! D2Gamma ships one openly licensed font ([`HD_FONT`]: Marcellus SC, SIL
 //! Open Font License 1.1, in `crates/d2-client/fonts/` with its licence
 //! and an entry in `THIRD_PARTY_NOTICES.md`). It is the one place that
 //! names the font: everything else asks for it here.
@@ -42,7 +42,7 @@ use d2_formats::font::FontTable;
 
 use super::hd_text::{FontSheet, GlyphCel};
 
-/// A font file D2RUST ships.
+/// A font file D2Gamma ships.
 #[derive(Debug, Clone, Copy)]
 pub struct ShippedFont {
     /// The family name.

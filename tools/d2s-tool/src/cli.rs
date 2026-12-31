@@ -12,7 +12,7 @@ use crate::tables::Tables;
 use crate::{read_options, round_trip, RoundTrip};
 
 pub const USAGE: &str = "\
-d2s-tool: D2RUST character saves (.d2s) for local testing. Tables come from
+d2s-tool: D2Gamma character saves (.d2s) for local testing. Tables come from
 --game-dir DIR or D2_GAME_DIR (needed for everything but new-stub and stub files).
 
   d2s-tool new --name N --class C [edit flags] -o OUT.d2s

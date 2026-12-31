@@ -12,13 +12,13 @@
 //! onto the body attaches it with no extra bookkeeping.
 //!
 //! PROVISIONAL (open question 2): which of an
-//! item's lists are attached. D2RUST adds every list the stream carries
+//! item's lists are attached. D2Gamma adds every list the stream carries
 //! (base-magic list, the set lists of the active set mask, the runeword
 //! list), the set-bonus lists included; the base game's choice per set
 //! item is not known; open until the client's stat totals are compared
 //! against the S→C 0x1D-0x1F messages with two set pieces and a magic
 //! ring worn (the runeword list has no scene yet).
-//! The attach condition is D2RUST's reading
+//! The attach condition is D2Gamma's reading
 //! of the attach step: body locations 1-10 and 13+ (not the swap set 11 / 12),
 //! item flag 0x4000 clear, plus charms on
 //! inventory page 0 (the server links those).

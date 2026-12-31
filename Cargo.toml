@@ -15,8 +15,8 @@ members = [
     "crates/d2-games",
     "crates/d2-journal",
     "crates/d2-link",
-    "crates/d2rust-realm",
-    "crates/d2rust-node",
+    "crates/d2gamma-realm",
+    "crates/d2gamma-node",
     "crates/d2-client",
     "crates/d2-verify",
     "crates/test-fixtures",
@@ -42,7 +42,7 @@ members = [
     "tools/d2-convert",
     "tools/img-diff",
     "tools/report-service",
-    "tools/d2rust-audit",
+    "tools/d2gamma-audit",
     "examples/mod-game",
 ]
 
@@ -123,8 +123,11 @@ all = { level = "warn", priority = -1 }
 
 # Line tables keep file:line in panics and backtraces at a fraction of the
 # disk cost of full debug info (Bevy's full debug info is ~10 GB).
+# Our own crates get light optimization: the tests run more than twice as fast
+# and the build takes no longer.
 [profile.dev]
 debug = "line-tables-only"
+opt-level = 1
 
 # The shipped build (`cargo build -p d2-client --profile dist`, used by
 # windows-build.yml): release plus thin cross-crate LTO, built on all cores

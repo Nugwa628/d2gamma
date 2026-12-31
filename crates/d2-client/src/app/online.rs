@@ -8,19 +8,19 @@
 //! [[server]]
 //! id = "eu1"
 //! name = "D2Gamma Europe"
-//! game = "d2rust"
-//! address = "realm.example:6112"
+//! game = "d2gamma"
+//! address = "203.0.113.10:6112"
 //! cert_sha256 = "<64 hex>"
 //! version = "0.1.2.0"
 //! ```
 //!
 //! The game pins each server's certificate to that fingerprint, so a server
-//! the list doesn't name can't stand in. Without the file (the game started
-//! on its own, e.g. from the release zip) the game uses its own list, the
-//! D2Gamma server ([`ServerList::builtin`]). The online screens (login,
-//! characters, lobby) use a [`d2_online::Session`]; a joined game runs on
-//! the bridge's remote link ([`crate::bridge::remote`]) with the same live
-//! client single player runs.
+//! the list doesn't name can't stand in. Without the file, the game falls
+//! back to [`ServerList::builtin`] (empty unless a default server is
+//! configured, so the online login screen requires `servers.toml`). The
+//! online screens (login, characters, lobby) use a [`d2_online::Session`];
+//! a joined game runs on the bridge's remote link ([`crate::bridge::remote`])
+//! with the same live client single player runs.
 
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex};
@@ -48,20 +48,19 @@ pub const SERVERS_FILE: &str = "servers.toml";
 /// What the online screens say when there is no server list.
 pub const NO_LIST: &str = "Start the game once from the launcher to get the server list.";
 
-/// The D2Gamma server, for [`ServerList::builtin`]: where it listens and the
-/// SHA-256 of its certificate (the server prints both in its `ready` line).
+/// Optional built-in server defaults for [`ServerList::builtin`]; empty by
+/// default so online play uses `servers.toml`.
 pub const DEFAULT_SERVER_ID: &str = "eu1";
 pub const DEFAULT_SERVER_NAME: &str = "D2Gamma";
-pub const DEFAULT_SERVER_ADDRESS: &str = "realm.example:6112";
-pub const DEFAULT_SERVER_CERT: &str =
-    "0000000000000000000000000000000000000000000000000000000000000000";
+pub const DEFAULT_SERVER_ADDRESS: &str = "";
+pub const DEFAULT_SERVER_CERT: &str = "";
 
 /// One server of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServerEntry {
     pub id: String,
     pub name: String,
-    /// `d2rust`, or a mod game's id.
+    /// `d2gamma`, or a mod game's id.
     pub game: String,
     /// `host:port`.
     pub address: String,
@@ -110,16 +109,20 @@ impl ServerList {
         }
     }
 
-    /// The game's own list: the D2Gamma server, its certificate pinned. A
-    /// release ships the game and the server from one commit, so the server
-    /// runs this build's version. The launcher's list replaces it.
+    /// Built-in server list; returns an empty list when no default server is
+    /// compiled in so online play requires `servers.toml`.
     pub fn builtin() -> Self {
-        let fp = parse_fingerprint(DEFAULT_SERVER_CERT).expect("the built-in fingerprint is valid");
+        if DEFAULT_SERVER_ADDRESS.is_empty() || DEFAULT_SERVER_CERT.is_empty() {
+            return Self::default();
+        }
+        let Some(fp) = parse_fingerprint(DEFAULT_SERVER_CERT) else {
+            return Self::default();
+        };
         Self {
             servers: vec![ServerEntry {
                 id: DEFAULT_SERVER_ID.into(),
                 name: DEFAULT_SERVER_NAME.into(),
-                game: "d2rust".into(),
+                game: crate::identity::D2GAMMA_REALM_GAME.into(),
                 address: DEFAULT_SERVER_ADDRESS.into(),
                 trust: ServerTrust::Pinned(fp),
                 version: crate::launch::VERSION.into(),
@@ -805,9 +808,9 @@ mod tests {
 
     fn list_text() -> String {
         format!(
-            "[[server]]\nid = \"eu1\"\nname = \"D2Gamma Europe\"\ngame = \"d2rust\"\n\
-             address = \"realm.example:6112\"\ncert_sha256 = \"{FP}\"\nversion = \"0.1.2.0\"\n\n\
-             [[server]]\nid = \"v6\"\nname = \"Six\"\ngame = \"d2rust\"\n\
+            "[[server]]\nid = \"eu1\"\nname = \"D2Gamma Europe\"\ngame = \"d2gamma\"\n\
+             address = \"203.0.113.10:6112\"\ncert_sha256 = \"{FP}\"\nversion = \"0.1.2.0\"\n\n\
+             [[server]]\nid = \"v6\"\nname = \"Six\"\ngame = \"d2gamma\"\n\
              address = \"[2001:db8::1]:6112\"\ncert_sha256 = \"{}\"\nversion = \"0.1.2.0\"\n",
             FP.to_uppercase()
         )
@@ -818,7 +821,8 @@ mod tests {
         let l = ServerList::parse(&list_text()).unwrap();
         assert_eq!(l.servers.len(), 2);
         let eu = l.pick(Some("eu1")).unwrap();
-        assert_eq!(eu.address, "realm.example:6112");
+        assert_eq!(eu.game, "d2gamma");
+        assert_eq!(eu.address, "203.0.113.10:6112");
         assert_eq!(
             eu.trust,
             ServerTrust::Pinned(parse_fingerprint(FP).unwrap())
@@ -894,25 +898,16 @@ mod tests {
         assert_eq!(ServerList::parse("").unwrap(), ServerList::default());
     }
 
-    /// Without the launcher's file the game still knows the D2Gamma server:
-    /// its address, its pinned certificate and this build's version.
+    /// Without `servers.toml`, the built-in list is empty until configured;
+    /// a `servers.toml` file supplies the configured servers.
     #[test]
-    fn without_the_launchers_file_the_builtin_server_is_used() {
+    fn without_the_launchers_file_the_builtin_list_is_empty() {
+        assert!(DEFAULT_SERVER_ADDRESS.is_empty());
         let l = ServerList::load_from(Some(Path::new("no/such/servers.toml"))).unwrap();
         assert_eq!(l, ServerList::builtin());
         assert_eq!(ServerList::load_from(None).unwrap(), l);
-        let s = l.pick(None).unwrap();
-        assert_eq!(s.name, "D2Gamma");
-        assert_eq!(
-            (s.id.as_str(), s.address.as_str()),
-            ("eu1", "realm.example:6112")
-        );
-        assert_eq!(
-            s.trust,
-            ServerTrust::Pinned(parse_fingerprint(DEFAULT_SERVER_CERT).unwrap())
-        );
-        assert_eq!(s.version, crate::launch::VERSION);
-        assert_eq!(s.version, client_info().build);
+        assert!(l.servers.is_empty());
+        assert!(l.pick(None).is_none());
         // The launcher's file, when there is one, replaces it.
         let dir = std::env::temp_dir().join(format!("d2-servers-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -921,6 +916,11 @@ mod tests {
         let from_file = ServerList::load_from(Some(&file)).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(from_file, ServerList::parse(&list_text()).unwrap());
+        let eu = from_file.pick(None).unwrap();
+        assert_eq!(
+            (eu.id.as_str(), eu.address.as_str()),
+            ("eu1", "203.0.113.10:6112")
+        );
     }
 
     #[test]
@@ -951,7 +951,7 @@ mod tests {
         let me = client_info();
         assert_eq!(me.build, crate::launch::VERSION);
         assert_eq!(me.tick_rate, TickRate::GAME.hz());
-        assert_eq!(me.game, "d2rust");
+        assert_eq!(me.game, "d2gamma");
         assert!(me.mod_identity.is_none());
     }
 

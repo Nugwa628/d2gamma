@@ -61,11 +61,11 @@ fn a_split_setup_announces_its_game_servers() {
     }
 }
 
-/// Until `d2rust-node` exists the setup is "not built yet": every v2
+/// Until `d2gamma-node` exists the setup is "not built yet": every v2
 /// scenario is then pending, not failed.
 #[test]
 fn a_missing_game_server_program_is_not_built_yet() {
-    let t = setup(Setup::Split(2), work("nowhere").join("d2rust-node"));
+    let t = setup(Setup::Split(2), work("nowhere").join("d2gamma-node"));
     match runner::probe(&t, work("probe-missing")) {
         Probe::NotServing(why) => assert!(why.contains("not built yet"), "{why}"),
         p => panic!("{p:?}"),

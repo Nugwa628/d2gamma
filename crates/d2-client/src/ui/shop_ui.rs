@@ -6,7 +6,7 @@
 //! messages.
 //!
 //! The shop opens when the NPC menu's Trade / Gamble choice is made (the next
-//! poll calls [`OriginalUi::open_shop`]) or, D2RUST's own, when a trade's store
+//! poll calls [`OriginalUi::open_shop`]) or, D2Gamma's own, when a trade's store
 //! items arrive for the trader nearest to the local player. It is the full-slot
 //! ui 0x0C: ui 1 stays off and the root draws the inventory family under it; ui
 //! 8 stays on. Its close is the interaction's end (C→S
@@ -21,29 +21,28 @@
 //! carries the item's stat 72. Action buttons stay down until clicked again;
 //! repair all acts on the release over its pressed button.
 //!
-//! D2RUST's own, unverified (preview fills):
-//! - the store grid (10 × 10 cells of 29 px) at (`sx` + 15, `H` + `sy` −
-//!   400) with the store items packed row by row (the server's cells and the
-//!   NPC's `inventory.bin` record are q-fix-seam-store-grid);
-//! - the buy price shown is published by the server host
-//!   ([`ShopPrices`]); the sell and repair prices are not computed
-//!   (the client's sell and repair cost is open);
-//! - a click on one of the player's items is a shop click only with the
-//!   repair button down (when the player grid hands clicks on is not
-//!   known); the sellable and repairable tests and the `items.txt` byte
-//!   +0x1A5 are not read (the server checks);
+//! D2Gamma's own, unverified (preview fills):
+//! - the store grid (10 × 10 cells of 29 px) places items at the server's cells
+//!   (`inventory.bin` Monster record 5 / 21);
+//! - buy prices come from [`ShopPrices`]; sell and repair prices use
+//!   `PriceTables` (`d2_sim::world::vendors::price::cost`) with a [`ShopPrices`]
+//!   fallback for synthetic tests;
 //! - Close acts on the press (the release is not settled);
 //! - the time of the transaction rules is the bridge frame × 40 ms (+ 60 s).
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::{OriginalUi, SharedRef};
+use crate::app::shop_prices::{self, PriceTables};
 use crate::bridge::items::{self, ItemView};
-use crate::bridge::world::{ClientWorld, MONSTER};
+use crate::bridge::world::{ClientWorld, UnitKey, MONSTER};
 use crate::ui::draw::UiDrawSink;
 use crate::ui::geom::{Point, Rect};
 use crate::ui::inv_grid::GridRecord;
+use crate::ui::item_tip::TipLine;
+use crate::ui::item_tip_build::{tid, PriceText, TipCtx};
 use crate::ui::panel::StringLookup;
 use crate::ui::panel::{ClientIntent, Panel, PanelId, UiCtx, UiEvent, UiResponse, WidgetId};
 use crate::ui::panels::menu_box::MenuBox;
@@ -58,8 +57,20 @@ use crate::ui::panels::{cel, text, utf16, PanelOutput, TextMeasure};
 use crate::ui::root::UiRoot;
 use crate::ui::states::id;
 use crate::ui::PointerButton;
+use d2_sim::world::vendors::{price, trade, tx};
 
 pub use d2_server::rest::{ShopPrices, REPAIR_ALL_KEY};
+
+#[derive(Clone, Default)]
+struct PriceTablesSlot(Option<Arc<PriceTables>>);
+
+impl std::fmt::Debug for PriceTablesSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("PriceTablesSlot")
+            .field(&self.0.is_some())
+            .finish()
+    }
+}
 
 /// The trade the shop panel is up for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,10 +93,10 @@ pub struct ShopState {
     /// The pressed action button (state 1), by index.
     pressed: Option<usize>,
     prices: ShopPrices,
-    /// The window is a gamble window (the menu chose Gamble).
+    price_tables: PriceTablesSlot,
     gamble: bool,
-    /// The repair button is down: the next click on one of the player's items
-    /// repairs it (D2RUST's own; unverified).
+    buy_mode: bool,
+    sell_mode: bool,
     repair_mode: bool,
     /// A shop closed since the last Trade / Gamble choice: a late store
     /// record (a sold item's copy) opens nothing until the next choice.
@@ -116,6 +127,35 @@ impl ShopState {
     /// The single-item repair button is down.
     pub fn repair_mode(&self) -> bool {
         self.repair_mode
+    }
+
+    pub fn sell_mode(&self) -> bool {
+        self.sell_mode
+    }
+
+    pub fn buy_mode(&self) -> bool {
+        self.buy_mode
+    }
+
+    pub(super) fn item_price(
+        &self,
+        world: &ClientWorld,
+        npc_class: u32,
+        key: UnitKey,
+        tx_kind: u32,
+        quest: Option<&[u8; 96]>,
+    ) -> Option<u32> {
+        if let Some(t) = self.price_tables.0.as_deref() {
+            let npc = u16::try_from(npc_class).ok()?;
+            let ctx = shop_prices::price_ctx(t, world, npc, quest)?;
+            let item = shop_prices::price_item(t, world, key)?;
+            if tx_kind == tx::REPAIR && !trade::needs_repair(&t.vendors, &item) {
+                return None;
+            }
+            let c = price::cost(&t.vendors, &ctx, Some(&item), tx_kind).ok()?;
+            return u32::try_from(c).ok();
+        }
+        self.prices.get(key.guid)
     }
 
     /// The window is a gamble window.
@@ -414,7 +454,7 @@ impl ShopUi {
             item_found: item.is_some() || repair_all,
             item_mode: mode,
             durability,
-            // D2RUST's own: the `items.txt` byte +0x1A5 is not in the client
+            // D2Gamma's own: the `items.txt` byte +0x1A5 is not in the client
             // tables yet; the server reads the bit.
             item_flag_1a5: false,
             item_is_cursor: item.is_some_and(|it| it.mode == items::mode::CURSOR),
@@ -426,7 +466,7 @@ impl ShopUi {
                 guid,
                 class,
                 at_location_4: false,
-                // D2RUST's own: the sellable and repairable tests are not
+                // D2Gamma's own: the sellable and repairable tests are not
                 // modelled; the server checks the sell and the repair.
                 sellable: true,
                 repairable: true,
@@ -440,7 +480,27 @@ impl ShopUi {
             send_facts: send,
         };
         let prices = st.prices.clone();
-        let price = move |_t: u8| prices.get(guid).unwrap_or(0);
+        let tables = st.price_tables.0.clone();
+        let quest = sh.client_quest;
+        let item_key = item.map(|it| it.key);
+        let npc_class = open.npc_class;
+        let price = move |t: u8| -> u32 {
+            if let (Some(pt), Some(k)) = (tables.as_deref(), item_key) {
+                if let (Ok(npc), Some(it)) = (
+                    u16::try_from(npc_class),
+                    shop_prices::price_item(pt, world, k),
+                ) {
+                    if let Some(ctx) = shop_prices::price_ctx(pt, world, npc, Some(&quest)) {
+                        if let Ok(c) = price::cost(&pt.vendors, &ctx, Some(&it), u32::from(t)) {
+                            if let Ok(v) = u32::try_from(c) {
+                                return v;
+                            }
+                        }
+                    }
+                }
+            }
+            prices.get(guid).unwrap_or(0)
+        };
         let env = ClickEnv {
             cursor_item: items::cursor_item(world).is_some(),
             // A gamble buy sends transaction 2: the handlers at
@@ -456,10 +516,6 @@ impl ShopUi {
         }
     }
 
-    /// A left press on one of the player's items while the shop is up: the
-    /// grid / body-location click:
-    /// repair through the confirm dialog. Returns whether the press was
-    /// taken (repair button down, no cursor item, an item under it).
     pub(super) fn player_item_click(
         sh: &mut super::Shared,
         st: &mut ShopState,
@@ -467,11 +523,10 @@ impl ShopUi {
         strings: &dyn StringLookup,
         item: Option<&ItemView>,
     ) -> bool {
-        // D2RUST's own until the player-grid shop handler is specified
-        // (the shop's callers are known, not when the grid hands a
-        // click on): only the down repair button turns a click on one of
-        // the player's items into the click; else the item is lifted.
-        let Some(open) = st.open.filter(|_| st.repair_mode) else {
+        let Some(open) = st
+            .open
+            .filter(|o| st.repair_mode || st.sell_mode || IDENTIFY_CLASSES.contains(&o.npc_class))
+        else {
             return false;
         };
         let Some(it) = item.filter(|_| items::cursor_item(world).is_none()) else {
@@ -491,35 +546,111 @@ impl ShopUi {
 /// inputs): the inventory mode, a store item (owner flag 0), the
 /// gamble store and the price text `Cost: ` + the price (gold fails).
 ///
-/// D2RUST's own, unverified: the inventory mode is 4 while the repair button is
+/// D2Gamma's own, unverified: the inventory mode is 4 while the repair button is
 /// on (the repair mode), else 1 (the idle trade mode); the other buttons'
 /// modes are not known. A store item without a price yet fails.
 fn store_tip_ctx<'a>(
-    base: crate::ui::item_tip_build::TipCtx<'a>,
+    base: TipCtx<'a>,
     st: &ShopState,
     guid: u32,
     code: Option<[u8; 4]>,
-) -> crate::ui::item_tip_build::TipCtx<'a> {
-    use crate::ui::item_tip_build::PriceText;
+) -> TipCtx<'a> {
     let gold = code.is_some_and(|c| &c == b"gld ");
     let price = match st.prices.get(guid) {
         Some(p) if !gold => PriceText::Price {
-            label: crate::ui::item_tip_build::tid::COST,
+            label: tid::COST,
             price: p as i32,
         },
         _ => PriceText::Fail,
     };
-    crate::ui::item_tip_build::TipCtx {
-        mode: if st.repair_mode { 4 } else { 1 },
+    TipCtx {
+        mode: if st.repair_mode {
+            4
+        } else if st.sell_mode {
+            3
+        } else if st.buy_mode {
+            2
+        } else {
+            1
+        },
         own_item: false,
-        // The gamble flag of the item tip inputs: always 0.
         gamble: false,
         price,
         ..base
     }
 }
 
-/// The item's name: the first line of its tip (D2RUST's own until the
+pub(super) fn player_tip_lines(
+    sh: &super::Shared,
+    st: &ShopState,
+    world: &ClientWorld,
+    it: &ItemView,
+) -> Option<Vec<TipLine>> {
+    if items::cursor_item(world).is_some() {
+        return None;
+    }
+    let open = st.open?;
+    let tips = sh.items.tips.as_ref()?;
+    let bits = crate::ui::item_tip_world::model_bits(tips, world, it.key)?;
+    let me = crate::ui::item_tip_world::WorldUnit::local(world)
+        .map(|u| u.with_skills(sh.char_tables.desc.skills.as_deref()));
+    let base = crate::ui::item_tip_world::hover_ctx(tips, world, me.as_ref(), it);
+    let gold = it.code.is_some_and(|c| &c == b"gld ");
+    let price = if gold {
+        PriceText::Fail
+    } else if st.repair_mode {
+        if bits.flags & crate::ui::item_tip_build::flag::IDENTIFIED == 0 {
+            PriceText::RepairUnidentified
+        } else {
+            match st.item_price(
+                world,
+                open.npc_class,
+                it.key,
+                tx::REPAIR,
+                Some(&sh.client_quest),
+            ) {
+                Some(p) if p > 0 => PriceText::Price {
+                    label: tid::REPAIR_COST,
+                    price: p as i32,
+                },
+                _ => PriceText::Fail,
+            }
+        }
+    } else {
+        match st.item_price(
+            world,
+            open.npc_class,
+            it.key,
+            tx::SELL,
+            Some(&sh.client_quest),
+        ) {
+            Some(p) => PriceText::Price {
+                label: tid::SELL,
+                price: p as i32,
+            },
+            None => PriceText::Fail,
+        }
+    };
+    let tc = TipCtx {
+        mode: if st.repair_mode {
+            4
+        } else if st.sell_mode {
+            3
+        } else if st.buy_mode {
+            2
+        } else {
+            1
+        },
+        own_item: true,
+        gamble: false,
+        price,
+        ..base
+    };
+    let lines = tips.tip_lines_of(&bits, &tc);
+    (!lines.is_empty()).then_some(lines)
+}
+
+/// The item's name: the first line of its tip (D2Gamma's own until the
 /// tip builder names it).
 fn item_name(sh: &super::Shared, world: &ClientWorld, it: &ItemView) -> Option<Vec<u16>> {
     let tips = sh.items.tips.as_ref()?;
@@ -548,7 +679,8 @@ pub(super) fn draw_hover_tip(
     let tip = hovered.as_ref().and_then(|it| {
         let tips = sh.items.tips.as_ref()?;
         let stream = crate::bridge::items::stream(ctx.world, it.key)?;
-        let me = crate::ui::item_tip_world::WorldUnit::local(ctx.world);
+        let me = crate::ui::item_tip_world::WorldUnit::local(ctx.world)
+            .map(|u| u.with_skills(sh.char_tables.desc.skills.as_deref()));
         let base = crate::ui::item_tip_world::hover_ctx(tips, ctx.world, me.as_ref(), it);
         let tc = store_tip_ctx(base, st, it.key.guid, it.code);
         let lines = tips.tip_lines(stream, &tc);
@@ -624,6 +756,20 @@ impl Panel for ShopUi {
                 tab_rect(&s, i),
             ));
         }
+        let n_btns = panel.buttons.len();
+        if (1..=4).contains(&n_btns) {
+            let xs = crate::ui::panels::shop::BUTTON_X[n_btns - 1];
+            let recs = shop_button_records(open.npc_class);
+            let y = s.h + s.sy() - 109;
+            for (i, rec) in recs.iter().enumerate() {
+                if rec.enabled {
+                    out.push(crate::ui::ui_ids::UiElement::new(
+                        format!("shop.button({i})"),
+                        Rect::new(s.sx() + xs[i], y, BUTTON_W as u16, 44),
+                    ));
+                }
+            }
+        }
         out
     }
 
@@ -685,7 +831,7 @@ impl Panel for ShopUi {
             .get_id(crate::ui::panels::inv_gold::STR_STASH)
             .filter(|_| sh.fonts.is_some());
         crate::ui::panels::inv_gold::draw_shop_gold(&env, gold, label, out);
-        // The repair-all total above the button bar (D2RUST's own).
+        // The repair-all total above the button bar (D2Gamma's own).
         if let (true, Some(_)) = (REPAIR_CLASSES.contains(&open.npc_class), &sh.fonts) {
             if let Some(total) = st.prices.get(REPAIR_ALL_KEY).filter(|&t| t > 0) {
                 out.push(text(
@@ -765,18 +911,46 @@ impl Panel for ShopUi {
                         let was = st.pressed == Some(i);
                         st.pressed = (!was).then_some(i);
                         match rec.base_frame {
+                            // Buy cursor mode.
+                            2 => {
+                                st.buy_mode = !was;
+                                st.sell_mode = false;
+                                st.repair_mode = false;
+                            }
+                            // Sell cursor mode.
+                            4 => {
+                                st.sell_mode = !was;
+                                st.buy_mode = false;
+                                st.repair_mode = false;
+                            }
                             // Close (record 3 of the other traders).
-                            10 => sh.outputs.push(PanelOutput::SetUi {
-                                ui: id::NPC_SHOP,
-                                mode: 1,
-                                jump: false,
-                            }),
+                            10 => {
+                                st.buy_mode = false;
+                                st.sell_mode = false;
+                                st.repair_mode = false;
+                                sh.outputs.push(PanelOutput::SetUi {
+                                    ui: id::NPC_SHOP,
+                                    mode: 1,
+                                    jump: false,
+                                });
+                            }
                             // Repair one item: the button is the mode.
-                            6 => st.repair_mode = !was,
-                            // Repair all: pressed here, sent on the
-                            // release (above).
-                            18 => st.repair_mode = false,
-                            _ => st.repair_mode = false,
+                            6 => {
+                                st.repair_mode = !was;
+                                st.buy_mode = false;
+                                st.sell_mode = false;
+                            }
+                            // Repair all: pressed here, sent on the release (above).
+                            18 => {
+                                st.buy_mode = false;
+                                st.sell_mode = false;
+                                st.repair_mode = false;
+                            }
+                            _ => {
+                                st.buy_mode = false;
+                                st.sell_mode = false;
+                                st.repair_mode = false;
+                            }
                         }
                     }
                     return UiResponse::Consumed;
@@ -837,6 +1011,8 @@ impl OriginalUi {
             st.confirm = None;
             st.note = false;
             st.pressed = None;
+            st.buy_mode = false;
+            st.sell_mode = false;
             st.repair_mode = false;
             st.closed = false;
             // The start page of the class.
@@ -844,7 +1020,7 @@ impl OriginalUi {
         }
         // The shop is the full-slot ui 0x0C;
         // it draws the inventory family itself (ui 1 stays off, ui 8 on).
-        // D2RUST's own: a refused open (the gate) leaves the shop state up
+        // D2Gamma's own: a refused open (the gate) leaves the shop state up
         // and `shop_poll` closes it again.
         self.shared.borrow_mut().items.store_npc = Some(npc_guid);
         let _ = self.set_ui(u32::from(id::NPC_SHOP), 0, false);
@@ -853,6 +1029,10 @@ impl OriginalUi {
     /// The prices the server host publishes ([`ShopPrices`]).
     pub fn set_shop_prices(&mut self, prices: ShopPrices) {
         self.shop.borrow_mut().prices = prices;
+    }
+
+    pub fn set_price_tables(&mut self, tables: Arc<PriceTables>) {
+        self.shop.borrow_mut().price_tables = PriceTablesSlot(Some(tables));
     }
 
     /// The shop state (tests).
@@ -892,7 +1072,8 @@ impl OriginalUi {
         let Some(stream) = items::stream(world, it.key) else {
             return Vec::new();
         };
-        let me = crate::ui::item_tip_world::WorldUnit::local(world);
+        let me = crate::ui::item_tip_world::WorldUnit::local(world)
+            .map(|u| u.with_skills(sh.char_tables.desc.skills.as_deref()));
         let base = crate::ui::item_tip_world::hover_ctx(tips, world, me.as_ref(), &it);
         let tc = store_tip_ctx(base, &st, guid, it.code);
         tips.tip_lines(stream, &tc)
@@ -954,10 +1135,10 @@ impl OriginalUi {
     }
 
     /// Per frame: opens the shop when a trade's store items arrived (for
-    /// the trader nearest to the local player, D2RUST's own) and ends the
+    /// the trader nearest to the local player, D2Gamma's own) and ends the
     /// interaction (C→S 0x30) when the shop's UI state went off.
     pub fn shop_poll(&mut self, world: &ClientWorld, root: &mut UiRoot) {
-        // D2RUST's own, unverified: the Trade / Gamble choice opens the shop at
+        // D2Gamma's own, unverified: the Trade / Gamble choice opens the shop at
         // once, so its close ends the interaction (C→S 0x30) even when no store
         // item arrives.
         let request = self.npcm.borrow_mut().shop_request.take();
@@ -980,7 +1161,7 @@ impl OriginalUi {
             if open.is_none() {
                 // The trader the menu chose, else the nearest one (the
                 // model's local position is the last placement, not the
-                // predicted walk: D2RUST's own, unverified).
+                // predicted walk: D2Gamma's own, unverified).
                 let chosen = self.npcm.borrow_mut().shop_for.take();
                 if let Some((guid, class, floor)) = chosen {
                     self.open_shop(guid, class);
@@ -1002,6 +1183,8 @@ impl OriginalUi {
                 let mut st = self.shop.borrow_mut();
                 st.open = None;
                 self.shared.borrow_mut().items.store_npc = None;
+                st.buy_mode = false;
+                st.sell_mode = false;
                 st.repair_mode = false;
                 st.floor = world.store_serial;
                 st.closed = true;

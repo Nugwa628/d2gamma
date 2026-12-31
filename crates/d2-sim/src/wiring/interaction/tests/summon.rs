@@ -468,7 +468,7 @@ fn a_mod_hears_of_a_summoned_pet() {
     fx.assert_clean();
 }
 
-/// Without a pet hook a mod game's summon is D2RUST's.
+/// Without a pet hook a mod game's summon is D2Gamma's.
 #[test]
 fn a_summon_is_unchanged_without_the_pet_hook() {
     let run = |modded: bool| {
@@ -512,7 +512,7 @@ fn a_mod_game_is_told_of_each_listed_summon() {
     cast(&mut fx, p, (12, 10));
     let m = fx.game.lists.units_of_type(UnitType::Monster);
     assert_eq!(*log.0.lock().unwrap(), [(p, m[0], 2)]);
-    // The summon itself is D2RUST's own: listed and announced as before.
+    // The summon itself is D2Gamma's own: listed and announced as before.
     let guid = fx.sim.sys.units.get(m[0]).unwrap().guid;
     assert_eq!(pets(&fx, p), vec![guid as i32]);
     assert_eq!(pet_msgs(&mut fx), vec![(1, 2, guid)]);

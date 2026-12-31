@@ -101,6 +101,13 @@ pub(super) fn install_with(
             }
         }
     }
+    for class in [r"chars\C0", r"chars\C1", r"chars\C6"] {
+        let modes = ["TN", "NU", "TW", "WL", "RN", "A1"];
+        crate::app_support::add_cofs(&mut data.stored, class, &modes);
+    }
+    for monster in [r"monsters\be", r"monsters\ke"] {
+        crate::app_support::add_cofs(&mut data.stored, monster, &["NU", "WL"]);
+    }
     let skills = data.tables.files.get_mut("skills.txt").unwrap();
     let set =
         |rows: &mut Vec<Vec<String>>, column: usize, value: &str| rows[2][column] = value.into();

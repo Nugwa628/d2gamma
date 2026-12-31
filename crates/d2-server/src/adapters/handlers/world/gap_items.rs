@@ -34,7 +34,7 @@ impl<R, S> WiredWorld<R, S> {
     /// The block of the player's hireling node (type 7) whose
     /// row is found: seed and name of the node, the name index relative
     /// to the row's `NameFirst`, experience from the unit's stat 13 (0
-    /// without a unit). `None`: no node or no row. D2RUST's own, unverified
+    /// without a unit). `None`: no node or no row. D2Gamma's own, unverified
     /// Field by field as [`HirelingBlock`].
     pub fn hireling_block<D: ActionEvents>(
         &self,

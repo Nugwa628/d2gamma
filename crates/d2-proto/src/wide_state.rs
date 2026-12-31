@@ -1,7 +1,7 @@
 //! The wide state message: a unit's state change for a state id past the
 //! byte the state messages carry.
 //!
-//! D2RUST's state messages (S→C 0xA7 DelayedState, 0xA8 SetState, 0xA9
+//! D2Gamma's state messages (S→C 0xA7 DelayedState, 0xA8 SetState, 0xA9
 //! EndState, 0xAA AddUnit) name a state in one byte, and its own tables
 //! have at most 255 states. A mod game's `states` table may have more
 //! (`d2_data::bin::DataRules::Mod`): a state whose id doesn't fit a byte
@@ -16,9 +16,9 @@
 //!   unit's stack count of a state that has stacks (the mod kit's
 //!   `states.toml`), as a u16 after the header ([`stacks`], [`STACKS_SIZE`]).
 //!
-//! The id is valid only on a mod game's wire ([`Wire::Mod`]). On D2RUST's
+//! The id is valid only on a mod game's wire ([`Wire::Mod`]). On D2Gamma's
 //! own wire ([`Wire::Original`]) it is refused like an unknown id, and
-//! D2RUST never sends it: its states all fit a byte.
+//! D2Gamma never sends it: its states all fit a byte.
 
 use crate::envelope::Wire;
 

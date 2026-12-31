@@ -1,7 +1,7 @@
 //! [`crate::rules::SkillHost`] on the skill use view: the world a mod
 //! game's skill bodies are handed (MS1). The base reads here; each part
 //! of [`crate::rules::skill_host`] in its own file, over the same real
-//! units, stat lists, rooms, tables and combat code D2RUST's own skill
+//! units, stat lists, rooms, tables and combat code D2Gamma's own skill
 //! bodies use.
 
 use crate::rng::Seed;

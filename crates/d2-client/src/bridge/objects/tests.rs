@@ -757,7 +757,11 @@ fn generic_step_mode_1_turns_into_mode_2_after_the_clamp() {
         unit,
         bits: 0x10_0000
     })));
-    assert!(out.contains(&Output::ObjectFx(ObjFx::Parm7Sound { unit, id: 0x153 })));
+    assert!(out.contains(&Output::ObjectFx(ObjFx::SpawnCritters {
+        unit,
+        class: 0x153,
+        count: 4
+    })));
     assert!(out.contains(&Output::ObjectFx(ObjFx::Light {
         unit,
         lit: 5,
@@ -1158,9 +1162,8 @@ fn refresh_in_a_mode_without_graphics_is_fatal() {
 }
 
 /// The object step's speed is per base-rate tick: an animated object
-/// (a torch) and a door play the same real time at 25 Hz and at the
-/// game's 60 Hz (F5: at 60 Hz the base speed was added every tick, 2.4×
-/// too fast).
+/// (a torch) and a door play the same real time at 25 Hz and at 60 Hz (F5:
+/// at 60 Hz the base speed was added every tick, 2.4× too fast).
 #[test]
 fn objects_and_doors_animate_in_real_time_at_every_rate() {
     for hz in [25u32, 60] {

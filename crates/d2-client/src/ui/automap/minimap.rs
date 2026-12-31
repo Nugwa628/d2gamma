@@ -1,4 +1,4 @@
-// D2RUST's own: the minimap widget's picture and place (Display v3 H10).
+// D2Gamma's own: the minimap widget's picture and place (Display v3 H10).
 //! The minimap: the current automap layer around the local player, always
 //! on in the top-right corner of the world (`[hud] minimap`,
 //! `minimap_size`, `minimap_opacity`). This module is its plain-Rust half:

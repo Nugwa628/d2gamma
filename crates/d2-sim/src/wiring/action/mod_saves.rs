@@ -1,7 +1,7 @@
 //! The action wiring's side of a mod game's save hooks
 //! ([`crate::rules::SaveHooks`]): the hooks act on the game through the
 //! same [`CombatView`] host as the event hooks. Without save hooks (every
-//! D2RUST game) nothing is asked: one check of the ruleset.
+//! D2Gamma game) nothing is asked: one check of the ruleset.
 
 use crate::game::Game;
 use crate::rules::ModSection;
@@ -117,7 +117,7 @@ mod tests {
         assert_eq!(*hooks.loaded.lock().unwrap(), [(p.0, want)]);
     }
 
-    /// D2RUST's own rules (and a mod without save hooks) ask nothing: no
+    /// D2Gamma's own rules (and a mod without save hooks) ask nothing: no
     /// sections, so a save keeps the ones it was loaded with.
     #[test]
     fn without_save_hooks_nothing_is_asked() {

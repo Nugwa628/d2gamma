@@ -35,7 +35,7 @@ pub const UNIT_FLAG_200: u32 = 0x200;
 /// Unit type 0 (player).
 pub const TYPE_PLAYER: u8 = 0;
 
-/// The base game's fatal asserts on these paths; D2RUST returns them as
+/// The base game's fatal asserts on these paths; D2Gamma returns them as
 /// errors instead of exiting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EquipFatal {
@@ -363,7 +363,7 @@ pub fn inventory_pass<W: EquipWorld + ?Sized>(w: &mut W, u: UnitId, send: bool) 
         }
     }
     // Step 4: switch on, until a sweep changes nothing.
-    // D2RUST's own guard: every sweep that changes something links an item,
+    // D2Gamma's own guard: every sweep that changes something links an item,
     // so a world whose stat link never sticks would spin forever; at
     // most one sweep per body location can change anything.
     for _ in 0..=body::GLOVES {

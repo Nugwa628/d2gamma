@@ -104,7 +104,7 @@ const ACT3_SAVE: &[&str] = &[
 /// as `play --save` does.
 fn act3_character(quests: &str) -> single_player::Character {
     let dir = std::env::temp_dir().join(format!(
-        "d2rust-play-act3-{}-{}",
+        "d2gamma-play-act3-{}-{}",
         std::process::id(),
         std::thread::current()
             .name()
@@ -305,7 +305,7 @@ impl Play {
             .predict
             .position()?;
         let cam = Camera::new(
-            FrameSize::D2RUST,
+            FrameSize::D2GAMMA,
             OpenMode::NONE,
             moving_to_client(at.0, at.1),
             (0, 0),
@@ -573,7 +573,7 @@ impl Play {
     /// (C→S 0x0D) on it until it dies, up to 40. Each cast runs to its
     /// end (the player leaves the cast mode, `PlrMode` 10) before the
     /// next is sent: a cast lasts its frames of game time, longer than a
-    /// fixed step at 60 Hz.
+    /// fixed step.
     fn cast_until_dead(&mut self, guid: u32) {
         /// `PlrMode` 10, the cast.
         const CAST: u32 = 10;

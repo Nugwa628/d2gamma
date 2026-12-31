@@ -1,0 +1,24 @@
+scenario 2
+tick_rate 25
+# BUG-203: coming back to one's own body leaves the client's player alive, placed and dressed.
+name bug-203-back-to-the-body
+seed 1234
+end 480
+allow stuck
+char class 4
+char level 10
+char area 0 2
+at 1 dev item cap
+at 2 msg RemoveItemFromBuffer item=@4:306
+at 5 msg EquipItem item=@4:306 bodyloc=1
+at 10 poke pos @player @x+40 @y+20 free
+at 15 dev spawn fallen 4
+at 16 poke stat @player 6 0 256
+at 16 poke stat @player 7 0 256
+at 300 check player.mode == dead
+at 302 msg Resurrect
+at 340 dev god on
+at 340 check player.area == 1
+at 360 poke warp 2
+at 450 check client.player.pos.0 != 0
+at 450 check client.player.mode == 1

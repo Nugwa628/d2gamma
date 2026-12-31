@@ -186,6 +186,42 @@ fn second_hp1_extends_the_list() {
     assert_eq!(w.stats.unit_total(pu, 74, 0), (60 * 100 + 11520) / 292);
 }
 
+/// A potion heals the same amount in the same time at every rate: its stat
+/// is an amount per base tick, for one potion and for one drunk on top of
+/// another.
+#[test]
+fn a_potion_heals_the_same_at_every_rate() {
+    use crate::tick::TickRate;
+    use crate::wiring::inventory::potion::STATE_HEALTHPOT;
+    for hz in [25, 50, 60, 144] {
+        let rate = TickRate::new(hz).unwrap();
+        let mut w = World::new();
+        w.game.tick_rate = rate;
+        let pu = amazon(&mut w);
+        w.set_stat(pu, 7, 5000 << 8);
+        let a = belted(&mut w, HP1);
+        let b = belted(&mut w, HP1);
+        let f0 = w.game.frame;
+        assert_eq!(w.handle(&msg(0x26, &[a, 0, 0])), Ok(0));
+        assert_eq!(w.stats.unit_total(pu, 74, 0), 60, "{hz} Hz");
+        for _ in 0..rate.ticks(92) {
+            w.game.frame += 1;
+            w.regen_tick();
+        }
+        assert_eq!(w.handle(&msg(0x26, &[b, 0, 0])), Ok(0));
+        assert_eq!(w.stats.unit_total(pu, 74, 0), 60, "{hz} Hz, extended");
+        let list = w.stats.list_by_state_flags(pu, STATE_HEALTHPOT, 0).unwrap();
+        let end = w.stats.expire(list);
+        assert_eq!(end, f0 + 2 * rate.ticks(192), "{hz} Hz");
+        while w.game.frame < end {
+            w.game.frame += 1;
+            w.regen_tick();
+        }
+        let healed = w.stats.unit_total(pu, 6, 0) - (10 << 8);
+        assert!((healed - 2 * 11520).abs() <= 60, "{hz} Hz: {healed}");
+    }
+}
+
 /// The vitality draw: with vitality a > 0, two draws on the unit's seed,
 /// first rnd(seed, a), then rnd(seed, 100); if the second is below the
 /// first >> 1, v doubles.

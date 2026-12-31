@@ -76,6 +76,8 @@ pub struct PathState {
     /// The players' position history, written by the placement and the
     /// walk step; read by monster AI.
     pub history: BTreeMap<UnitId, PositionHistory>,
+    /// Last placed point of each player, cleared when event 14 fires.
+    pub last_placed: BTreeMap<UnitId, (i32, i32)>,
     /// The AI's mode request staged for the monster mode set that follows
     /// (the request record's target), taken by
     /// [`ActionHooks::monster_path_setup`](crate::wiring::action::ActionHooks).
@@ -99,6 +101,7 @@ impl PathState {
             records: BTreeMap::new(),
             field: None,
             history: BTreeMap::new(),
+            last_placed: BTreeMap::new(),
             mode_request: None,
             mode_velocity: None,
             setup: BTreeMap::new(),

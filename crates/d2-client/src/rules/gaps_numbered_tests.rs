@@ -21,7 +21,7 @@ fn shake_envelope_is_a_function_of_milliseconds_not_ticks() {
     assert_eq!(s.amplitude(79), Some(79));
     // Both are tick 1 of the client loop (40 ms ticks)...
     assert_eq!(41 / TICK_MS, 79 / TICK_MS);
-    // ...and the D2RUST time base samples one of them per tick.
+    // ...and the D2Gamma time base samples one of them per tick.
     assert_eq!(Shake::time_of(1), 40);
     assert_eq!(s.amplitude(Shake::time_of(1)), Some(40));
     assert_eq!(s.amplitude(Shake::time_of(2)), Some(80));
@@ -32,7 +32,7 @@ fn panel_cull_drops_wall_blocks_inside_the_frame() {
     let player = ClientPos { x: 1000, y: 2000 };
     let cam = |mode| {
         Camera::new(
-            FrameSize::D2RUST,
+            FrameSize::D2GAMMA,
             OpenMode::new(mode).unwrap(),
             player,
             (0, 0),

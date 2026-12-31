@@ -178,7 +178,7 @@ fn calc_formula_links() {
     }
 }
 
-/// calc D2RUST policy 4: each formula cell reports its outcomes; two cells
+/// calc D2Gamma policy 4: each formula cell reports its outcomes; two cells
 /// with an unknown name report it twice.
 #[test]
 fn calc_diagnostics_counted_per_cell() {

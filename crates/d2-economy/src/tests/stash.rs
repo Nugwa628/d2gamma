@@ -387,9 +387,9 @@ fn economies_never_mix() {
     let t = e.take(&hc, &req(1, 4), &chr("Hc", 1), Goods::Gold(50), 9);
     assert_eq!(refused(t), Refusal::ItemNotFound);
     // Another mod is refused outright.
-    let pd2 = Owner::new(1, EconomyKey::new("pd2"));
+    let mod_realm = Owner::new(1, EconomyKey::new("sample-mod"));
     let t = e.put(
-        &pd2,
+        &mod_realm,
         &req(1, 5),
         &chr("Hero", 1),
         PutGoods::Gold(1),
@@ -398,7 +398,7 @@ fn economies_never_mix() {
     );
     assert_eq!(refused(t), Refusal::EconomyMismatch);
     assert_eq!(
-        e.stash_gold(&pd2).unwrap_err().refusal(),
+        e.stash_gold(&mod_realm).unwrap_err().refusal(),
         Some(Refusal::EconomyMismatch)
     );
 }
@@ -407,16 +407,16 @@ fn economies_never_mix() {
 fn one_database_per_mod() {
     let path = temp_db("one_database_per_mod");
     drop(open(&path));
-    let other = Economy::open(&path, "pd2", config()).unwrap_err();
+    let other = Economy::open(&path, "sample-mod", config()).unwrap_err();
     assert!(matches!(other, Error::Db(_)), "{other:?}");
     let data = std::path::Path::new("data");
     assert_eq!(
-        realm_db_path(data, "pd2").unwrap(),
-        data.join("realms").join("pd2").join("realm.sqlite")
+        realm_db_path(data, "sample-mod").unwrap(),
+        data.join("realms").join("sample-mod").join("realm.sqlite")
     );
     assert!(realm_db_path(data, "../x").is_err());
     assert!(realm_db_path(data, "").is_err());
-    assert!(realm_db_path(data, "PD2").is_err());
+    assert!(realm_db_path(data, "SAMPLE-MOD").is_err());
 }
 
 #[test]

@@ -140,7 +140,7 @@ impl Game {
                         self.got[c].push(vec![u8::from(ticked)]);
                     }
                     Packet::Send { .. } => panic!("a server end never sends C→S"),
-                    Packet::Ext { .. } => panic!("D2RUST's own game registers no extension"),
+                    Packet::Ext { .. } => panic!("D2Gamma's own game registers no extension"),
                 }
             }
         }

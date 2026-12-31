@@ -8,7 +8,7 @@
 //! runs in the C monsters' walk ([`c_monsters`]).
 //!
 //! Not run: the level-8 pass (with the level-8 flag set);
-//! D2RUST has no model of that flag.
+//! D2Gamma has no model of that flag.
 
 use d2_sim::rng::Seed;
 
@@ -128,6 +128,103 @@ fn place_critter(w: &mut ClientWorld, inputs: &ModelInputs, room: DrlgRoomId, cl
         // mode 1 NU, first frame, direction).
         super::critter_path::setup(w, inputs, key, id, x, y);
         return;
+    }
+}
+
+/// Spawns up to `count` client-only critters of `class` around `unit`.
+pub fn spawn_around_unit(
+    w: &mut ClientWorld,
+    inputs: &ModelInputs,
+    unit: super::objects::ObjUnit,
+    class: u32,
+    count: u8,
+) {
+    if count == 0 {
+        return;
+    }
+    let Some(row) = inputs
+        .tables
+        .monsters
+        .get(class as usize)
+        .copied()
+        .flatten()
+    else {
+        return;
+    };
+    let size = i32::from(row.size_x);
+    let (cx, cy, mut seed, had_seed) = {
+        let src = if unit.client_only {
+            w.objclient.set_c.get(&unit.key)
+        } else {
+            w.units.get(&unit.key)
+        };
+        let Some(u) = src else {
+            return;
+        };
+        let Some((cx, cy)) = u.position else {
+            return;
+        };
+        match u.seed {
+            Some((lo, hi)) => (i32::from(cx), i32::from(cy), Seed::new(lo, hi), true),
+            None => (
+                i32::from(cx),
+                i32::from(cy),
+                Seed::new(unit.key.guid.max(1), 666),
+                false,
+            ),
+        }
+    };
+    let mut remaining = count;
+    for _ in 0..10 {
+        if remaining == 0 {
+            break;
+        }
+        let x = cx + (seed.step() % 5) as i32 - 2;
+        let y = cy + (seed.step() % 5) as i32 - 2;
+        if x <= 0 || y <= 0 || x > i32::from(u16::MAX) || y > i32::from(u16::MAX) {
+            continue;
+        }
+        let (ux, uy) = (x as u16, y as u16);
+        if w.drlg.is_some() {
+            let Some(r) = w.room_at(ux, uy) else {
+                continue;
+            };
+            let Some(id) = w
+                .drlg
+                .as_ref()
+                .and_then(|d| d.drlg.active_room(r.room))
+                .map(|a| a.id)
+            else {
+                continue;
+            };
+            if super::client_missiles::size_query(w, id, x, y, size, PLACE_MASK) != 0 {
+                continue;
+            }
+            let Some(key) = create_client_unit(w, MONSTER, class, ux, uy) else {
+                continue;
+            };
+            w.room_units
+                .place(super::world::view_key(key), Some(r.room));
+            super::critter_path::setup(w, inputs, key, id, x, y);
+        } else {
+            let Some(key) = create_client_unit(w, MONSTER, class, ux, uy) else {
+                continue;
+            };
+            if let Some(u) = w.objclient.set_c.get_mut(&key) {
+                u.mode = 1;
+            }
+        }
+        remaining -= 1;
+    }
+    if had_seed {
+        let src = if unit.client_only {
+            w.objclient.set_c.get_mut(&unit.key)
+        } else {
+            w.units.get_mut(&unit.key)
+        };
+        if let Some(u) = src {
+            u.seed = Some((seed.lo, seed.hi));
+        }
     }
 }
 

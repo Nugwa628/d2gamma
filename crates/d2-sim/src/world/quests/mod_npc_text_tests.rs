@@ -1,6 +1,6 @@
 //! A mod game's NPC lines ([`crate::world::npc::NpcProvider::chat_text`]),
 //! with a synthetic provider: Warriv greets the player by class after the
-//! quest records' lines. A provider without lines leaves D2RUST's.
+//! quest records' lines. A provider without lines leaves D2Gamma's.
 
 use std::sync::Arc;
 

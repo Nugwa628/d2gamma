@@ -1,8 +1,7 @@
 // The presented picture with the UI drawn at the output resolution
 // (`native_ui.rs`). The picture is scaled exactly as `sharp.wgsl` scales
-// the frame (the same filter function): the frame image itself (the scene, without its UI), or
-// between ticks the smooth camera's world layer (shifted) under its screen
-// layer. The native UI pass's two images are then read at this output
+// the frame (the same filter function): the scene, without its UI. The
+// native UI pass's two images are then read at this output
 // pixel and applied in the palette's own units: `out = picture ·
 // (1 − cover) + add`. Where there is no UI both are zero and the picture
 // passes through unchanged.
@@ -17,24 +16,15 @@ struct Present {
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var frame: texture_2d<f32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(1) var frame_sampler: sampler;
-@group(#{MATERIAL_BIND_GROUP}) @binding(2) var world: texture_2d<f32>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(3) var screen: texture_2d<f32>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(4) var cover: texture_2d<f32>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(5) var add: texture_2d<f32>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(6) var<uniform> present: Present;
-// The world layer's uv origin (xy) and size (zw).
-@group(#{MATERIAL_BIND_GROUP}) @binding(7) var<uniform> world_uv: vec4<f32>;
-// x: 1 shows the world and screen layers, 0 the frame. y: 1 while the
-// post pass runs (`post.rs`): the picture alone, which the pass finishes
-// and lays the UI on. z: an exponent on the picture before the UI is laid
-// on (the realm lobby's picture, `app::lobby_picture`); 0: none.
-@group(#{MATERIAL_BIND_GROUP}) @binding(8) var<uniform> flags: vec4<f32>;
-// The tick before's world layer and its uv origin (xy) and size (zw;
-// zero: no fill). It fills the strip the shifted world layer uncovers.
-@group(#{MATERIAL_BIND_GROUP}) @binding(9) var prev: texture_2d<f32>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(10) var<uniform> prev_uv: vec4<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(2) var cover: texture_2d<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(3) var add: texture_2d<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(4) var<uniform> present: Present;
+// y: 1 while the post pass runs (`post.rs`): the picture alone, which the
+// pass finishes and lays the UI on. z: an exponent on the picture before
+// the UI is laid on (the realm lobby's picture, `app::lobby_picture`); 0:
+// none.
+@group(#{MATERIAL_BIND_GROUP}) @binding(5) var<uniform> flags: vec4<f32>;
 
-// `SOLID_SLACK` in sharp.rs.
 const SOLID_SLACK: f32 = 0.000244140625;
 
 // ---- present filter: the same text in sharp.wgsl and native_ui.wgsl (a sharp.rs test checks).
@@ -252,20 +242,7 @@ fn picture_options(rgb: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
-    var picture: vec3<f32>;
-    if flags.x > 0.5 {
-        let wuv = world_uv.xy + mesh.uv * world_uv.zw;
-        var w: vec4<f32>;
-        if prev_uv.z > 0.0 && (any(wuv < vec2<f32>(0.0)) || any(wuv > vec2<f32>(1.0))) {
-            w = present_sample(prev, prev_uv.xy + mesh.uv * prev_uv.zw);
-        } else {
-            w = present_sample(world, wuv);
-        }
-        let s = present_sample(screen, mesh.uv);
-        picture = s.rgb + w.rgb * (1.0 - s.a);
-    } else {
-        picture = present_sample(frame, mesh.uv).rgb;
-    }
+    var picture = present_sample(frame, mesh.uv).rgb;
     if flags.z > 0.0 {
         picture = pow(max(picture, vec3<f32>(0.0)), vec3<f32>(flags.z));
     }

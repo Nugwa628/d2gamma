@@ -291,7 +291,7 @@ fn obelisk<W: MechWorld>(t: &ObjectTables, w: &mut W, op: &Operate) -> Result<i3
             let guid = w.guid(o);
             w.set_interact(p, unit_type::OBJECT, guid);
             set_mode(t, w, o, op.class, 3, true)?;
-            // Byte 6 is never written in 1.14d (stack contents); D2RUST
+            // Byte 6 is never written in 1.14d (stack contents); D2Gamma
             // sends 0.
             let g = guid.to_le_bytes();
             w.send(p, &[0x58, g[0], g[1], g[2], g[3], 0, 0]);

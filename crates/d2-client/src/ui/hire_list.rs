@@ -7,7 +7,7 @@
 //! NPC's GUID; everything else (offers, gold line, rows, back, choose)
 //! lives here.
 //!
-//! Preview fills (`// D2RUST's own, unverified`): the row's Life and Def
+//! Preview fills (`// D2Gamma's own, unverified`): the row's Life and Def
 //! fields are 0 (no `hireling` stat source in the client), the box uses
 //! plain text rows without the list widget's scroll, and the choose goes
 //! straight to the 0x36 send (the confirm dialog is not built).
@@ -186,12 +186,12 @@ impl HireListUi {
 
     /// The row index at `p`, or `Some(None)` for the Back item. The list
     /// widget (a child of the box) takes the point first; the Back
-    /// item's band is the menu box's (`npc_box`, D2RUST's own hit band).
+    /// item's band is the menu box's (`npc_box`, D2Gamma's own hit band).
     fn row_at(&self, p: Point) -> Option<Option<usize>> {
         let st = self.st.borrow();
         let (pos, list) = hire_geometry(st.screen.0, st.screen.1);
         // Row i's text sits on y = list y + 15 (i + 1): its band is the 15
-        // pixels above (D2RUST's own).
+        // pixels above (D2Gamma's own).
         let k = (p.y - list.1 - 1) / ROW_H;
         let in_list = p.x >= list.0 && p.x < list.0 + HIRE_LIST.0 && p.y > list.1;
         if in_list && (k as usize) < st.offers.len() {
@@ -304,7 +304,7 @@ impl Panel for HireListUi {
             push_menu_draws(bx.draw(&mut spin, &m), st.screen_rect(), self.border, out);
         }
         // The list widget's rows (its scroll and columns are not
-        // drawn: D2RUST's own).
+        // drawn: D2Gamma's own).
         let level = local_level(ctx.world);
         let hovered = ctx.pointer().and_then(|p| self.hovered_row(p));
         if st.offers.is_empty() {
@@ -382,7 +382,7 @@ impl Panel for HireListUi {
         let expansion = ctx.world.expansion != 0;
         // = −1 (no hireling record of the
         // player); the merc state reads 0xFFFF only
-        // (the hireling lookup is not in the client model: D2RUST's own).
+        // (the hireling lookup is not in the client model: D2Gamma's own).
         let me = ctx.world.local().map(|u| u.key);
         let c = hire_choose(&ChooseFacts {
             row,
@@ -507,7 +507,7 @@ mod tests {
     }
 
     // The list opens from the menu's Hire option only (the server's
-    // 0x4F / 0x4E fill it, they no longer open it: D2RUST's own auto-open
+    // 0x4F / 0x4E fill it, they no longer open it: D2Gamma's own auto-open
     // for the nearest seller is gone with the spec NPC menu).
     #[test]
     fn the_hire_option_opens_the_list_and_a_row_sends_0x36() {

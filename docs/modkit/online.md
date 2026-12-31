@@ -49,5 +49,5 @@ consent. The launcher consumes the request and refreshes its offer cache after
 completion/cancellation. Missing configuration makes no request and changes no
 plain-game controls or wire bytes.
 
-The base realm id `d2rust` is reserved, alongside `d2gamma`, so no kit mod
+The base realm id `d2gamma` is reserved so no kit mod
 can share the plain game's economy namespace.

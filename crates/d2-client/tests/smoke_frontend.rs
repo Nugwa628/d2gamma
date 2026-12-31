@@ -543,7 +543,7 @@ fn each_class_is_created_and_starts_the_game() {
 fn esc_options_save_and_exit_then_reload_the_character() {
     let dir = temp_dir("esc");
     let cfg = dir.join("cfg");
-    std::env::set_var("D2RUST_CONFIG_DIR", &cfg);
+    std::env::set_var("D2GAMMA_CONFIG_DIR", &cfg);
     let mut f = Front::open(&dir, Entry::First);
     to_main_menu(&mut f);
     f.click_trigger(Trigger::SinglePlayer);
@@ -896,7 +896,7 @@ fn controls_table_bindings_keep_esc_on_the_game_menu() {
 fn the_esc_menu_pauses_the_single_player_game() {
     let dir = temp_dir("pause");
     let cfg = dir.join("cfg");
-    std::env::set_var("D2RUST_CONFIG_DIR", &cfg);
+    std::env::set_var("D2GAMMA_CONFIG_DIR", &cfg);
     let mut f = Front::open(&dir, Entry::First);
     to_main_menu(&mut f);
     f.click_trigger(Trigger::SinglePlayer);

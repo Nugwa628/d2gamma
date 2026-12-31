@@ -1,4 +1,4 @@
-// D2RUST's own: dev tools.
+// D2Gamma's own: dev tools.
 //! The dev overlay: a panel with the switch states, the replies and a
 //! console line, drawn with Bevy UI nodes over the window (never into the
 //! composed frame). The console ([`Console`]) is plain state;

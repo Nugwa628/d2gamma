@@ -1,4 +1,4 @@
-//! `play --audio-dump FILE` and `d2-client audio-mix`: the D2RUST side of
+//! `play --audio-dump FILE` and `d2-client audio-mix`: the D2Gamma side of
 //! audio-diff. A [`Stepper`] drives an [`AudioEngine`] tick by tick with no
 //! audio device: it presents each sound tick in turn and mixes that tick's
 //! share of output frames ([`FRAMES_PER_TICK`] per 40 ms tick, in
@@ -9,7 +9,7 @@
 //!
 //! `audio-mix` feeds the same stepper with a voice list from outside
 //! (`audio_diff.py` writes it from a reference capture): the captured
-//! samples played through D2RUST's mixer, so the mixed check compares the two
+//! samples played through D2Gamma's mixer, so the mixed check compares the two
 //! voice sets through one mixer.
 
 use std::io::Write;
@@ -28,7 +28,7 @@ use crate::audio::{
 };
 
 /// Dump format.
-pub const DUMP_FORMAT: &str = "d2rust-audio-dump";
+pub const DUMP_FORMAT: &str = "d2gamma-audio-dump";
 pub const DUMP_VERSION: u32 = 1;
 /// Output frames per 40 ms tick at [`OUTPUT_RATE`].
 pub const FRAMES_PER_TICK: u64 = OUTPUT_RATE as u64 * 40 / 1000;
@@ -66,7 +66,7 @@ pub enum Record {
 /// `trunc(−2000 × log10(full / x))` hundredths of a dB, −10,000 at or below
 /// 0.0001, 0 at or above `full − 0.0001` (the device conversion; truncation
 /// measured). The game takes f32 arguments, divides and takes the log on
-/// the x87 stack, stores the product as f32 and the caller truncates it; D2RUST
+/// the x87 stack, stores the product as f32 and the caller truncates it; D2Gamma
 /// does the x87 part in f64 and keeps the f32 store. For every integer `x` of
 /// 255 or 127 the f64, f32-store and all-f32 paths truncate alike.
 pub fn device_db(x: f64, full: f64) -> i32 {
@@ -371,7 +371,7 @@ pub fn parse_voice_list(text: &str, base: &Path) -> Result<Vec<ListVoice>, Strin
     Ok(out)
 }
 
-/// The mixed output of a voice list through D2RUST's mixer with the device
+/// The mixed output of a voice list through D2Gamma's mixer with the device
 /// gain: the `mix` records for ticks `first..= last`.
 pub fn mix_list(voices: &[ListVoice], last: u32) -> Result<Vec<Record>, String> {
     let mut sounds = Vec::new();

@@ -1040,7 +1040,7 @@ mod loopback {
             servers: vec![app_online::ServerEntry {
                 id: "lo".into(),
                 name: "Loopback".into(),
-                game: "d2rust".into(),
+                game: "d2gamma".into(),
                 address: quic.local_addr().unwrap().to_string(),
                 trust: ServerTrust::Pinned(fingerprint(&cert)),
                 version: d2_client::launch::VERSION.into(),

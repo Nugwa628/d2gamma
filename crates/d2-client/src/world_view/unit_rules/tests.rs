@@ -1004,7 +1004,7 @@ fn baked_frames_load_in_play_and_stale_or_missing_packs_play_source_frames() {
     let tables = generator.tables();
 
     // The bake.
-    let dir = std::env::temp_dir().join(format!("d2rust-bake-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("d2gamma-bake-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join(PACKS)).unwrap();
     let baked = source(&[10, 30]);
@@ -1191,7 +1191,7 @@ fn a_facing_between_file_facings_uses_the_source_facing_samples() {
 }
 
 /// F5: the drawn animations of every unit kind advance by speeds stated
-/// per base-rate tick, so at the game's 60 Hz they play the same frames a
+/// per base-rate tick, so at 60 Hz they play the same frames a
 /// second as at 25 Hz (before the fix the local walk, the run and the
 /// tick-clock fallback added the base speed every 60 Hz tick: 2.4× too
 /// fast). Two seconds of draws per mode; the expected count is the

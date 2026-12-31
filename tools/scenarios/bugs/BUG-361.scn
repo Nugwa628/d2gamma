@@ -1,0 +1,16 @@
+scenario 2
+tick_rate 25
+# BUG-361 (gap-23): Telekinesis picks up potions, scrolls, gold, keys, and ammo
+name bug-361-telekinesis
+seed 1234
+end 80
+char class 1
+char level 40
+char area 0 1
+char skill 43 20
+char hand right 43
+at 0 dev god on
+at 2 dev item hp1 ground
+at 20 msg RightSkillOnUnit type=4 id=@4:587
+at 26 check player.mode == cast
+at 60 check ground_item(hp1).code == null

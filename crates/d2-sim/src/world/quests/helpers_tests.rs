@@ -48,6 +48,23 @@ fn free_spot_never_accepts_outside_the_row_room() {
     assert_eq!(free_spot(&mut f, R1, 100, 100, 2, 0, 3), None);
 }
 
+#[test]
+fn free_spot_resolves_corner_shifted_into_neighbor_of_candidate_room() {
+    const R3: RoomId = RoomId(3);
+    let mut f = Fake::new();
+    f.rooms.insert(R1, (7700, 5160, 7740, 5200));
+    f.rooms.insert(R2, (7740, 5120, 7780, 5160));
+    f.rooms.insert(R3, (7780, 5160, 7820, 5200));
+    f.h_room_adj.insert(R1, vec![R2]);
+    f.h_room_adj.insert(R2, vec![R1, R3]);
+    f.h_room_adj.insert(R3, vec![R2]);
+    f.h_free = Some(vec![(7779, 5159)]);
+    assert_eq!(
+        free_spot(&mut f, R1, 7734, 5188, 3, 0x3F11, 100),
+        Some((7780, 5160, R3))
+    );
+}
+
 // Covers: specs/world/quests-helpers.md §2, §edge-cases-original-bugs r3
 #[test]
 fn critical_spawn_ladder() {

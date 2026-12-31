@@ -1,4 +1,4 @@
-// D2RUST's own: a price check's answer, as the window reads it.
+// D2Gamma's own: a price check's answer, as the window reads it.
 //! What the realm answers a price check with (contract 3.4, messages
 //! 0xC8-0xCB): the sales of items like the checked one, as one series per
 //! set of currencies they were paid in. Prices are never converted from

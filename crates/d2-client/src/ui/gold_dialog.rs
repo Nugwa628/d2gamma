@@ -6,7 +6,7 @@
 //! pointer event, every typed character (digits only, the edit box rules)
 //! and every action, so the belt and menu keys do nothing.
 //!
-//! Preview fills, each `// D2RUST's own, unverified` (M22):
+//! Preview fills, each `// D2Gamma's own, unverified` (M22):
 //! - the dialog box art, the spinner and the OK / Cancel art are
 //!   not drawn: the box is tiles of the synthetic fill file (as the Esc
 //!   menu's), the prompt, the value and the two buttons are Font16 text
@@ -260,7 +260,7 @@ impl Panel for GoldDialogUi {
             }));
         };
         // String 4033 `strDropGoldHowMuch`, in English until the string
-        // tables are bound (D2RUST's own, unverified).
+        // tables are bound (D2Gamma's own, unverified).
         line("How much gold", by + 30, COLOR_REST, out);
         line("do you want to drop?", by + 55, COLOR_REST, out);
         let shown = String::from_utf8_lossy(&d.edit.text).into_owned();

@@ -19,10 +19,9 @@ pub struct Extra {
     pub skills: Option<Vec<u8>>,
     /// The three 16-byte waypoint records.
     pub waypoints: Option<[[u8; 16]; 3]>,
-    /// The player's corpse with its items (the one with the highest score is
-    /// saved; this preview has at most the newest per owner). `None`: no
-    /// inventory model; the loaded section passes through. `Some(vec![])`: no
-    /// corpse with items.
+    /// The player's most valuable body with its items. `None`: no inventory
+    /// model; the loaded section passes through. `Some(vec![])`: no body
+    /// with items.
     pub corpses: Option<Vec<Corpse>>,
 }
 
@@ -75,40 +74,40 @@ pub fn read_extra(sim: &mut Sim, player: UnitId) -> Extra {
     }
 }
 
-/// The corpses of `player` that lie dead (mode 17) and hold items, as save
-/// sections. D2RUST's own, unverified: x and y are 0, the value measured for a
-/// corpse saved after a town respawn; the unknown u32 is 0; of several corpses
-/// the newest is kept.
+/// The one body of `player` a save keeps: the one whose items are worth the
+/// most, the newest of equals. x and y are 0: the join lays it down in town.
 fn read_corpses(sim: &mut Sim, player: UnitId) -> Vec<Corpse> {
-    let Some(guid) = sim.events.action.sys.units.get(player).map(|u| u.guid) else {
-        return Vec::new();
-    };
-    let sys = &sim.events.action.sys;
-    let mut mine: Vec<UnitId> = sys
-        .hooks
-        .death
-        .owners
-        .iter()
-        .filter(|&(&c, &o)| o == guid && sys.units.get(c).is_some_and(|r| r.mode == 17))
-        .map(|(&c, _)| c)
-        .collect();
-    mine.sort();
-    let mut out = Vec::new();
-    for c in mine.into_iter().rev() {
-        match sim.world.save_items(&mut sim.game, &mut sim.events, c) {
-            Ok(items) if !items.is_empty() => {
-                out.push(Corpse {
-                    unk: 0,
-                    x: 0,
-                    y: 0,
-                    items,
-                });
-                break;
+    let mut best = None;
+    for body in sim.events.action.bodies_of(player) {
+        let value = sim
+            .world
+            .body_value(&mut sim.game, &mut sim.events, player, body);
+        match value {
+            Ok(Some(v)) if best.is_none_or(|(b, _)| v >= b) => best = Some((v, body)),
+            Ok(_) => {}
+            Err(e) => {
+                let log = &mut sim.events.action.hooks().x.log;
+                log.push(format!("save: body {} has no value: {e}", body.0));
+                best = best.or(Some((0, body)));
             }
-            _ => {}
         }
     }
-    out
+    let Some((_, body)) = best else {
+        return Vec::new();
+    };
+    match sim.world.save_items(&mut sim.game, &mut sim.events, body) {
+        Ok(items) => vec![Corpse {
+            unk: 0,
+            x: 0,
+            y: 0,
+            items,
+        }],
+        Err(e) => {
+            let log = &mut sim.events.action.hooks().x.log;
+            log.push(format!("save: the body is not saved: {e}"));
+            Vec::new()
+        }
+    }
 }
 
 /// `body` with the [`Extra`] laid over it.

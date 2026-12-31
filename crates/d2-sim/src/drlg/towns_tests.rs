@@ -1,5 +1,5 @@
 //! The town levels of a mod game ([`crate::rules::ModRules::town_levels`])
-//! on the rules and the DRLG, against D2RUST's act towns.
+//! on the rules and the DRLG, against D2Gamma's act towns.
 
 use std::sync::Arc;
 
@@ -37,7 +37,7 @@ fn the_rules_hand_out_the_mod_s_towns() {
     assert!(r.is_town(300) && r.is_town(1) && !r.is_town(40));
 }
 
-/// D2RUST's rules (and a mod without towns) keep the five act towns.
+/// D2Gamma's rules (and a mod without towns) keep the five act towns.
 #[test]
 fn original_rules_keep_the_act_towns() {
     #[derive(Debug)]

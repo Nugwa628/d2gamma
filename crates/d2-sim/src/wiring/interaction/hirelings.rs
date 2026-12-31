@@ -23,6 +23,9 @@ use super::NpcRest;
 /// State 7 (`playerbody`): players in it are skipped by the broadcast.
 const STATE_BROADCAST_SKIP: u32 = 7;
 
+/// Monster mode 0, the start of a death.
+const MODE_DEATH: u8 = 0;
+
 /// Umod 19 `hireable`.
 const UMOD_HIREABLE: u8 = 19;
 
@@ -49,11 +52,6 @@ pub trait HirelingRest {
     fn owner(&self, merc: UnitId) -> Option<(u32, u8)>;
     /// Queues the room's removal notice and frees the unit record.
     fn free_unit(&mut self, unit: UnitId);
-    /// Queues the room's removal notice only.
-    fn queue_room_removal(&mut self, unit: UnitId);
-    /// The death mode request on a unit in a room (a monster mode request
-    /// at the unit's death target).
-    fn death_event(&mut self, unit: UnitId);
     /// Dismisses the pet: a kill or death mode request.
     fn dismiss(&mut self, unit: UnitId);
     /// Warps `pet` to `player` (rooms, path).
@@ -311,10 +309,8 @@ impl<H: LifecycleHooks, R: NpcRest + QuestRest + PlayerQuestsRef> HirelingWorld
     /// part first).
     fn free_unit(&mut self, unit: UnitId) {
         self.desk.rest.free_unit(unit);
+        self.queue_room_removal(unit);
         let e = &mut *self.desk.econ;
-        if let Some((ty, guid)) = e.units.get(unit).map(|r| (r.ty as u8, r.guid)) {
-            e.hooks.queue_removal_notice(ty, guid);
-        }
         let mut sim = crate::units::hooks::Sim {
             game: &mut *e.game,
             units: &mut *e.units,
@@ -323,11 +319,17 @@ impl<H: LifecycleHooks, R: NpcRest + QuestRest + PlayerQuestsRef> HirelingWorld
         };
         let _ = crate::units::lifecycle::remove(&mut sim, &mut *e.hooks, unit);
     }
+    /// The room's removal notice; the unit stays.
     fn queue_room_removal(&mut self, unit: UnitId) {
-        self.desk.rest.queue_room_removal(unit);
+        let e = &mut *self.desk.econ;
+        if let Some((ty, guid)) = e.units.get(unit).map(|r| (r.ty as u8, r.guid)) {
+            e.hooks.queue_removal_notice(ty, guid);
+        }
     }
+    /// The death mode on the unit rules ([`Desk::monster_mode`]): the
+    /// hireling falls and stays as a body her owner can have revived.
     fn death_event(&mut self, unit: UnitId) {
-        self.desk.rest.death_event(unit);
+        self.desk.monster_mode(unit, MODE_DEATH);
     }
     /// Cancels the unit's timer events of type `ty` on the game's timer
     /// queue; a = 0: any argument.

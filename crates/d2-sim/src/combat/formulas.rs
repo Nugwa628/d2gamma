@@ -2,8 +2,8 @@
 //! [`crate::rules::FormulaHooks`]): the formula sites in [`super::hit`]
 //! and [`super::damage`] ask the game's hooks first through [`ask`] /
 //! [`ask_shared`], handing them the formula's units as a
-//! [`FormulaHost`] over the combat world. Without hooks (every D2RUST
-//! game) nothing is asked and D2RUST's formula runs.
+//! [`FormulaHost`] over the combat world. Without hooks (every D2Gamma
+//! game) nothing is asked and D2Gamma's formula runs.
 
 use super::CombatWorld;
 use crate::rng::Seed;
@@ -90,7 +90,7 @@ impl<W: CombatWorld> FormulaHost for Host<'_, W> {
 }
 
 /// Asks the game's formula hooks with attacker `a` and defender `d`;
-/// `None` when the game has no hooks or the hook keeps D2RUST's formula.
+/// `None` when the game has no hooks or the hook keeps D2Gamma's formula.
 pub(crate) fn ask<W: CombatWorld, T>(
     w: &mut W,
     a: Option<W::Unit>,

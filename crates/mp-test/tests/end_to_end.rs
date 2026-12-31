@@ -175,7 +175,7 @@ fn the_stand_in_speaks_wire_v4() {
     let hello = ClientHello {
         mod_identity: None,
         protocol: d2_proto::PROTOCOL_VERSION,
-        game: "d2rust".into(),
+        game: "d2gamma".into(),
         build: "0.0.0".into(),
         tick_rate: d2_sim::tick::TickRate::BASE.hz(),
         resume: None,

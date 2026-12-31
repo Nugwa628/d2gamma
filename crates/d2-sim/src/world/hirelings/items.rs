@@ -104,7 +104,7 @@ pub trait HirelingItems {
     fn item_flag_on(&mut self, item: Guid, flag: u32);
     /// The item leaves the unit's inventory (step 4 pass).
     fn leave_inventory(&mut self, unit: Owner, item: Guid);
-    /// A unit call of the step 4 pass, with `arg` (unnamed in D2RUST).
+    /// A unit call of the step 4 pass, with `arg` (unnamed in D2Gamma).
     fn call_00621000(&mut self, unit: Owner, arg: u32);
     /// The player's cursor := `item`, then the cursor update with it;
     /// `None` (a failed duplicate of old): cursor := none, the cursor
@@ -113,7 +113,7 @@ pub trait HirelingItems {
     /// Link `item` back into the unit's inventory at `page` and body
     /// location `loc` (step 4 fail).
     fn put_back(&mut self, unit: Owner, item: Guid, page: u8, loc: u8);
-    /// An item call of the step 4 fail, with `arg` (unnamed in D2RUST).
+    /// An item call of the step 4 fail, with `arg` (unnamed in D2Gamma).
     fn call_00628280(&mut self, item: Guid, arg: u8);
     /// The merc refresh.
     fn refresh_0055c460(&mut self, merc: Owner);

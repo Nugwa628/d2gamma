@@ -375,7 +375,7 @@ pub struct Scenario {
     /// v2 `save <file>`: a `.d2s` file the run loads (a path relative to
     /// the script's folder, or absolute).
     pub save_file: Option<String>,
-    /// The inline character (what D2RUST builds until a save loader exists).
+    /// The inline character (what D2Gamma builds until a save loader exists).
     pub character: Option<Inline>,
     /// Sorted, unique.
     pub record: Vec<Stream>,

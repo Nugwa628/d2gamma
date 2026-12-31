@@ -1,7 +1,7 @@
 //! DS1 map presets: layered tile grids, objects, groups and NPC paths.
 //!
 //! [`Ds1::parse`] takes the bytes of a `.ds1` file (a map preset from the player's
-//! game data) and returns its layers, objects, groups and paths. D2RUST's map
+//! game data) and returns its layers, objects, groups and paths. D2Gamma's map
 //! builder combines these with DT1 tile libraries to assemble levels.
 
 use crate::cursor::{invalid, Cursor, FormatError};

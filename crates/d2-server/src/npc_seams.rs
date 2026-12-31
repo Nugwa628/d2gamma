@@ -36,7 +36,7 @@ pub struct Snap {
     pub act2_built: bool,
 }
 
-/// Unit size used by [`Snap::distance`] (D2RUST's own, unverified).
+/// Unit size used by [`Snap::distance`] (D2Gamma's own, unverified).
 const UNIT_SIZE: i32 = 2;
 
 /// The snapshot shared by the sim's seams (writer) and the host rest

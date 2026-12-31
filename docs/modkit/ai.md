@@ -393,7 +393,7 @@ and draws the result (the summary, a strip of the states over the run with the w
 and the ticks each state ran for on the node graph. It needs the game executable and the converted native install set
 in Studio's settings.
 
-**In the game.** Type `aiview` in the dev console (`D2RUST_DEV`, on by default in a playtest build) to see, bottom
+**In the game.** Type `aiview` in the dev console (`D2GAMMA_DEV`, on by default in a playtest build) to see, bottom
 left, the monsters nearest to you that run a graph: the graph, the state and for how many ticks, the last transition
 and how long ago, the phase, and a wind-up in progress. Type it again to turn it off; while it is off the game reads
 nothing and draws nothing extra.

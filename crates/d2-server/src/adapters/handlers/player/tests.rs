@@ -788,7 +788,7 @@ fn every_section_9_id_has_one_owner() {
 }
 
 /// An open chat line a mod game takes as its command goes to no one; a
-/// plain line, or any line under D2RUST's own rules, goes to every client.
+/// plain line, or any line under D2Gamma's own rules, goes to every client.
 #[test]
 fn a_mod_command_line_goes_to_no_one() {
     let (p, q) = (UnitId(1), UnitId(2));

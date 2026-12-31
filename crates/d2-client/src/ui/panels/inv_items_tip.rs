@@ -9,7 +9,7 @@
 //!   the next left press on a grid item sends C→S 0x27 (target, used)
 //!   and ends the state. A right press while the state is set cancels it.
 //!
-//! D2RUST's own, unverified: the right press is not settled (its flag is
+//! D2Gamma's own, unverified: the right press is not settled (its flag is
 //! set by the use handler, unwritten), the state is client-local, and the belt
 //! is not hit-tested for the tip.
 
@@ -85,6 +85,18 @@ impl ItemsUi {
         class: Option<u32>,
         at: Point,
     ) -> Vec<TipLine> {
+        self.hover_lines_with_skills(world, files, screen, class, at, None)
+    }
+
+    pub fn hover_lines_with_skills(
+        &self,
+        world: &ClientWorld,
+        files: &UiFiles,
+        screen: &Screen,
+        class: Option<u32>,
+        at: Point,
+        skills: Option<&d2_sim::skills::SkillTables>,
+    ) -> Vec<TipLine> {
         let (Some(tips), Some(layout)) = (&self.tips, self.layout(class, screen)) else {
             return Vec::new();
         };
@@ -94,15 +106,11 @@ impl ItemsUi {
         let Some(it) = self.item_at(world, files, &layout, at) else {
             return Vec::new();
         };
-        // A grid item's tip is the hovered item of the
-        // hover state, cleared by a use press.
         let hs = self.hover.get();
         if it.mode == mode::STORED && !(hs.in_grid && hs.item == Some(it.key.guid)) {
             return Vec::new();
         }
-        // The fillers' properties are summed into
-        // the item's own block (no separate filler lines).
-        let me = crate::ui::item_tip_world::WorldUnit::local(world);
+        let me = crate::ui::item_tip_world::WorldUnit::local(world).map(|u| u.with_skills(skills));
         let ctx = crate::ui::item_tip_world::hover_ctx(tips, world, me.as_ref(), &it);
         crate::ui::item_tip_world::model_bits(tips, world, it.key)
             .map_or_else(Vec::new, |b| tips.tip_lines_of(&b, &ctx))
@@ -139,7 +147,7 @@ impl ItemsUi {
     /// A right press in the panel: an identify item in the grid is used (C→S 0x20, the server
     /// arms it) and becomes the used item (cursor state 6); while the state is set it cancels.
     /// A stored Horadric Cube (`box `) or Town Portal scroll / tome is used (C→S 0x20), which
-    /// opens the cube (D2RUST's own; unverified).
+    /// opens the cube (D2Gamma's own; unverified).
     pub fn right_press(
         &self,
         world: &ClientWorld,

@@ -48,8 +48,9 @@ fn outcomes(r: &ReproReport, kind: &str) -> Vec<(String, bool, String)> {
 /// her in the Blood Moor, then `extra`.
 fn sorceress(extra: &str) -> Scenario {
     let text = format!(
-        "scenario 2\ntick_rate 60\nname cast\nseed 1234\nend 40\nchar class 1\nchar level 30\n\
-         char skill 47 20\nchar area 0 2\nat 0 dev god on\nat 1 spawn 19 @x+12 @y normal\n{extra}"
+        "scenario 2\ntick_rate {}\nname cast\nseed 1234\nend 40\nchar class 1\nchar level 30\n\
+         char skill 47 20\nchar area 0 2\nat 0 dev god on\nat 1 spawn 19 @x+12 @y normal\n{extra}",
+        d2_sim::tick::TickRate::GAME.hz()
     );
     Scenario::parse(&text).unwrap_or_else(|e| panic!("{e}"))
 }

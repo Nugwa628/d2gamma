@@ -295,6 +295,8 @@ fn event_id(events: &mut Events, id: u8) {
             events.creates = true;
             events.destroys = true;
         }
+        // An item put into an object is used up.
+        0x44 => events.destroys = true,
         // Skills may consume ammunition/throwing stacks.
         0x05..=0x11 => {
             events.destroys = true;
@@ -319,7 +321,7 @@ fn event_id(events: &mut Events, id: u8) {
 /// Ticks after a skill request in which items may appear or vanish: ammunition
 /// is spent at the release frame and summons get their gear after the cast,
 /// both well after the request tick.
-const SKILL_GRACE: u32 = 180;
+const SKILL_GRACE: u32 = 3 * d2_sim::tick::TickRate::GAME.hz();
 
 /// How many observations a room that just loaded keeps the ground-unit
 /// grace: an object's init can create its contents a few ticks later, and a
@@ -740,6 +742,13 @@ at 39 checkpoint
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].sig, "conservation:gold");
     }
+    #[test]
+    fn an_item_put_into_an_object_may_go() {
+        let mut put = Events::default();
+        event_id(&mut put, 0x44);
+        assert!(put.destroys && !put.creates && !put.gold_sink);
+    }
+
     #[test]
     fn a_quest_message_covers_only_its_scripts_items_for_two_ticks() {
         let mut quest = Events::default();

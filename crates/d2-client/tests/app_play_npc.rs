@@ -2,7 +2,7 @@
 //! wired as `d2-client play --new` wires it (`add_live_client`): the
 //! player walks the Rogue Encampment until the town's preset places its
 //! waypoint (`app_support::approach`); a left click on the waypoint
-//! object picks it as the hover target (D2RUST's own preview pick), walks
+//! object picks it as the hover target (D2Gamma's own preview pick), walks
 //! toward it with the interaction pending and sends C→S 0x13 on arrival;
 //! the server answers S→C 0x63, the waypoint menu (UI 0x14) opens with
 //! the act's waypoint levels and a row click sends C→S 0x49
@@ -155,7 +155,7 @@ fn waypoint_on_screen(app: &App) -> (u32, Point) {
         .position()
         .expect("predicted player");
     let cam = Camera::new(
-        FrameSize::D2RUST,
+        FrameSize::D2GAMMA,
         OpenMode::NONE,
         moving_to_client(at.0, at.1),
         (0, 0),
@@ -210,7 +210,7 @@ fn clicking_the_waypoint_walks_there_and_interacts() {
         },
     );
     // The frame of the click walks toward the waypoint and leaves the
-    // interaction pending; the next one (2–3 ticks at 60 Hz) is already
+    // interaction pending; the next one is already
     // in range and sends it.
     step(&mut app, &ms, 1);
     assert!(

@@ -4,7 +4,7 @@ use crate::skills::SkillEntry;
 use crate::units::UnitId;
 
 /// What a skill body reads and changes of a unit's skill list, and the
-/// skill formulas D2RUST's bodies evaluate (on the game's `skills` rows
+/// skill formulas D2Gamma's bodies evaluate (on the game's `skills` rows
 /// and `skillscode`, which are the mod game's own under its rules).
 pub trait HostSkills {
     /// The unit's skill list, in list order.

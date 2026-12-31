@@ -1,0 +1,35 @@
+scenario 2
+tick_rate 25
+# BUG-261: a fallen its shaman raised could not be selected again: it walked and
+# fought, and no click or command could hit it.
+name bug-261-a-raised-monster-can-be-killed-again
+seed 1234
+end 260
+char class 4
+char level 80
+char area 1 2
+at 0 dev god on
+at 10 spawn 59 @x+6 @y normal
+at 50 input clickunit 1 20
+at 62 input clickunit 1 20
+at 74 input clickunit 1 20
+at 86 input clickunit 1 20
+at 98 input clickunit 1 20
+at 110 input clickunit 1 20
+at 122 input clickunit 1 20
+at 134 input clickunit 1 20
+at 146 input clickunit 1 20
+at 150 check server.units.13.g == 17
+at 150 check server.units.13.m == 12
+at 158 input clickunit 1 20
+at 170 input clickunit 1 20
+# The shaman has raised it.
+at 170 check server.units.13.g == 17
+at 170 check server.units.13.hp > 0
+at 182 input clickunit 1 20
+at 194 input clickunit 1 20
+at 206 input clickunit 1 20
+at 218 input clickunit 1 20
+at 230 input clickunit 1 20
+at 250 check server.units.13.g == 17
+at 250 check server.units.13.hp == 0

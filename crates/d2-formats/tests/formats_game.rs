@@ -320,7 +320,7 @@ fn name_of(r: &AnimRecord) -> String {
 #[test]
 #[ignore = "needs original game files in D2_GAME_DIR"]
 fn animdata_edge_cases() {
-    // Parsing succeeds, so no count is negative (D2RUST rejects those).
+    // Parsing succeeds, so no count is negative (D2Gamma rejects those).
     let a = animdata();
     let all: Vec<&AnimRecord> = a.buckets.iter().flatten().collect();
 

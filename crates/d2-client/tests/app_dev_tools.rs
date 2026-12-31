@@ -1,4 +1,4 @@
-// D2RUST's own: dev tools.
+// D2Gamma's own: dev tools.
 //! The dev tools on the app's own game, headless: commands go down the
 //! channel the overlay uses, the server thread's before-pump hook runs
 //! them between frames, and the client model follows. God mode keeps a

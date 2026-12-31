@@ -7,7 +7,7 @@
 //! runs comes in through [`ClickWorld`], and what the click does comes out as an ordered list of
 //! [`ClickOut`]s, which the caller turns into protocol messages and sounds. The dispatcher never
 //! decides an outcome: every result is a C->S message (or a client sound) and the server decides
-//! (`CONTRIBUTING.md` hard rule 7).
+//! (`CLAUDE.md` hard rule 7).
 //!
 //! Its sibling modules are `super::original` (the key table that decides which button does what)
 //! and `super::keymap`; the bridge adapter implements [`ClickWorld`] from live client state.
@@ -201,7 +201,7 @@ pub struct ClickState {
     pub warp_after: u32,
     /// Per button (left, right): the held click is fighting, it last acted on a living enemy.
     /// While it stays held, a repeat whose enemy died or left the cursor goes on with the next
-    /// enemy near the cursor, or stands, instead of walking (D2RUST's own).
+    /// enemy near the cursor, or stands, instead of walking (D2Gamma's own).
     pub fighting: [bool; 2],
 }
 
@@ -572,7 +572,7 @@ fn dispatch(
     // A release only clears the press latch; the release kinds' own step (the hireling /
     // cursor-unit call and, for `LeftUp`, the path end) still runs and returns false.
     if !filter(st, w, &c) && c.flags & flag::RELEASE == 0 {
-        return false;
+        return true;
     }
     match kind {
         Kind::LeftDown => {
@@ -581,8 +581,11 @@ fn dispatch(
                 cursor_sends(w, out);
                 if let Some(item) = w.cursor_item() {
                     out.push(ClickOut::Send(send_u32(0x17, item, None)));
+                    return false;
                 }
-                return false;
+                // Keep the button held so repeats fire once block/hit-recovery/attack ends.
+                st.fighting[0] = live_enemy(w, c.unit);
+                return true;
             }
             c.flags |= flag::PATH;
             action(st, w, &mut c, out);
@@ -592,7 +595,7 @@ fn dispatch(
         Kind::LeftHeld => {
             c.skill = w.left_skill();
             if !w.can_act(c.skill) {
-                return false;
+                return true;
             }
             if st.fighting[0] && !live_enemy(w, c.unit) {
                 // The enemy died or left the cursor: on to the next one, or stand.
@@ -639,7 +642,10 @@ fn dispatch(
         Kind::RightDown | Kind::RightHeld => {
             c.skill = w.right_skill();
             if !w.can_act(c.skill) {
-                return false;
+                if kind == Kind::RightDown {
+                    st.fighting[1] = live_enemy(w, c.unit);
+                }
+                return true;
             }
             let h2h = c
                 .skill

@@ -78,7 +78,7 @@ impl d2_sim::rules::ModRules for TestMod {
 }
 
 /// A mod game builds through the public builder with its own rules and
-/// save folder (a mod seam); the D2RUST defaults
+/// save folder (a mod seam); the D2Gamma defaults
 /// build the same game `build` does.
 #[test]
 #[ignore = "real data: needs D2_GAME_DIR (tools/realdata-gate.sh)"]
@@ -91,12 +91,12 @@ fn the_builder_takes_a_games_rules_and_saves() {
         (h.game_seed, h.objects.as_ref().map(|o| o.obj_seed))
     };
     let mut plain = single_player::build(&app_support::game_data(), DEFAULT_SEED).unwrap();
-    let mut d2rust = GameBuilder::new(app_support::game_data()).build().unwrap();
-    assert!(d2rust.sim.events.action.hooks().rules.is_original());
-    assert_eq!(d2rust.saves.folder, Saves::d2rust().folder);
-    assert_eq!(seeds(&mut d2rust), seeds(&mut plain));
+    let mut d2gamma = GameBuilder::new(app_support::game_data()).build().unwrap();
+    assert!(d2gamma.sim.events.action.hooks().rules.is_original());
+    assert_eq!(d2gamma.saves.folder, Saves::d2gamma().folder);
+    assert_eq!(seeds(&mut d2gamma), seeds(&mut plain));
 
-    let folder = std::env::temp_dir().join(format!("d2rust-ms2-game-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("d2gamma-ms2-game-{}", std::process::id()));
     let mut modded = GameBuilder::new(app_support::game_data())
         .seed(DEFAULT_SEED)
         .rules(d2_sim::rules::Ruleset::Mod(Arc::new(TestMod)))
@@ -113,7 +113,7 @@ fn the_builder_takes_a_games_rules_and_saves() {
         .map(|r| r.name().to_owned());
     assert_eq!(name.as_deref(), Some("test-mod"));
     assert_eq!(modded.saves.file("Hero"), folder.join("Hero.d2s"));
-    // No seam reads these rules yet: the game is D2RUST's.
+    // No seam reads these rules yet: the game is D2Gamma's.
     assert_eq!(seeds(&mut modded), seeds(&mut plain));
 }
 
@@ -391,9 +391,9 @@ fn live_data_generates_the_levels_from_the_users_files() {
 fn data_selection_needs_the_game_files() {
     let e = GameData::select(None).unwrap_err();
     assert!(e.to_string().contains("D2_GAME_DIR"), "{e}");
-    let missing = std::path::Path::new("/nonexistent/d2rust-no-game-dir");
+    let missing = std::path::Path::new("/nonexistent/d2gamma-no-game-dir");
     let e = GameData::select(Some(missing)).unwrap_err();
-    assert!(e.to_string().contains("d2rust-no-game-dir"), "{e}");
+    assert!(e.to_string().contains("d2gamma-no-game-dir"), "{e}");
 }
 
 /// Game creation at build: on the `--seed` game seed
@@ -793,7 +793,8 @@ fn a_save_in_act_three_to_five_is_placed_at_the_join() {
     for act in 2u8..=4 {
         // The save of `prepare_scene_chars.sh`'s SceAct3..5: the act
         // transitions done, standing in the act's town.
-        let dir = std::env::temp_dir().join(format!("d2rust-far-act-{}-{act}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("d2gamma-far-act-{}-{act}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("Far.d2s");
         let args: Vec<String> = [
@@ -864,7 +865,7 @@ fn a_loaded_characters_mana_ignores_the_items_bonuses() {
     use d2_client::bridge::link::SendQueue;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    let dir = std::env::temp_dir().join(format!("d2rust-load-mana-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("d2gamma-load-mana-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Mana.d2s");
     let args: Vec<String> = [
@@ -939,7 +940,7 @@ fn a_saved_characters_items_are_the_joins_item_messages() {
     use d2_client::bridge::link::SendQueue;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    let dir = std::env::temp_dir().join(format!("d2rust-join-items-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("d2gamma-join-items-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("CmbPot.d2s");
     let args: Vec<String> = [

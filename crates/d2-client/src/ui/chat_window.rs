@@ -1,4 +1,4 @@
-// D2RUST's own: the in-game chat window.
+// D2Gamma's own: the in-game chat window.
 //! The chat module (`crate::chat`, drawn by `crate::ui::chat`) in a game on
 //! a realm: a framed window at the bottom left, above the control panel,
 //! with the realm's tabs (Global, Mod, Guild, DM) and the game's own

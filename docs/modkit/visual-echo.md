@@ -17,9 +17,9 @@ is an integer from 0 through 99, drawn from that unit's simulation RNG. The
 for a 10% chance. A failed roll ends the path without publishing anything.
 
 On success, `pulse` publishes `pulse = 1`, `message` announces the lucky kill,
-and `schedule` requests a timer after 120 simulation frames with cookie 71.
+and `schedule` requests a timer after 50 simulation frames with cookie 71.
 The separate `timer` entry compares its ID with 71 before clearing the pulse.
-At the default 60 Hz simulation rate this is two seconds. A `buff_end` entry
+At the game's 25 ticks a second this is two seconds. A `buff_end` entry
 also demonstrates a player-only message when a buff expires.
 
 Pure comparison nodes use coloured data wires. White wires carry execution:

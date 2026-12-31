@@ -63,6 +63,10 @@ pub trait QuestInventory<H> {
         let _ = (econ, unit, amount);
         false
     }
+    /// Rebuilds scroll and tome skill quantities for `player`.
+    fn recount_tomes(&mut self, econ: &mut Economy<'_, H>, player: UnitId) {
+        let _ = (econ, player);
+    }
 }
 
 /// [`QuestInventory`] on the inventory wiring: an [`InvDesk`] over the
@@ -158,6 +162,9 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> QuestInventory<H> for QuestInv<'_, 
         ground::gold_piles(&mut d, o, amount, 1);
         d.sync_out();
         true
+    }
+    fn recount_tomes(&mut self, econ: &mut Economy<'_, H>, player: UnitId) {
+        InvDesk::new(econ, self.tables, self.state, self.rest).run_cube_recount(player);
     }
 }
 

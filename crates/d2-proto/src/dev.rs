@@ -3,7 +3,7 @@
 //!
 //! The client console calls [`parse`] on each typed line and hands the
 //! resulting [`DevCommand`] to the server, which answers with a
-//! [`DevReply`]. This is a D2RUST development tool: nothing here is a game
+//! [`DevReply`]. This is a D2Gamma development tool: nothing here is a game
 //! message, the channel is in-process only and versioned by
 //! [`DEV_VERSION`].
 

@@ -3,14 +3,14 @@
 //! the cursor item, drawn once per frame after the whole UI pass by the top
 //! adapter (the item's graphic; else the type's cel; the step runs after the
 //! cel draw). The OS cursor is hidden by the play window (`app::play`).
-// D2RUST's own, unverified (M22):
+// D2Gamma's own, unverified (M22):
 // - the clock (`GetTickCount`) is the client frame count at 40 ms;
 // - the step's seed draws use a UI copy of the local player's client seed
 //   (`ClientUnit::seed`), taken when the cursor first sees it; the draws are
 //   not written back to the model (the game's draws would change the seed);
 // - the shop cursors (type 6) are not driven
 //   (their callers are the shop mouse handlers);
-// - the mouse-move clamp is off (no `SetCursorPos` in the D2RUST
+// - the mouse-move clamp is off (no `SetCursorPos` in the D2Gamma
 //   window).
 
 use super::Shared;
@@ -94,7 +94,7 @@ impl OriginalUi {
     }
 
     /// Owes a cursor step as a drawn cursor does (`cursor_step` then runs
-    /// it): a recorded frame whose UI pass D2RUST does not repeat.
+    /// it): a recorded frame whose UI pass D2Gamma does not repeat.
     pub fn owe_cursor_step(&mut self) {
         self.shared.borrow().cursor_step_owed.set(true);
     }
@@ -177,12 +177,12 @@ impl OriginalUi {
     }
 }
 
-/// The cursor draw, after every other UI draw.
-pub(super) fn draw(sh: &Shared, ctx: &UiCtx, out: &mut dyn UiDrawSink) {
+/// The cursor draw, after every other UI draw; an item placed in a dialog is drawn there.
+pub(super) fn draw(sh: &Shared, ctx: &UiCtx, item_placed: bool, out: &mut dyn UiDrawSink) {
     let mut c = sh.cursor.borrow_mut();
     sh.cursor_item_drawn.set(false);
     // r7: every change of the cursor item.
-    let item = items::cursor_item(ctx.world);
+    let item = items::cursor_item(ctx.world).filter(|_| !item_placed);
     if item.is_some() != c.item {
         c.set_item(item.is_some());
     }

@@ -59,7 +59,7 @@ const TOWN: u32 = 1;
 const INIT: u32 = 0x1234_5678;
 const GAME_SEED: u32 = 1234;
 /// The game id this stand-in serves.
-const GAME: &str = "d2rust";
+const GAME: &str = "d2gamma";
 
 /// The server's connection timing: short, like the bots'.
 pub const SYNTH_TIMING: Timing = Timing {

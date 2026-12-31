@@ -19,7 +19,7 @@
 //! death animation saves through the leave (`play::leave_on_exit`)
 //! (r:l27-hc-save, 2026-10-14, L27).
 //!
-//! D2RUST's own (causes/run13-l27.tsv): the DD save above is asked by the app
+//! D2Gamma's own (causes/run13-l27.tsv): the DD save above is asked by the app
 //! ([`SaveHandle`]) and written by the server's character storage
 //! (`save::FileStore`), because the server's own DD save is not wired yet; and
 //! leaving a dead hardcore character closes the game (the game returns to

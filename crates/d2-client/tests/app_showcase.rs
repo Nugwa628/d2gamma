@@ -65,7 +65,7 @@ fn interact_exit(host: &mut Host, level: usize, slot: usize) -> Result<()> {
     let class = host.server().lock().unwrap().with(move |l| {
         l.host_mut().game.events.action.hooks().drlg.data.levels[level].warp[slot]
     })?;
-    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/dogfood-results");
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.lane/dogfood-results");
     std::fs::write(
         out.join(format!("before-exit-{level}-{slot}-map.json")),
         serde_json::to_vec_pretty(&host.run(d2_client::app::autoplay_host::Command::Map)?)?,

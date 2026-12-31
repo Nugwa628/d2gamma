@@ -18,24 +18,19 @@
 //! | 7 | palette | 256 u32: bytes r, g, b, 255 |
 //! | 8 | rgba (out) | one u32 per view pixel: bytes r, g, b, a (with the native UI pass: the scene, the frame without its UI items) |
 //! | 9 | base | the frame's start framebuffer, one byte per view pixel, row-major, four per word (little-endian), zero-padded to a whole word; or, with the base layout word 1, the previous frame's index output itself (one u32 per pixel, as binding 6) |
-//! | 10 | layers (out) | one u32 per view pixel: the world layer's index in bits 0–7, bit 8 set while a screen- or UI-layer item contributes to the pixel, the scene's index (the frame without UI items) in bits 16–23, bit 24 set while a screen-layer item contributes to the scene ([`LayerPixel`]) |
-//! | 11 | world rgba (out) | one u32 per view pixel: the world layer through the palette |
-//! | 12 | screen rgba (out) | one u32 per view pixel: the frame's colour where the screen layer still contributes, else all zero (transparent); with the native UI pass the scene's colour where its screen part still contributes |
-//!
-//! The layer outputs serve smooth scrolling between ticks
-//! (`world_view::smooth`): the world layer can be shown shifted by a
-//! sub-tick camera offset while the screen layer (UI, the local player)
-//! stays put. They never change the index framebuffer, which stays the
-//! exact tick frame.
+//! | 10 | scene (out) | one u32 per view pixel: the index of the scene, the frame without its UI items ([`ScenePixel`]) |
 //!
 //! The native UI pass (`super::ui_pass`) draws the UI items at the
 //! output resolution instead of in the frame's own pixels. With it on
-//! ([`Params::native_ui`]) the presented RGBA and the screen layer leave
-//! the UI items out (the scene); the index framebuffer still holds them,
+//! ([`Params::native_ui`]) the presented RGBA leaves the UI items
+//! out (the scene); the index framebuffer still holds them,
 //! so the frame chain and the frame hashes never depend on the pass.
 //!
 //! Storage buffers cannot be empty, so an empty item list, bin-item list or
 //! map table is padded with one zeroed record that nothing references.
+
+use std::borrow::Cow;
+use std::sync::Arc;
 
 use crate::frames::atlas::AtlasPage;
 use crate::frames::{Atlas, AtlasSlot, IndexFrame, PAGE_SIZE};
@@ -64,17 +59,6 @@ pub const BLEND_OPAQUE: u32 = 0;
 pub const BLEND_INDEX_TABLE: u32 = 1;
 /// [`GpuItem::blend`] of [`BlendOp::IndexTableSrcRow`].
 pub const BLEND_INDEX_TABLE_SRC_ROW: u32 = 2;
-/// [`GpuItem::layer`] of an item that moves with the world (map tiles,
-/// other units, missiles): the default.
-pub const LAYER_WORLD: u32 = 0;
-/// [`GpuItem::layer`] of an item fixed on screen while the camera blends
-/// between ticks: the local player the camera follows, the screen fade.
-pub const LAYER_SCREEN: u32 = 1;
-/// [`GpuItem::layer`] of a UI item: on the screen layer like
-/// [`LAYER_SCREEN`], and left out of the presented scene when the native
-/// UI pass draws it.
-pub const LAYER_UI: u32 = 2;
-
 /// Where the GPU finds a frame: the atlas slot of each [`FrameId`] (C3's
 /// atlas owns the numbering of slots, C4's frame source the ids).
 pub trait SlotSource {
@@ -130,10 +114,9 @@ pub struct GpuItem {
     /// corners `c0 | c1 << 8 | c2 << 16 | c3 << 24`, and the block column
     /// and row of the area's top-left pixel `dx | dy << 16` (both 0…31).
     pub light: [u32; 4],
-    /// [`LAYER_WORLD`], [`LAYER_SCREEN`] or [`LAYER_UI`]: which
-    /// presentation layer the item belongs to. It never changes the
-    /// composed frame, only the layer outputs.
-    pub layer: u32,
+    /// 1 for a UI item: left out of the presented scene when the native UI
+    /// pass draws it. It never changes the composed frame.
+    pub ui: u32,
 }
 
 impl GpuItem {
@@ -155,7 +138,7 @@ impl GpuItem {
             s[3],
             self.blend,
             self.blend_base,
-            self.layer,
+            self.ui,
             0,
             self.light[0],
             self.light[1],
@@ -182,7 +165,7 @@ impl GpuItem {
             shade: [w[8], w[9], w[10], w[11]],
             blend: w[12],
             blend_base: w[13],
-            layer: w[14],
+            ui: w[14],
             light: [w[16], w[17], w[18], w[19]],
         }
     }
@@ -203,7 +186,7 @@ pub struct Params {
     /// [`FramePlan::clear_after`] as 0 / 1.
     pub clear_after: u32,
     /// 1: the UI items are presented by the native UI pass, so the
-    /// presented RGBA and the screen layer leave them out.
+    /// presented RGBA leaves them out.
     pub native_ui: u32,
 }
 
@@ -258,6 +241,8 @@ pub struct Packed {
     pub bin_items: Vec<u32>,
     /// Map table rows, concatenated.
     pub maps: Vec<u8>,
+    /// Shared map table rows, preferred over `maps` when set.
+    pub shared_maps: Option<Arc<[u8]>>,
     /// The frame's start framebuffer, one byte per view pixel (all 0 from
     /// [`pack`]; set by [`Packed::with_frame`]).
     pub base: Vec<u8>,
@@ -277,7 +262,11 @@ impl Packed {
         if self.items.is_empty() {
             return vec![0; ITEM_SIZE];
         }
-        self.items.iter().flat_map(|i| i.to_le_bytes()).collect()
+        let mut out = Vec::with_capacity(self.items.len() * ITEM_SIZE);
+        for item in &self.items {
+            out.extend_from_slice(&item.to_le_bytes());
+        }
+        out
     }
 
     pub fn bin_ranges_bytes(&self) -> Vec<u8> {
@@ -291,11 +280,23 @@ impl Packed {
         u32s_le(&self.bin_items)
     }
 
+    /// The base, zero-padded to a whole word (at least one), borrowing when aligned.
+    pub fn base_cow(&self) -> Cow<'_, [u8]> {
+        const ZERO_WORD: &[u8] = &[0; 4];
+        if self.base.is_empty() {
+            return Cow::Borrowed(ZERO_WORD);
+        }
+        if self.base.len().is_multiple_of(4) {
+            return Cow::Borrowed(&self.base);
+        }
+        let mut out = self.base.clone();
+        out.resize(self.base.len().div_ceil(4) * 4, 0);
+        Cow::Owned(out)
+    }
+
     /// The base, zero-padded to a whole word (at least one).
     pub fn base_bytes(&self) -> Vec<u8> {
-        let mut out = self.base.clone();
-        out.resize(self.base.len().div_ceil(4).max(1) * 4, 0);
-        out
+        self.base_cow().into_owned()
     }
 
     /// The clears of the frame, as packed.
@@ -346,8 +347,37 @@ impl Packed {
         if bins.view() != self.view {
             return Err(GpuError::BinsMismatch);
         }
-        let (gpu_items, bin_ranges, bin_items) =
-            pack_lists(items, bins, frames, slots, self.params.pages)?;
+        let gpu_items = pack_items(items, frames, slots, self.params.pages, &self.view)?;
+        Ok(Packed {
+            view: self.view,
+            params: Params {
+                item_count: items.len() as u32,
+                ..self.params
+            },
+            items: gpu_items,
+            bin_ranges: bins.ranges().to_vec(),
+            bin_items: bins.entries().to_vec(),
+            maps: Vec::new(),
+            shared_maps: self.shared_maps.clone(),
+            base: Vec::new(),
+        })
+    }
+
+    /// Bins `items` over this frame's view and packs them without copying bin lists.
+    pub fn with_items_direct<F, S>(
+        &self,
+        items: &[DrawItem],
+        frames: &F,
+        slots: &S,
+        maps: &MapTable,
+    ) -> Result<Packed, GpuError>
+    where
+        F: FrameSource + ?Sized,
+        S: SlotSource + ?Sized,
+    {
+        let bins = scene::bin(items, frames, maps, self.view)?;
+        let gpu_items = pack_items(items, frames, slots, self.params.pages, &self.view)?;
+        let (bin_ranges, bin_items) = bins.into_parts();
         Ok(Packed {
             view: self.view,
             params: Params {
@@ -358,29 +388,30 @@ impl Packed {
             bin_ranges,
             bin_items,
             maps: Vec::new(),
+            shared_maps: self.shared_maps.clone(),
             base: Vec::new(),
         })
     }
 
-    /// Puts every item for which `screen(index)` holds (index in list
-    /// order) on the screen layer, the others on the world layer.
-    pub fn set_screen_layer(&mut self, screen: impl Fn(usize) -> bool) {
-        self.set_layers(|i| if screen(i) { LAYER_SCREEN } else { LAYER_WORLD });
+    /// Marks the items for which `ui(index)` holds (index in list order) as
+    /// UI items ([`GpuItem::ui`]).
+    pub fn set_ui(&mut self, ui: impl Fn(usize) -> bool) {
+        for (i, item) in self.items.iter_mut().enumerate() {
+            item.ui = u32::from(ui(i));
+        }
     }
 
-    /// Gives every item the layer `layer(index)` (index in list order):
-    /// [`LAYER_WORLD`], [`LAYER_SCREEN`] or [`LAYER_UI`].
-    pub fn set_layers(&mut self, layer: impl Fn(usize) -> u32) {
-        for (i, item) in self.items.iter_mut().enumerate() {
-            item.layer = layer(i);
-        }
+    /// Map table bytes, borrowing `shared_maps` when set.
+    pub fn maps_slice(&self) -> &[u8] {
+        self.shared_maps.as_deref().unwrap_or(&self.maps)
     }
 
     pub fn maps_bytes(&self) -> Vec<u8> {
-        if self.maps.is_empty() {
+        let slice = self.maps_slice();
+        if slice.is_empty() {
             return vec![0; MAP_ROW_SIZE];
         }
-        self.maps.clone()
+        slice.to_vec()
     }
 }
 
@@ -404,10 +435,68 @@ where
     S: SlotSource + ?Sized,
 {
     let view = bins.view();
-    if scene::bin(items, frames, maps, view)? != *bins {
+    let computed = scene::bin(items, frames, maps, view)?;
+    if computed != *bins {
         return Err(GpuError::BinsMismatch);
     }
-    let (gpu_items, bin_ranges, bin_items) = pack_lists(items, bins, frames, slots, pages)?;
+    let gpu_items = pack_items(items, frames, slots, pages, &view)?;
+    let params = Params {
+        width: view.width,
+        height: view.height,
+        cols: computed.cols(),
+        rows: computed.rows(),
+        item_count: items.len() as u32,
+        map_rows: maps.len() as u32,
+        pages,
+        clear_rows: 0,
+        clear_after: 0,
+        native_ui: 0,
+    };
+    let (bin_ranges, bin_items) = computed.into_parts();
+    Ok(Packed {
+        view,
+        params,
+        items: gpu_items,
+        bin_ranges,
+        bin_items,
+        maps: maps.rows().as_flattened().to_vec(),
+        shared_maps: None,
+        base: vec![0; view.width as usize * view.height as usize],
+    })
+}
+
+/// Bins and packs `items` for `view` in one pass with optional shared maps and base.
+#[allow(clippy::too_many_arguments)]
+pub fn pack_view<F, S>(
+    items: &[DrawItem],
+    frames: &F,
+    slots: &S,
+    maps: &MapTable,
+    view: Rect,
+    pages: u32,
+    shared_maps: Option<Arc<[u8]>>,
+    base: Option<&[u8]>,
+    plan: FramePlan,
+) -> Result<Packed, GpuError>
+where
+    F: FrameSource + ?Sized,
+    S: SlotSource + ?Sized,
+{
+    let bins = scene::bin(items, frames, maps, view)?;
+    let gpu_items = pack_items(items, frames, slots, pages, &view)?;
+    if let Some(b) = base {
+        let pixels = u64::from(view.width) * u64::from(view.height);
+        if b.len() as u64 != pixels {
+            return Err(SceneError::BaseSize {
+                len: b.len(),
+                pixels,
+            }
+            .into());
+        }
+    }
+    if plan.clear_rows > view.height {
+        return Err(SceneError::FramePlan(plan).into());
+    }
     let params = Params {
         width: view.width,
         height: view.height,
@@ -416,9 +505,14 @@ where
         item_count: items.len() as u32,
         map_rows: maps.len() as u32,
         pages,
-        clear_rows: 0,
-        clear_after: 0,
+        clear_rows: plan.clear_rows,
+        clear_after: u32::from(plan.clear_after),
         native_ui: 0,
+    };
+    let (bin_ranges, bin_items) = bins.into_parts();
+    let (maps_bytes, shared_maps) = match shared_maps {
+        Some(m) => (Vec::new(), Some(m)),
+        None => (maps.rows().as_flattened().to_vec(), None),
     };
     Ok(Packed {
         view,
@@ -426,41 +520,28 @@ where
         items: gpu_items,
         bin_ranges,
         bin_items,
-        maps: maps.rows().iter().flatten().copied().collect(),
-        base: vec![0; view.width as usize * view.height as usize],
+        maps: maps_bytes,
+        shared_maps,
+        base: base.map(<[u8]>::to_vec).unwrap_or_default(),
     })
 }
 
-/// The packed items and the bin lists: `(items, bin ranges, bin items)`.
-type Lists = (Vec<GpuItem>, Vec<u32>, Vec<u32>);
-
-/// Packs `items` and flattens `bins` (row by row) into the compositor's
-/// lists.
-fn pack_lists<F, S>(
+fn pack_items<F, S>(
     items: &[DrawItem],
-    bins: &Bins,
     frames: &F,
     slots: &S,
     pages: u32,
-) -> Result<Lists, GpuError>
+    view: &Rect,
+) -> Result<Vec<GpuItem>, GpuError>
 where
     F: FrameSource + ?Sized,
     S: SlotSource + ?Sized,
 {
-    let view = bins.view();
     let mut gpu_items = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() {
-        gpu_items.push(pack_item(index, item, frames, slots, pages, &view)?);
+        gpu_items.push(pack_item(index, item, frames, slots, pages, view)?);
     }
-    let mut bin_ranges = vec![0u32];
-    let mut bin_items = Vec::new();
-    for r in 0..bins.rows() {
-        for c in 0..bins.cols() {
-            bin_items.extend_from_slice(bins.list(c, r));
-            bin_ranges.push(bin_items.len() as u32);
-        }
-    }
-    Ok((gpu_items, bin_ranges, bin_items))
+    Ok(gpu_items)
 }
 
 fn pack_item<F, S>(
@@ -550,34 +631,21 @@ where
 /// [`scene::compose`] when packing is right; CI checks that, so the GPU's
 /// inputs are proven without a GPU. `pages` are the atlas pages.
 pub fn emulate(packed: &Packed, pages: &[AtlasPage]) -> Result<Vec<u8>, GpuError> {
-    Ok(emulate_layers(packed, pages)?
+    Ok(emulate_scene(packed, pages)?
         .iter()
         .map(|p| p.index)
         .collect())
 }
 
-/// One pixel of the compositor's outputs: the frame's index, the world
-/// layer's index, whether the pixel still depends on the screen layer
-/// (screen or UI items), the scene's index (the frame without UI items)
-/// and whether the scene still depends on a screen item.
+/// One pixel of the compositor's outputs: the frame's index and the
+/// scene's (the frame without its UI items).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct LayerPixel {
+pub struct ScenePixel {
     pub index: u8,
-    pub world: u8,
-    pub screen: bool,
     pub scene: u8,
-    pub scene_screen: bool,
 }
 
-impl LayerPixel {
-    /// The shader's `layers` word.
-    pub fn word(self) -> u32 {
-        u32::from(self.world)
-            | u32::from(self.screen) << 8
-            | u32::from(self.scene) << 16
-            | u32::from(self.scene_screen) << 24
-    }
-
+impl ScenePixel {
     /// The index the presented image shows: the frame, or with the native
     /// UI pass the scene.
     pub fn shown(self, native_ui: bool) -> u8 {
@@ -587,23 +655,11 @@ impl LayerPixel {
             self.index
         }
     }
-
-    /// Whether the screen layer shows this pixel (else it is transparent).
-    pub fn on_screen_layer(self, native_ui: bool) -> bool {
-        if native_ui {
-            self.scene_screen
-        } else {
-            self.screen
-        }
-    }
 }
 
-/// [`emulate`] with the layer outputs, as the shader computes them: the
-/// frame's index is the normal compose; the world layer composes only the
-/// world items over the same base (a blend reads the world layer's own
-/// value); translucent blends preserve the screen contribution until an
-/// opaque world item covers it.
-pub fn emulate_layers(packed: &Packed, pages: &[AtlasPage]) -> Result<Vec<LayerPixel>, GpuError> {
+/// [`emulate`] with the scene, as the shader computes it: the same compose
+/// over the same base with the UI items left out.
+pub fn emulate_scene(packed: &Packed, pages: &[AtlasPage]) -> Result<Vec<ScenePixel>, GpuError> {
     if pages.len() != packed.params.pages as usize {
         return Err(GpuError::PageCount {
             pages: pages.len(),
@@ -633,10 +689,7 @@ pub fn emulate_layers(packed: &Packed, pages: &[AtlasPage]) -> Result<Vec<LayerP
             } else {
                 0
             };
-            let mut world = value;
-            let mut screen = false;
             let mut scene = value;
-            let mut scene_screen = false;
             for k in ranges[bin as usize]..ranges[bin as usize + 1] {
                 let it = &items[bin_items[k as usize] as usize];
                 let [x0, y0, x1, y1] = it.area;
@@ -679,30 +732,17 @@ pub fn emulate_layers(packed: &Packed, pages: &[AtlasPage]) -> Result<Vec<LayerP
                     _ => map_byte(it.blend_base + dst, s),
                 };
                 value = blend(value);
-                let on_screen = it.layer != LAYER_WORLD;
-                let translucent = it.blend != BLEND_OPAQUE;
-                screen = on_screen || (screen && translucent);
-                if !on_screen {
-                    world = blend(world);
-                }
-                if it.layer != LAYER_UI {
+                if it.ui == 0 {
                     scene = blend(scene);
-                    scene_screen = on_screen || (scene_screen && translucent);
                 }
             }
             if params.clear_after != 0 {
                 value = 0;
-                world = 0;
-                screen = false;
                 scene = 0;
-                scene_screen = false;
             }
-            out.push(LayerPixel {
+            out.push(ScenePixel {
                 index: value as u8,
-                world: world as u8,
-                screen,
                 scene: scene as u8,
-                scene_screen,
             });
         }
     }
@@ -753,7 +793,11 @@ impl AtlasFrames {
 }
 
 fn u32s_le(words: &[u32]) -> Vec<u8> {
-    words.iter().flat_map(|w| w.to_le_bytes()).collect()
+    let mut out = Vec::with_capacity(words.len() * 4);
+    for w in words {
+        out.extend_from_slice(&w.to_le_bytes());
+    }
+    out
 }
 
 fn words(bytes: &[u8]) -> Vec<u32> {
@@ -763,4 +807,299 @@ fn words(bytes: &[u8]) -> Vec<u32> {
         .iter()
         .map(|c| u32::from_le_bytes(*c))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty_packed() -> Packed {
+        Packed {
+            view: Rect::new(0, 0, 0, 0),
+            params: Params::default(),
+            items: Vec::new(),
+            bin_ranges: vec![0],
+            bin_items: Vec::new(),
+            maps: Vec::new(),
+            shared_maps: None,
+            base: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn maps_slice_prefers_shared_maps_over_owned_vec() {
+        let mut p = empty_packed();
+        assert!(p.maps_slice().is_empty());
+        assert_eq!(p.maps_bytes(), vec![0; MAP_ROW_SIZE]);
+
+        p.maps = vec![7; MAP_ROW_SIZE];
+        assert_eq!(p.maps_slice(), p.maps.as_slice());
+        assert_eq!(p.maps_bytes(), vec![7; MAP_ROW_SIZE]);
+
+        let shared: Arc<[u8]> = Arc::from(vec![9u8; MAP_ROW_SIZE]);
+        p.shared_maps = Some(Arc::clone(&shared));
+        assert_eq!(p.maps_slice(), shared.as_ref());
+        assert_eq!(p.maps_bytes(), vec![9; MAP_ROW_SIZE]);
+    }
+
+    #[test]
+    fn base_cow_borrows_aligned_and_pads_unaligned() {
+        let mut p = empty_packed();
+        let empty = p.base_cow();
+        assert!(matches!(empty, Cow::Borrowed(_)));
+        assert_eq!(empty.as_ref(), [0, 0, 0, 0].as_slice());
+        assert_eq!(p.base_bytes(), vec![0, 0, 0, 0]);
+
+        p.base = vec![1, 2, 3, 4, 5, 6, 7, 8];
+        let aligned = p.base_cow();
+        assert!(matches!(aligned, Cow::Borrowed(_)));
+        assert_eq!(aligned.as_ref(), p.base.as_slice());
+        assert_eq!(p.base_bytes(), p.base);
+
+        p.base = vec![1, 2, 3, 4, 5, 6];
+        let unaligned = p.base_cow();
+        assert!(matches!(unaligned, Cow::Owned(_)));
+        assert_eq!(unaligned.as_ref(), [1, 2, 3, 4, 5, 6, 0, 0].as_slice());
+        assert_eq!(p.base_bytes(), vec![1, 2, 3, 4, 5, 6, 0, 0]);
+    }
+
+    #[test]
+    fn with_items_preserves_shared_maps() {
+        let view = Rect::new(0, 0, 4, 4);
+        let frames: &[FrameImage] = &[];
+        let slots: &[AtlasSlot] = &[];
+        let maps = MapTable::new();
+        let bins = scene::bin(&[], frames, &maps, view).unwrap();
+        let mut p = pack(&[], &bins, frames, slots, &maps, 0).unwrap();
+        assert!(p.shared_maps.is_none());
+        let shared: Arc<[u8]> = Arc::from(vec![5u8; MAP_ROW_SIZE]);
+        p.shared_maps = Some(Arc::clone(&shared));
+        let next = p.with_items(&[], &bins, frames, slots).unwrap();
+        assert_eq!(next.shared_maps.as_deref(), Some(shared.as_ref()));
+        assert_eq!(next.maps_slice(), shared.as_ref());
+    }
+
+    fn sample_scene() -> (Vec<FrameImage>, MapTable, AtlasFrames, Vec<DrawItem>, Rect) {
+        let frames = vec![
+            FrameImage {
+                width: 4,
+                height: 4,
+                pixels: vec![0, 5, 7, 0, 5, 9, 5, 7, 0, 7, 5, 0, 9, 0, 0, 5],
+            },
+            FrameImage {
+                width: 36,
+                height: 4,
+                pixels: (0..36 * 4)
+                    .map(|i| if i % 5 == 0 { 0 } else { (i % 13 + 1) as u8 })
+                    .collect(),
+            },
+        ];
+        let mut maps = MapTable::new();
+        let mut row = [0u8; 256];
+        for (i, v) in row.iter_mut().enumerate() {
+            *v = (i as u8).wrapping_mul(3).wrapping_add(1);
+        }
+        let shade_id = maps.push(row);
+        let atlas = AtlasFrames::from_images(&frames, 1).unwrap();
+        let view = Rect::new(0, 0, 40, 40);
+
+        let mut a = DrawItem::new(FrameId(0), 2, 2);
+        a.clip = view;
+        let mut b = DrawItem::new(FrameId(1), 4, 30);
+        b.clip = view;
+        b.shade = crate::scene::ShadeChain::new(&[shade_id]).unwrap();
+        let mut c = DrawItem::new(FrameId(0), 30, 30);
+        c.clip = view;
+        (frames, maps, atlas, vec![a, b, c], view)
+    }
+
+    #[test]
+    fn pack_view_matches_pack_with_frame() {
+        let (frames, maps, atlas, items, view) = sample_scene();
+        let base: Vec<u8> = (0..(view.width * view.height) as usize)
+            .map(|i| (i % 251) as u8)
+            .collect();
+        let plan = FramePlan {
+            clear_rows: 4,
+            clear_after: false,
+        };
+        let bins = scene::bin(&items, &frames, &maps, view).unwrap();
+        let want = pack(
+            &items,
+            &bins,
+            &frames,
+            &atlas.slots,
+            &maps,
+            atlas.page_count(),
+        )
+        .unwrap()
+        .with_frame(&base, plan)
+        .unwrap();
+
+        let owned = pack_view(
+            &items,
+            &frames,
+            &atlas.slots,
+            &maps,
+            view,
+            atlas.page_count(),
+            None,
+            Some(&base),
+            plan,
+        )
+        .unwrap();
+        assert_eq!(owned, want);
+        assert_eq!(owned.items_bytes(), want.items_bytes());
+        assert_eq!(owned.items_bytes().len(), items.len() * ITEM_SIZE);
+        assert_eq!(owned.bin_ranges_bytes(), want.bin_ranges_bytes());
+        assert_eq!(owned.bin_items_bytes(), want.bin_items_bytes());
+        assert_eq!(owned.maps_slice(), want.maps_slice());
+        assert_eq!(owned.base, want.base);
+        assert_eq!(owned.plan(), want.plan());
+
+        let shared_buf: Arc<[u8]> = Arc::from(maps.rows().as_flattened());
+        let shared = pack_view(
+            &items,
+            &frames,
+            &atlas.slots,
+            &maps,
+            view,
+            atlas.page_count(),
+            Some(Arc::clone(&shared_buf)),
+            None,
+            plan,
+        )
+        .unwrap();
+        assert!(shared.maps.is_empty());
+        assert_eq!(shared.shared_maps.as_deref(), Some(shared_buf.as_ref()));
+        assert_eq!(shared.maps_slice(), want.maps_slice());
+        assert!(shared.base.is_empty());
+        assert_eq!(shared.plan(), plan);
+        assert_eq!(shared.items, want.items);
+        assert_eq!(shared.bin_ranges, want.bin_ranges);
+        assert_eq!(shared.bin_items, want.bin_items);
+        assert_eq!(shared.params, want.params);
+    }
+
+    #[test]
+    fn pack_view_rejects_bad_base_and_plan() {
+        let (frames, maps, atlas, items, view) = sample_scene();
+        let bad_base = vec![0u8; (view.width * view.height - 1) as usize];
+        let err = pack_view(
+            &items,
+            &frames,
+            &atlas.slots,
+            &maps,
+            view,
+            atlas.page_count(),
+            None,
+            Some(&bad_base),
+            FramePlan::NONE,
+        );
+        assert!(matches!(
+            err,
+            Err(GpuError::Scene(SceneError::BaseSize { .. }))
+        ));
+
+        let bad_plan = FramePlan {
+            clear_rows: view.height + 1,
+            clear_after: false,
+        };
+        let err = pack_view(
+            &items,
+            &frames,
+            &atlas.slots,
+            &maps,
+            view,
+            atlas.page_count(),
+            None,
+            None,
+            bad_plan,
+        );
+        assert!(matches!(
+            err,
+            Err(GpuError::Scene(SceneError::FramePlan(_)))
+        ));
+    }
+
+    #[test]
+    fn with_items_direct_matches_bin_plus_with_items() {
+        let (frames, maps, atlas, items, view) = sample_scene();
+        let plan = FramePlan {
+            clear_rows: 2,
+            clear_after: false,
+        };
+        let shared_buf: Arc<[u8]> = Arc::from(maps.rows().as_flattened());
+        let mut moved = items.clone();
+        moved[0].x += 31;
+        moved[2].y -= 10;
+
+        for shared in [None, Some(Arc::clone(&shared_buf))] {
+            let packed = pack_view(
+                &items,
+                &frames,
+                &atlas.slots,
+                &maps,
+                view,
+                atlas.page_count(),
+                shared,
+                None,
+                plan,
+            )
+            .unwrap();
+            let bins = scene::bin(&moved, &frames, &maps, view).unwrap();
+            let want = packed
+                .with_items(&moved, &bins, &frames, &atlas.slots)
+                .unwrap();
+            let got = packed
+                .with_items_direct(&moved, &frames, &atlas.slots, &maps)
+                .unwrap();
+            assert_eq!(got, want);
+        }
+    }
+
+    #[test]
+    fn emulate_matches_with_shared_maps() {
+        let (frames, maps, atlas, items, view) = sample_scene();
+        let base: Vec<u8> = (0..(view.width * view.height) as usize)
+            .map(|i| (i % 199) as u8)
+            .collect();
+        let plan = FramePlan {
+            clear_rows: 3,
+            clear_after: false,
+        };
+        let bins = scene::bin(&items, &frames, &maps, view).unwrap();
+        let owned = pack(
+            &items,
+            &bins,
+            &frames,
+            &atlas.slots,
+            &maps,
+            atlas.page_count(),
+        )
+        .unwrap()
+        .with_frame(&base, plan)
+        .unwrap();
+        let shared_buf: Arc<[u8]> = Arc::from(maps.rows().as_flattened());
+        let shared = pack_view(
+            &items,
+            &frames,
+            &atlas.slots,
+            &maps,
+            view,
+            atlas.page_count(),
+            Some(shared_buf),
+            Some(&base),
+            plan,
+        )
+        .unwrap();
+        assert!(shared.maps.is_empty());
+        assert!(shared.shared_maps.is_some());
+
+        let cpu = scene::compose_frame(&items, &frames, &maps, view, &base, plan).unwrap();
+        let emu_owned = emulate(&owned, atlas.pages()).unwrap();
+        let emu_shared = emulate(&shared, atlas.pages()).unwrap();
+        assert_eq!(emu_owned, cpu);
+        assert_eq!(emu_shared, emu_owned);
+    }
 }

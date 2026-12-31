@@ -9,7 +9,7 @@
 //! ```text
 //! # a comment
 //! listen    = 0.0.0.0:6112
-//! game_data = C:/Games/D2RUST/game
+//! game_data = C:/Games/D2Gamma/game
 //! ```
 
 use std::fmt::Display;
@@ -215,8 +215,8 @@ mod tests {
         assert_eq!(e("/opt/d2").home_path(base), Path::new("/opt/d2"));
         if let Some(h) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
             assert_eq!(
-                e("~/d2rust-server/diablo2").home_path(base),
-                PathBuf::from(h).join("d2rust-server/diablo2")
+                e("~/d2gamma-server/diablo2").home_path(base),
+                PathBuf::from(h).join("d2gamma-server/diablo2")
             );
         }
     }

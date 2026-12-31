@@ -1,5 +1,5 @@
-// D2RUST's own: an in-process market for tests and offscreen shots.
-//! A [`MarketSource`] with a fixed set of listings made up in D2RUST's own
+// D2Gamma's own: an in-process market for tests and offscreen shots.
+//! A [`MarketSource`] with a fixed set of listings made up in D2Gamma's own
 //! words, answering every ask on the next poll the way the realm's market
 //! does (`docs/plans/server/market-contract.md`): the state, searches with
 //! their filters, sorts, pages and facet counts, listing lookups, and buys
@@ -7,7 +7,7 @@
 //! away. Game data, when there is some, names the base items and the runes
 //! ([`FakeSource::new`]'s `names`); without it the stand-in words stay.
 //!
-//! The app uses it when `D2RUST_MARKET=fake` (tests and shot runs); a real
+//! The app uses it when `D2GAMMA_MARKET=fake` (tests and shot runs); a real
 //! realm never does. Browsing is [`browse`]; offers, Deliveries and claims
 //! are [`offers`]; selling and My shop are [`shop`]; the price checks are
 //! [`prices`]. The shop's rows are the asker's listings; the trading side's
@@ -63,7 +63,7 @@ impl FakeSource {
     ) -> Self {
         let state = MarketState {
             on: true,
-            mod_id: "d2rust".into(),
+            mod_id: "d2gamma".into(),
             hardcore,
             ladder,
             expansion,

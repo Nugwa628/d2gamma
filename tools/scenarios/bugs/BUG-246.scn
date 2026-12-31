@@ -1,0 +1,70 @@
+scenario 2
+tick_rate 25
+# BUG-246: Baal calls his five champions one after the other, then goes to
+# the stairs of the throne room.
+name bug-246-baal-waves
+seed 1234
+end 2950
+char class 4
+char level 90
+char area 4 131
+at 0 dev god on
+at 2 poke goto unit 1:543
+# He acts only when none of his own live near him.
+at 100 dev kill level
+at 150 dev kill level
+at 200 dev kill level
+at 250 dev kill level
+at 300 dev kill level
+at 350 dev kill level
+at 400 dev kill level
+at 450 dev kill level
+at 500 dev kill level
+at 550 dev kill level
+at 600 dev kill level
+at 650 dev kill level
+at 700 dev kill level
+at 750 dev kill level
+at 800 dev kill level
+by 830 check superunique(61).guid != null
+at 850 dev kill level
+at 900 dev kill level
+at 950 dev kill level
+at 1000 dev kill level
+at 1050 dev kill level
+at 1100 dev kill level
+at 1150 dev kill level
+at 1200 dev kill level
+at 1250 dev kill level
+by 1260 check superunique(62).guid != null
+at 1300 dev kill level
+at 1350 dev kill level
+at 1400 dev kill level
+at 1450 dev kill level
+at 1500 dev kill level
+at 1550 dev kill level
+at 1600 dev kill level
+at 1650 dev kill level
+by 1690 check superunique(63).guid != null
+at 1700 dev kill level
+at 1750 dev kill level
+at 1800 dev kill level
+at 1850 dev kill level
+at 1900 dev kill level
+at 1950 dev kill level
+at 2000 dev kill level
+at 2050 dev kill level
+at 2100 dev kill level
+by 2120 check superunique(64).guid != null
+at 2150 dev kill level
+at 2200 dev kill level
+at 2250 dev kill level
+at 2300 dev kill level
+at 2350 dev kill level
+at 2400 dev kill level
+at 2450 dev kill level
+at 2500 dev kill level
+at 2550 dev kill level
+by 2550 check superunique(65).guid != null
+by 2900 check count(monster, 559) == 1
+at 2900 check count(monster, 543) == 0

@@ -237,11 +237,7 @@ fn picture_options(rgb: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
-    let uv = uv_rect.xy + mesh.uv * uv_rect.zw;
-    let c_here = present_sample(frame, uv);
-    let c_prev = present_sample(prev, prev_uv.xy + mesh.uv * prev_uv.zw);
-    let outside = any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0));
-    let c = select(c_here, c_prev, prev_uv.z > 0.0 && outside);
+    let c = present_sample(frame, mesh.uv);
     // A transparent texel is all zero, so where an opaque pixel meets a
     // transparent one the filter gives a premultiplied colour; divide it
     // back for straight-alpha blending (a no-op where alpha is 1).

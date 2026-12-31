@@ -1,4 +1,4 @@
-//! CPU reference compositor: the only definition of the D2RUST image. The GPU compositor must
+//! CPU reference compositor: the only definition of the D2Gamma image. The GPU compositor must
 //! match it byte for byte. Straight loops, integers only.
 //!
 //! A frame is composed onto a base (the previous frame, because the framebuffer persists between

@@ -11,7 +11,7 @@
 //!
 //! A mod game's ops and outputs (`docs/plans/mods/seams.md` MS8a) come from
 //! its [`provider::CubeProvider`], asked first through [`CubeWorld::rules`];
-//! op codes and output kinds it leaves alone run D2RUST's code below.
+//! op codes and output kinds it leaves alone run D2Gamma's code below.
 
 use d2_data::bin::BinTable;
 use d2_data::tables::{
@@ -521,7 +521,7 @@ impl Cmp {
     }
 }
 
-/// D2RUST's scope and test of an op (`cube-ops.tsv`; codes from 29 on, and
+/// D2Gamma's scope and test of an op (`cube-ops.tsv`; codes from 29 on, and
 /// 0, always pass). A mod game's ops are asked first ([`mod_op`]).
 pub fn op_info(op: u8) -> (OpScope, OpTest) {
     const CMP: [Cmp; 4] = [Cmp::Ge, Cmp::Le, Cmp::Ne, Cmp::Eq];
@@ -544,7 +544,7 @@ pub fn op_info(op: u8) -> (OpScope, OpTest) {
 }
 
 /// The mod game's provider and scope for op code `op`, when the game's
-/// rules test that code themselves (MS8a); `None` under D2RUST's rules.
+/// rules test that code themselves (MS8a); `None` under D2Gamma's rules.
 pub fn mod_op<W: CubeWorld + ?Sized>(w: &W, op: u8) -> Option<(&dyn CubeProvider, OpScope)> {
     let p = w.rules().cube()?;
     Some((p, p.op_scope(op)?))
@@ -583,7 +583,7 @@ pub struct CraftProperty {
 /// The seam to the rest of the game. Expected providers in brackets.
 pub trait CubeWorld {
     /// The rules the game runs under: a mod game's ops and outputs come
-    /// from them (MS8a). Default: D2RUST's own.
+    /// from them (MS8a). Default: D2Gamma's own.
     fn rules(&self) -> &Ruleset {
         &crate::rules::ORIGINAL
     }
@@ -1147,7 +1147,7 @@ impl CubeData {
         let mut out: [Option<UnitId>; 3] = [None; 3];
         let mut fillers: Vec<UnitId> = Vec::new();
         // A clone, so the mod game's outputs can take the world mutably
-        // (an `Arc`; nothing under D2RUST's rules).
+        // (an `Arc`; nothing under D2Gamma's rules).
         let rules = w.rules().clone();
         for j in 0..3 {
             let o = r.outputs[j];
@@ -1183,7 +1183,7 @@ impl CubeData {
                 },
             }
             if made.is_some() {
-                // The mod game's item: finished below like D2RUST's.
+                // The mod game's item: finished below like D2Gamma's.
             } else if o.flags & f::MOD != 0 {
                 // A `mod` output with no captured item (output a without
                 // mod/usetype/useitem) makes nothing.

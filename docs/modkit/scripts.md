@@ -1,6 +1,7 @@
 # Server scripts (API v1)
 
-Scripts are Luau, vendored through `mlua`. Scripts execute on the authoritative server,
+LC selected vendored Luau through `mlua` for M2 (2026-11-01); the owner may
+overrule this language decision. Scripts execute on the authoritative server,
 including single player. The client never runs them to predict an outcome.
 
 Put source modules in `files/scripts/*.luau` (subfolders work too).

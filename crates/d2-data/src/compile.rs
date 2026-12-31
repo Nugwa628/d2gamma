@@ -373,7 +373,7 @@ pub struct StdCallbacks<'s> {
     pub unspecified: BTreeMap<String, usize>,
     /// Counts of calc outcomes, by buffer and diagnostic.
     pub calc_diagnostics: CalcDiagCounts,
-    /// A mod game's formula keywords; empty for D2RUST's own tables.
+    /// A mod game's formula keywords; empty for D2Gamma's own tables.
     pub calc_registry: &'s CalcRegistry,
 }
 

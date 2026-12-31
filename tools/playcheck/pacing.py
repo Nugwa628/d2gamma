@@ -21,7 +21,7 @@ don't apply, Smooth runs worse, frames skip at low fps):
 - `stall`: a frame interval over `--stall-ms` and four periods (or four
   median intervals with no limit) after the warm-up.
 - `skipped-ticks`: a frame ran more game ticks than the frame rate needs
-  (`ceil(tick_rate / fps)`: one at 60 fps and up, two at 30), so a tick's
+  (`ceil(tick_rate / fps)`), so a tick's
   picture was never shown, in more than `--skip-pct` percent of frames.
 - `smooth-costs-more`: with the same limit, Smooth frames have a p95 interval
   more than 15 % (plus 1 ms) above Original's.
@@ -33,13 +33,15 @@ runs on the same machine and load, and rerun a borderline failure.
 """
 import math
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dev"))
+from game_rate import GAME_HZ  # noqa: E402
 
 try:
     from . import offscreen
 except ImportError:  # run as a script
     import offscreen
-
-TICK_RATE = 60
 
 
 def pct(values, p):
@@ -58,7 +60,7 @@ def stdev(values):
 
 
 def analyse(perf, cap, warm_s=3.0, rate_tol=2.0, jitter_ms=1.5, stall_ms=50.0, skip_pct=2.0,
-            tick_rate=TICK_RATE):
+            tick_rate=GAME_HZ):
     """Metrics and rule violations for one run's `perf 2` report.
 
     `cap` is the frame limit in force (None or 0: no limit)."""
@@ -144,7 +146,7 @@ def analyse(perf, cap, warm_s=3.0, rate_tol=2.0, jitter_ms=1.5, stall_ms=50.0, s
         v.append({"rule": "stall", "count": len(stalls), "limit_ms": round(limit, 1),
                   "worst": sorted(stalls, key=lambda s: -s["ms"])[:5]})
     target = min(fps, cap) if cap else fps
-    # Ticks the rate needs per frame (2 at 30 fps); a small margin keeps a
+    # Ticks the rate needs per frame (2 at 30 fps and 60 ticks); a small margin keeps a
     # rate a hair under the tick rate from allowing two.
     allowed = max(1, math.ceil(tick_rate / max(target, 1) - 0.05))
     skipped = sum(1 for k in per_frame if k > allowed)

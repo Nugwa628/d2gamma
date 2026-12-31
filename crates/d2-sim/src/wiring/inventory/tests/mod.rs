@@ -295,6 +295,7 @@ pub fn inv_tables() -> InvTables {
                     b"tsc " | b"tbk " => 2,
                     b"isc " => 1,
                     b"hp1 " | b"hp2 " | b"mp1 " => 3,
+                    b"box " => 7,
                     _ => 0,
                 },
                 ..InvItemRec::default()
@@ -310,6 +311,7 @@ pub fn inv_tables() -> InvTables {
         item_use: ItemUseTables {
             code: ITEMS_CODE.to_vec(),
             maxstat: Vec::new(),
+            cstate: Vec::new(),
         },
     }
 }
@@ -326,7 +328,7 @@ pub struct Hooks {
     /// players it was asked for.
     pub cast: Option<(u32, bool)>,
     pub casts: Vec<UnitId>,
-    /// The game's rules (D2RUST's unless a test sets a mod game's).
+    /// The game's rules (D2Gamma's unless a test sets a mod game's).
     pub rules: crate::rules::Ruleset,
     /// The level warps asked (player, level, tile).
     pub warps: Vec<(UnitId, u32, u32)>,
@@ -424,6 +426,7 @@ pub struct Rest {
     pub golem: Option<Owner>,
     /// `monster_skill1_param6` answer for class 290.
     pub golem_param6: Option<i32>,
+    pub quest_flags: BTreeMap<(Owner, u8, u8), bool>,
 }
 
 impl Rest {
@@ -465,6 +468,15 @@ impl MovePending for Rest {
     }
     fn in_town(&self, _: Owner) -> bool {
         self.in_town
+    }
+    fn quest_flag(&self, player: Owner, quest: u8, flag: u8) -> bool {
+        self.quest_flags
+            .get(&(player, quest, flag))
+            .copied()
+            .unwrap_or(false)
+    }
+    fn set_quest_flag(&mut self, player: Owner, quest: u8, flag: u8, on: bool) {
+        self.quest_flags.insert((player, quest, flag), on);
     }
     fn room_delete_notice(&mut self, item: Guid) {
         self.log.push(format!("room_delete_notice {item}"));

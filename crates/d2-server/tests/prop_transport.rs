@@ -1,4 +1,4 @@
-//! Robustness properties (METHODS M07, `CONTRIBUTING.md` hard rule 7): any
+//! Robustness properties (METHODS M07, `CLAUDE.md` hard rule 7): any
 //! bytes a client sends go through the local transport (duplicate
 //! filter, classifier, queues, drain), the game-message entry and the
 //! dispatcher with its gate, size check and parsers, without a panic, and

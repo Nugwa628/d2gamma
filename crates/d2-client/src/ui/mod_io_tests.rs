@@ -170,7 +170,7 @@ fn a_mod_huds_widgets_above_its_rows_come_before_the_world() {
     hud.widget = Rect::new(0, 440, 100, 100);
     hud.widget_covers_only = true;
     let mut u = ui(ClientMods::new().with_hud(64, hud));
-    let space = UiSpace::identity(FrameSize::D2RUST);
+    let space = UiSpace::identity(FrameSize::D2GAMMA);
     let pick = |root: &UiRoot, x, y| pick_point_in(space, Some((x, y)), root);
     assert_eq!(pick(&u.root, 50, 480), None, "the orb");
     assert_eq!(pick(&u.root, 400, 300), Some((400, 300)), "the world");
@@ -188,7 +188,7 @@ fn d2gammas_hud_bounds_the_pick_as_before() {
     use crate::ui::ui_space::UiSpace;
     use crate::world_view::present::pick_point_in;
     let u = ui(ClientMods::new());
-    let space = UiSpace::identity(FrameSize::D2RUST);
+    let space = UiSpace::identity(FrameSize::D2GAMMA);
     let pick = |x, y| pick_point_in(space, Some((x, y)), &u.root);
     assert_eq!(pick(400, 300), Some((400, 300)));
     assert_eq!(pick(50, 560), None, "the life orb");

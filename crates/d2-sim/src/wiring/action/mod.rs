@@ -171,7 +171,7 @@ pub enum WiringError {
     ModeMessage(unit_update::ModeMessageError),
     /// The lightning fan / ring with a progressive step ≤ 0
     /// (a progressive step ≤ 0 would never end);
-    /// D2RUST stops it (as `StatListError::EndlessExpiry`).
+    /// D2Gamma stops it (as `StatListError::EndlessExpiry`).
     EndlessProgressive {
         unit: UnitId,
         skill: i32,
@@ -230,6 +230,12 @@ pub const JOIN_ITEM_MARK: u8 = 0xF9;
 /// Host-only mark `[MARK, item GUID LE u32]` of an armor piece whose durability
 /// ran out in a hit: the host breaks the item on the inventory model at this place of the tick.
 pub const ITEM_BREAK_MARK: u8 = 0xF8;
+/// Host-only mark `[MARK, player GUID LE u32]` for attack-end depleted ammo/throwable cleanup.
+pub const ATTACK_CLEANUP_MARK: u8 = 0xF3;
+/// Host-only mark `[MARK, player GUID LE u32]` for attack-end zero-durability weapon breaking.
+pub const WEAPON_CLEANUP_MARK: u8 = 0xF2;
+/// Host-only mark `[MARK, item GUID LE u32]` for item event 3 self-repair / replenish.
+pub const ITEM_REPLENISH_MARK: u8 = 0xF1;
 
 /// Host-only mark a queued quest event leaves in the sent stream, addressed
 /// to the unit whose AI raised it (never a client): the event runs after
@@ -237,6 +243,36 @@ pub const ITEM_BREAK_MARK: u8 = 0xF8;
 /// sent them from inside the AI (before the Summoner's 0x4C).
 /// `[MARK, 0, 0, 0, 0]`.
 pub const QUEST_EVENT_MARK: u8 = 0xFB;
+
+/// Whether `bytes` is a host-only queue-walk mark (never sent raw to a client).
+pub fn is_queue_walk_mark(bytes: &[u8]) -> bool {
+    use crate::wiring::interaction::skill_use::{
+        AUTO_PICKUP_MARK, EXHAUST_STACK_MARK, USE_ITEM_MARK,
+    };
+    match bytes {
+        [USE_ITEM_MARK, _, _, _, _, _] => true,
+        [b, _, _, _, _] => matches!(
+            *b,
+            GROUND_ITEM_MARK
+                | PLAYER_ITEMS_MARK
+                | PLAYER_SOUND_MARK
+                | STORE_ITEMS_MARK
+                | QUEST_EVENT_MARK
+                | MERC_ITEMS_MARK
+                | JOIN_ITEM_MARK
+                | ITEM_BREAK_MARK
+                | reaction::LEVEL_UP_ITEMS_MARK
+                | pending::SOCKET_RESTORE_MARK
+                | EXHAUST_STACK_MARK
+                | pending::KEY_USE_MARK
+                | ATTACK_CLEANUP_MARK
+                | WEAPON_CLEANUP_MARK
+                | ITEM_REPLENISH_MARK
+                | AUTO_PICKUP_MARK
+        ),
+        _ => false,
+    }
+}
 
 pub use crate::units::lifecycle::ActTail;
 
@@ -251,7 +287,7 @@ pub struct ActionHooks<X> {
     pub missiles: Option<MissileStore>,
     /// Lent to the AI code during a think (`None` then).
     pub ai: Option<AiStore>,
-    /// D2RUST's own: dev tools. The dev switches;
+    /// D2Gamma's own: dev tools. The dev switches;
     /// all off unless the interactive client's dev handlers set them.
     pub dev: crate::dev::DevSwitches,
     /// The rules this game runs under,
@@ -546,7 +582,7 @@ pub struct ActionHooks<X> {
     /// second flag word has bit 0x400.
     pub unit_source: BTreeMap<UnitId, UnitId>,
     /// A monster's equipped items by body location (its inventory's
-    /// body slots): D2RUST's own record of the
+    /// body slots): D2Gamma's own record of the
     /// holdings `has_item_at` reads (no monster inventory model here).
     pub monster_equip: BTreeMap<UnitId, BTreeMap<u8, UnitId>>,
     /// The inactive-unit store ([`inactive`]). `None` (the default): the
@@ -555,7 +591,7 @@ pub struct ActionHooks<X> {
     /// The warp tiles' records while [`Self::inactive`] is off: tick step
     /// 9 stores and frees each tile of a deactivated room here, and the
     /// room's restore re-creates them after the host's restore (in the
-    /// store's order). A D2RUST-only path:
+    /// store's order). A D2Gamma-only path:
     /// the tile part of the store without the rest of it; the game's
     /// rule is the store (play turns it on).
     pub fallback_tiles: crate::units::inactive::InactiveStore,
@@ -603,17 +639,25 @@ pub struct ModTickJob {
     pub tick: crate::rules::Tick,
 }
 
-/// A monster's skill entries, `(skill id, level)`, in the order the game's
+/// One entry of a monster's [`SkillList`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct MonsterSkill {
+    skill: i32,
+    level: i32,
+    param: i32,
+}
+
+/// A monster's skill entries (skill id, level, parameter), in the order the game's
 /// unit list holds them: a new entry is appended at the tail, and an entry
 /// that is found only has its level updated, so inserting a present skill
 /// keeps its place.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SkillList(Vec<(i32, i32)>);
+pub struct SkillList(Vec<MonsterSkill>);
 
 impl SkillList {
     /// The level of `skill`.
     pub fn get(&self, skill: &i32) -> Option<&i32> {
-        self.0.iter().find(|e| e.0 == *skill).map(|e| &e.1)
+        self.0.iter().find(|e| e.skill == *skill).map(|e| &e.level)
     }
     /// Whether `skill` has an entry.
     pub fn contains_key(&self, skill: &i32) -> bool {
@@ -622,25 +666,43 @@ impl SkillList {
     /// Sets the level of `skill`: in place when present, else at the tail.
     /// Returns the previous level.
     pub fn insert(&mut self, skill: i32, level: i32) -> Option<i32> {
-        match self.0.iter_mut().find(|e| e.0 == skill) {
-            Some(e) => Some(std::mem::replace(&mut e.1, level)),
+        match self.0.iter_mut().find(|e| e.skill == skill) {
+            Some(e) => Some(std::mem::replace(&mut e.level, level)),
             None => {
-                self.0.push((skill, level));
+                self.0.push(MonsterSkill {
+                    skill,
+                    level,
+                    param: 0,
+                });
                 None
             }
         }
     }
+    /// The parameter of `skill`'s entry: 0 until it is set.
+    pub fn param(&self, skill: i32) -> Option<i32> {
+        self.0.iter().find(|e| e.skill == skill).map(|e| e.param)
+    }
+    /// Sets the parameter of `skill`'s entry; false without an entry.
+    pub fn set_param(&mut self, skill: i32, value: i32) -> bool {
+        match self.0.iter_mut().find(|e| e.skill == skill) {
+            Some(e) => {
+                e.param = value;
+                true
+            }
+            None => false,
+        }
+    }
     /// The entries in list order.
     pub fn iter(&self) -> impl Iterator<Item = (&i32, &i32)> {
-        self.0.iter().map(|e| (&e.0, &e.1))
+        self.0.iter().map(|e| (&e.skill, &e.level))
     }
     /// The skill ids in list order.
     pub fn keys(&self) -> impl Iterator<Item = &i32> {
-        self.0.iter().map(|e| &e.0)
+        self.0.iter().map(|e| &e.skill)
     }
     /// The entries as an id → level map (the order is lost).
     pub fn to_map(&self) -> BTreeMap<i32, i32> {
-        self.0.iter().copied().collect()
+        self.0.iter().map(|e| (e.skill, e.level)).collect()
     }
 }
 
@@ -747,6 +809,15 @@ impl<X: Pending> ActionHooks<X> {
                 }
                 Some(e)
             }
+        }
+    }
+
+    /// Clears the unit's currently active skill across both its own skill
+    /// list and the pending seam.
+    pub fn clear_current_skill(&mut self, unit: UnitId) {
+        self.x.clear_current_skill(unit);
+        if let Some(l) = self.skill_lists.get_mut(&unit) {
+            l.current = None;
         }
     }
 
@@ -910,6 +981,84 @@ impl<X> ActionHooks<X> {
     /// The AI store (outside a think).
     pub fn ai_store(&mut self) -> &mut AiStore {
         self.ai.as_mut().expect("not lent out")
+    }
+
+    /// Living pets of `owner`, merging `pet_lists` with `hireling_ai.ids` (pet type 7), deduplicated by `UnitId`.
+    pub fn owner_pets(&self, game: &Game, units: &Units, owner: UnitId) -> Vec<(UnitId, i32)> {
+        let mut out: Vec<(UnitId, i32)> = Vec::new();
+        if let Some(lists) = self.pet_lists.get(&owner) {
+            for (pt, entry) in lists.entries.iter().enumerate().skip(1) {
+                for n in entry
+                    .nodes
+                    .iter()
+                    .filter(|n| n.flags & crate::player::pets::NODE_SKIP == 0)
+                {
+                    let Ok(guid) = u32::try_from(n.guid) else {
+                        continue;
+                    };
+                    let Some(u) = game.lists.find_unit(crate::units::UnitType::Monster, guid)
+                    else {
+                        continue;
+                    };
+                    if !units.is_dead(u) && !out.iter().any(|&(id, _)| id == u) {
+                        out.push((u, pt as i32));
+                    }
+                }
+            }
+        }
+        for (&merc, &(h_owner, _)) in &self.hireling_ai.ids {
+            if h_owner == owner && !units.is_dead(merc) && !out.iter().any(|&(id, _)| id == merc) {
+                out.push((merc, 7));
+            }
+        }
+        out
+    }
+
+    /// Total pet count of `owner`, including living hirelings registered only in `hireling_ai.ids`.
+    pub fn owner_pet_count(&self, units: &Units, owner: UnitId) -> i32 {
+        let (base, listed_hirelings) = self.pet_lists.get(&owner).map_or((0i32, 0i32), |lists| {
+            let total = lists
+                .entries
+                .iter()
+                .fold(0i32, |acc, e| acc.wrapping_add(e.count));
+            let hire = lists.entries.get(7).map_or(0, |e| e.count);
+            (total, hire)
+        });
+        let live_hirelings = self
+            .hireling_ai
+            .ids
+            .iter()
+            .filter(|(&merc, &(h_owner, _))| h_owner == owner && !units.is_dead(merc))
+            .count() as i32;
+        base.wrapping_add((live_hirelings - listed_hirelings).max(0))
+    }
+
+    /// Pet type of `unit` under `owner` (7 for living hirelings in `hireling_ai.ids`), or 0.
+    pub fn owner_pet_type_of(
+        &self,
+        game: &Game,
+        units: &Units,
+        owner: UnitId,
+        unit: UnitId,
+    ) -> i32 {
+        if let Some((_, pt)) = self
+            .owner_pets(game, units, owner)
+            .into_iter()
+            .find(|&(u, _)| u == unit)
+        {
+            return pt;
+        }
+        let Some(guid) = game.lists.unit(unit).map(|e| e.guid as i32) else {
+            return 0;
+        };
+        if let Some(lists) = self.pet_lists.get(&owner) {
+            for (i, e) in lists.entries.iter().enumerate().skip(1) {
+                if e.nodes.iter().any(|n| n.guid == guid) {
+                    return i as i32;
+                }
+            }
+        }
+        0
     }
 }
 

@@ -9,9 +9,9 @@
 //! pend acts in the click's own pass; `play` runs it in
 //! `present::pending_frame`, before a bridge frame that ticks.
 //!
-//! Items and other target types keep the preview's own reading (D2RUST's own,
+//! Items and other target types keep the preview's own reading (D2Gamma's own,
 //! unverified): "arrived" is the predicted walk ([`crate::bridge::predict`])
-//! seen and ended, or no walk seen within [`NO_WALK_FRAMES`] ticks. A new
+//! seen and ended, or no walk seen within [`NO_WALK_MS`]. A new
 //! press that sets no pending record drops the old one.
 
 use crate::bridge::click::PendStep;
@@ -20,9 +20,9 @@ use crate::bridge::output::Output;
 use crate::bridge::{Bridge, BridgeError};
 use crate::controls::click::{ClickOut, Pending};
 
-/// Ticks to wait for the walk to show before interacting anyway (items
-/// and other targets). D2RUST's own, unverified.
-pub const NO_WALK_FRAMES: u32 = 8;
+/// Milliseconds to wait for the walk to show before interacting anyway
+/// (items and other targets).
+pub const NO_WALK_MS: u32 = 320;
 
 /// The pending action of the preview (module doc).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -98,7 +98,8 @@ impl PreviewInteract {
                     self.seen_walk = true;
                     return Ok(Vec::new());
                 }
-                if !self.seen_walk && self.frames < NO_WALK_FRAMES {
+                let wait = bridge.world().tick_rate.ticks_for_ms(NO_WALK_MS);
+                if !self.seen_walk && self.frames < wait {
                     return Ok(Vec::new());
                 }
                 *self = PreviewInteract {

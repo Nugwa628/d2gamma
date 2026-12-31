@@ -1,7 +1,7 @@
 //! Round trips of the test-support MPQ writer through the reader: every option
 //! combination (compression method, encryption, sector size, single unit) is written to a
 //! temporary archive and read back byte for byte. Test-only; the reader is the one
-//! D2RUST uses for the player's game archives.
+//! D2Gamma uses for the player's game archives.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -14,7 +14,7 @@ use super::{explode, flags, Archive, SectorStats};
 fn open(w: &MpqWriter) -> Archive {
     static N: AtomicUsize = AtomicUsize::new(0);
     let path = std::env::temp_dir().join(format!(
-        "d2rust-mpq-writer-{}-{}.mpq",
+        "d2gamma-mpq-writer-{}-{}.mpq",
         std::process::id(),
         N.fetch_add(1, Ordering::Relaxed)
     ));
@@ -265,7 +265,7 @@ fn a_flipped_byte_is_detected() {
     let mut w = MpqWriter::new();
     w.add("t", data.clone(), FileOptions::encrypted_fix_key());
     let mut bytes = w.to_bytes().unwrap();
-    let path = std::env::temp_dir().join(format!("d2rust-mpq-flip-{}.mpq", std::process::id()));
+    let path = std::env::temp_dir().join(format!("d2gamma-mpq-flip-{}.mpq", std::process::id()));
     std::fs::write(&path, &bytes).unwrap();
     assert_eq!(Archive::open(&path).unwrap().read("t").unwrap(), data);
     bytes[0x20 + 40] ^= 0x10;

@@ -236,7 +236,7 @@ pub mod point_msg {
 /// A stat or skill point request (`msg`, C→S 0x3A or 0x3B, at its full
 /// size) of `player` asked of the mod game's [`WorldHooks`]: `Some(code)`
 /// when the mod handled it (the engine's handler then doesn't run);
-/// `None` under D2RUST's rules, for another message, a short one, or
+/// `None` under D2Gamma's rules, for another message, a short one, or
 /// when the mod leaves it to the engine.
 pub fn point_request(
     rules: &super::Ruleset,
@@ -417,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn d2rust_rules_keep_the_engine_point_rules() {
+    fn d2gamma_rules_keep_the_engine_point_rules() {
         let mut h = Host::default();
         let orig = super::super::Ruleset::Original;
         assert_eq!(point_request(&orig, &mut h, UnitId(1), &[0x3A, 0, 1]), None);

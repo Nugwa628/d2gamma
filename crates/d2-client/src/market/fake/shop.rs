@@ -1,4 +1,4 @@
-// D2RUST's own: the fake market's selling side and My shop.
+// D2Gamma's own: the fake market's selling side and My shop.
 //! Posts, shop edits and shop pages of [`super::FakeSource`], with the
 //! contract's rules (`docs/plans/server/market-contract.md` 3, 3.3): a
 //! post takes a stash item the fake knows into escrow; an edit acts on

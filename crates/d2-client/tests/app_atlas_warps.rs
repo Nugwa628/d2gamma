@@ -1,4 +1,4 @@
-// D2RUST's own: the GPU sprite atlas across a long session.
+// D2Gamma's own: the GPU sprite atlas across a long session.
 //! Many warps in one session, across all five acts, then a walk in town:
 //! the world view must hand the GPU a frame every tick, with every frame
 //! it draws in the atlas pages the GPU reads.
@@ -71,6 +71,7 @@ impl Game {
             let w = self.host.app_mut().world();
             if let Some(job) = w.get_resource::<ComposeJob>() {
                 let seq = job.seq;
+                job.atlas.acked.store(job.atlas.version, Ordering::Release);
                 w.resource::<NodeComposed>().0.store(seq, Ordering::Release);
                 self.seq = seq;
             }
@@ -159,7 +160,23 @@ impl Game {
             .count();
         assert!(tiles > 0, "{at}: map tiles drawn");
         let state = w.resource::<WorldViewState>();
-        let slots = w.resource::<WorldViewGpu>().atlas.slots();
+        let gpu = w.resource::<WorldViewGpu>();
+        let slots = gpu.atlas.slots();
+        let pages = gpu.atlas.atlas().pages();
+        assert_eq!(
+            job.atlas.pages as usize,
+            pages.len(),
+            "{at}: job atlas page count matches resident atlas"
+        );
+        assert_eq!(
+            job.atlas.version, job.pages_version,
+            "{at}: job atlas version matches pages_version"
+        );
+        assert_eq!(
+            job.atlas.version,
+            gpu.atlas.version(),
+            "{at}: job atlas version matches current atlas"
+        );
         for item in tick.items.iter() {
             let frame = state.assets.frames.frame(item.frame).unwrap();
             let slot = slots
@@ -172,7 +189,14 @@ impl Game {
                 continue;
             }
             assert_eq!((slot.w, slot.h), (frame.width, frame.height), "{at}");
-            let page = &job.pages[slot.page as usize].pixels;
+            assert!(
+                slot.page < job.atlas.pages,
+                "{at}: frame {:?} page {} out of job atlas range {}",
+                item.frame,
+                slot.page,
+                job.atlas.pages
+            );
+            let page = &pages[slot.page as usize].pixels;
             for row in 0..slot.h {
                 let src = (row * slot.w) as usize;
                 let dst = ((slot.y + row) * PAGE_SIZE + slot.x) as usize;
@@ -191,6 +215,9 @@ impl Game {
 #[ignore = "real data: needs D2_GAME_DIR (tools/realdata-gate.sh)"]
 fn forty_four_warps_and_a_town_walk_present_every_frame() {
     let mut g = Game::start();
+    // Monsters hit her on the way: 10 000 life.
+    g.poke("stat @player 7 0 2560000");
+    g.poke("stat @player 6 0 2560000");
     g.presents(10, "start");
     for (n, &level) in LEVELS.iter().chain(LEVELS.iter()).enumerate() {
         let at = format!("warp {} (level {level})", n + 1);

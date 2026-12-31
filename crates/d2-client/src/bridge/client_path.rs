@@ -21,7 +21,7 @@
 //! footprint mask 0x100), at their model positions, before each request
 //! and step ([`ClientPath::stamp_others`]).
 //!
-//! D2RUST's own, unverified. PROVISIONAL:
+//! D2Gamma's own, unverified. PROVISIONAL:
 //! that the base-game client step runs these functions
 //! with these inputs (the unit's stats read as: velocity percent and
 //! stat 96 from the model ([`Own`]) plus the run bonus, stamina from the
@@ -34,7 +34,7 @@
 //! its 16.16 position equals the server player's at every server tick and
 //! every drawn frame (0 differences in 1,721 ticks / 1,923 frames; no lead,
 //! no lag), including where a run stops at an obstacle on a sub-tile short
-//! of the client path's own target. D2RUST allows 2 sub-tiles (`play_smoke`)
+//! of the client path's own target. D2Gamma allows 2 sub-tiles (`play_smoke`)
 //! and drifts up to 6 (q-fix-real-client-path): q-fix-client-path-exact.
 
 use std::collections::BTreeMap;

@@ -172,10 +172,10 @@ mod tests {
     fn every_spelling_of_the_home_folder_goes() {
         let r = win();
         for line in [
-            r"loading C:\Users\Kai Smith\Saved Games\D2RUST\Hero.d2s",
-            r"loading c:\users\KAI SMITH\Saved Games\D2RUST\Hero.d2s",
-            "loading C:/Users/Kai Smith/Saved Games/D2RUST/Hero.d2s",
-            r#"path: "C:\\Users\\Kai Smith\\Saved Games\\D2RUST\\Hero.d2s""#,
+            r"loading C:\Users\Kai Smith\Saved Games\D2Gamma\Hero.d2s",
+            r"loading c:\users\KAI SMITH\Saved Games\D2Gamma\Hero.d2s",
+            "loading C:/Users/Kai Smith/Saved Games/D2Gamma/Hero.d2s",
+            r#"path: "C:\\Users\\Kai Smith\\Saved Games\\D2Gamma\\Hero.d2s""#,
         ] {
             let out = r.redact(line);
             assert!(out.contains("[home]"), "{out}");
@@ -241,7 +241,7 @@ mod tests {
         assert!(!all.to_ascii_lowercase().contains("kai"), "{all}");
         assert!(all.contains("[home]") && all.contains("[user]"));
         // The manifest's hashes follow the redacted files.
-        let dir = std::env::temp_dir().join(format!("d2rust-redact-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("d2gamma-redact-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         out.write_dir(&dir).unwrap();
         assert_eq!(Bundle::read_dir(&dir).unwrap(), out);
@@ -273,7 +273,7 @@ mod tests {
         let out = r.redact_bundle(b).unwrap();
         assert_eq!(
             out.file(FileKind::State).unwrap(),
-            b"d2rust-state 1\ncharacter [user].d2s\n"
+            b"d2gamma-state 1\ncharacter [user].d2s\n"
         );
         assert_eq!(out.file(FileKind::Log).unwrap(), b"INFO a: [user] saved\n");
     }

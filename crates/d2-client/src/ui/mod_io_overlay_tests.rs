@@ -307,13 +307,12 @@ fn a_mod_chat_prompt_types_and_says_a_line() {
     assert!(!u.ui.chat_typing());
 }
 
-/// D2Gamma off a realm: the Chat key opens nothing.
 #[test]
-fn d2gamma_has_no_chat_prompt_off_a_realm() {
+fn d2gamma_opens_single_player_chat_prompt_off_a_realm() {
     let mut u = ui(ClientMods::new());
     u.send(UiEvent::Action(ActionId(Action::OpenChat.index() as u16)));
-    assert!(!u.ui.is_open(GamePanel::ChatPrompt.id().0 as u8));
-    assert!(!u.ui.chat_typing());
+    assert!(u.ui.is_open(GamePanel::ChatPrompt.id().0 as u8));
+    assert!(u.ui.chat_typing());
 }
 
 /// The quest log's inputs and the waypoint menu the server opened reach a

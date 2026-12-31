@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use crate::body::NONCE_LEN;
 use crate::*;
 
-const REALM: &str = "d2rust";
+const REALM: &str = "d2gamma";
 const NODE: &str = "fi-1";
 
 fn at(ms: u64) -> SystemTime {

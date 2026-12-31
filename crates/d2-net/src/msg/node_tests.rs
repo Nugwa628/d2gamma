@@ -9,7 +9,7 @@ fn hello() -> NodeHello {
         version: "0.9.0".into(),
         protocol: 5,
         tick_rate: 25,
-        game: "d2rust".into(),
+        game: "d2gamma".into(),
         data_hash: [3; 32],
         listen_port: 6113,
         max_games: 16,
@@ -109,7 +109,7 @@ fn node_messages() -> Vec<NodeToRealm> {
 fn realm_messages() -> Vec<RealmToNode> {
     vec![
         RealmToNode::Welcome(NodeWelcome {
-            realm: "D2RUST".into(),
+            realm: "D2Gamma".into(),
             node: "eu-1".into(),
             kind: NodeKind::Official,
             seen_addr: "127.0.0.1:6113".into(),
@@ -237,8 +237,8 @@ fn hello_layout_is_the_contracts() {
     want.extend_from_slice(b"0.9.0");
     want.extend_from_slice(&5u32.to_le_bytes());
     want.extend_from_slice(&25u32.to_le_bytes());
-    want.push(6);
-    want.extend_from_slice(b"d2rust");
+    want.push(7);
+    want.extend_from_slice(b"d2gamma");
     want.extend_from_slice(&[3; 32]);
     want.extend_from_slice(&6113u16.to_le_bytes());
     want.extend_from_slice(&16u16.to_le_bytes());

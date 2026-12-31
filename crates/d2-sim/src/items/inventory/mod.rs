@@ -56,7 +56,7 @@ pub use levelreq::{level_requirement, AffixReq, LevelReqItem, LevelReqUnit};
 pub use tables::{InvTables, ItemUseTables};
 
 /// Inventory signature (inventory +0x00). Every accessor of the base game
-/// checks it; in D2RUST the type system guarantees it, so it is kept as a
+/// checks it; in D2Gamma the type system guarantees it, so it is kept as a
 /// documented constant only.
 pub const SIGNATURE: u32 = 0x0102_0304;
 

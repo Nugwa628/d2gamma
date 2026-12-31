@@ -1,4 +1,4 @@
-// D2RUST's own: the item-moving shortcuts.
+// D2Gamma's own: the item-moving shortcuts.
 //! Modifier-clicks that move an item in one click where the plain game
 //! needs a lift and a drop: Ctrl+Left between the inventory and the open
 //! stash, cube or trade box, Ctrl+Right to drop an item at your feet,

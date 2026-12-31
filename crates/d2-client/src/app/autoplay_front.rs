@@ -202,7 +202,11 @@ impl FrontPhase {
             | Command::ClickUnit(_)
             | Command::InteractUnit(_)
             | Command::WalkLevel(_)
-            | Command::UseUnit(_) => {
+            | Command::UseUnit(_)
+            | Command::Player(_)
+            | Command::Restart(_)
+            | Command::Load(..)
+            | Command::Save(_) => {
                 bail!(
                     "the game has not started: the front end is on {}",
                     self.screen()

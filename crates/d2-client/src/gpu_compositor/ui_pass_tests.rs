@@ -7,7 +7,7 @@ use d2_formats::palette::{Palette, Rgb};
 use wgpu::naga;
 
 use super::harness::{cases, prepare};
-use super::pack::{self, AtlasFrames, LAYER_SCREEN, LAYER_UI, LAYER_WORLD};
+use super::pack::{self, AtlasFrames};
 use super::ui_pass::*;
 use crate::scene::{self, BlendOp, DrawItem, FrameId, FrameImage, MapId, MapTable, Rect};
 use crate::ui::frame::{FramePos, Presentation, ScaleMode};
@@ -610,19 +610,15 @@ fn an_alpha_table_measures_its_share() {
 }
 
 /// The compositor's scene output: the frame without the UI items, and the
-/// presented RGBA and screen layer follow it only with the native UI flag.
+/// presented RGBA follows it only with the native UI flag.
 #[test]
 fn the_scene_is_the_frame_without_its_ui_items() {
     for case in cases() {
         let (atlas, mut packed) = prepare(&case).unwrap();
-        let layer = |i: usize| match i % 3 {
-            0 => LAYER_WORLD,
-            1 => LAYER_SCREEN,
-            _ => LAYER_UI,
-        };
-        packed.set_layers(layer);
+        let ui = |i: usize| i % 3 == 2;
+        packed.set_ui(ui);
         let reference = case.reference().unwrap();
-        let px = pack::emulate_layers(&packed, atlas.pages()).unwrap();
+        let px = pack::emulate_scene(&packed, atlas.pages()).unwrap();
         let index: Vec<u8> = px.iter().map(|p| p.index).collect();
         assert_eq!(index, reference, "{}: the frame keeps its UI", case.name);
         let mut scene_case = case.clone();
@@ -630,7 +626,7 @@ fn the_scene_is_the_frame_without_its_ui_items() {
             .items
             .iter()
             .enumerate()
-            .filter(|&(i, _)| layer(i) != LAYER_UI)
+            .filter(|&(i, _)| !ui(i))
             .map(|(_, it)| *it)
             .collect();
         let scene: Vec<u8> = px.iter().map(|p| p.scene).collect();
@@ -640,44 +636,9 @@ fn the_scene_is_the_frame_without_its_ui_items() {
             "{}: scene",
             case.name
         );
-        // Without the flag the presented image is the frame, as before.
         for p in &px {
             assert_eq!(p.shown(false), p.index);
             assert_eq!(p.shown(true), p.scene);
-            assert_eq!(p.on_screen_layer(false), p.screen);
-            assert_eq!(p.on_screen_layer(true), p.scene_screen);
-        }
-        // The world layer leaves out both screen and UI items, as before.
-        let mut world_case = case.clone();
-        world_case.items = case
-            .items
-            .iter()
-            .enumerate()
-            .filter(|&(i, _)| layer(i) == LAYER_WORLD)
-            .map(|(_, it)| *it)
-            .collect();
-        let world: Vec<u8> = px.iter().map(|p| p.world).collect();
-        assert_eq!(
-            world,
-            world_case.reference().unwrap(),
-            "{}: world",
-            case.name
-        );
-    }
-}
-
-/// UI items tagged as UI behave exactly as screen items when the native
-/// UI pass is off: the layer outputs are unchanged.
-#[test]
-fn ui_items_are_screen_items_without_the_native_pass() {
-    for case in cases() {
-        let (atlas, mut packed) = prepare(&case).unwrap();
-        packed.set_screen_layer(|i| i % 2 == 1);
-        let screen = pack::emulate_layers(&packed, atlas.pages()).unwrap();
-        packed.set_layers(|i| if i % 2 == 1 { LAYER_UI } else { LAYER_WORLD });
-        let ui = pack::emulate_layers(&packed, atlas.pages()).unwrap();
-        for (a, b) in screen.iter().zip(&ui) {
-            assert_eq!((a.index, a.world, a.screen), (b.index, b.world, b.screen));
         }
     }
 }

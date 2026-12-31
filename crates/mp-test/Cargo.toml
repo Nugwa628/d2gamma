@@ -23,7 +23,7 @@ path = "src/bin/mp-test-synth.rs"
 name = "mp-load"
 path = "src/bin/mp-load.rs"
 
-# The stand-in game server of the v2 setups until `d2rust-node` exists:
+# The stand-in game server of the v2 setups until `d2gamma-node` exists:
 # links to the main server, prints the ready and hosting lines, runs no
 # games.
 [[bin]]

@@ -87,7 +87,7 @@ pub const MAX_KEYS: usize = 2;
 /// What the main server knows about a seat when it issues its ticket.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SeatGrant {
-    /// The mod realm (`d2rust`, a mod's id).
+    /// The mod realm (`d2gamma`, a mod's id).
     pub realm: String,
     pub game: u32,
     /// The game server the game runs on.

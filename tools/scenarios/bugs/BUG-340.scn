@@ -1,0 +1,17 @@
+scenario 2
+tick_rate 25
+# BUG-340: Thorns reflects melee damage back to the attacker.
+name bug-340-thorns
+seed 1234
+end 300
+char class 3
+char level 40
+char area 0 2
+char skill 103 20
+char hand right 103
+at 0 dev god on
+at 2 poke pos @player @x+40 @y+20 free
+at 5 msg SelectSkill skill=103 left=0 item=0xffffffff
+at 20 dev spawn fallen 1
+by 280 check near(monster, 19).mode == attack1
+at 290 check near(monster, 19).life < 2

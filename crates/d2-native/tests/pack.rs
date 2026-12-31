@@ -229,8 +229,8 @@ fn a_pack_layer_and_a_folder_layer_give_the_same_stack() {
 #[test]
 fn pack_entries_are_recognised_and_named_by_their_file() {
     for (entry, name) in [
-        ("mxl", "mxl"),
-        ("mxl.d2pack", "mxl"),
+        ("sample-mod", "sample-mod"),
+        ("sample-mod.d2pack", "sample-mod"),
         ("C:/games/x/my-mod.D2PACK", "my-mod"),
         ("/opt/game/m_1.d2pack", "m_1"),
         ("dir\\m.d2pack", "m"),
@@ -238,7 +238,7 @@ fn pack_entries_are_recognised_and_named_by_their_file() {
         assert!(valid_mod_entry(entry), "{entry}");
         assert_eq!(mod_name(entry), name, "{entry}");
     }
-    assert!(!is_pack_entry("mxl"));
+    assert!(!is_pack_entry("sample-mod"));
     for bad in ["", ".d2pack", "a b.d2pack", "../x", "a/b", "m.zip"] {
         assert!(!valid_mod_entry(bad), "{bad}");
     }

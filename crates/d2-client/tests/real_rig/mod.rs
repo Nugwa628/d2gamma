@@ -65,8 +65,8 @@ type Fates = Arc<Mutex<Vec<(u8, String)>>>;
 /// The shared server link; what the client receives is also kept in `rx`
 /// (see [`Rig::s2c_since`]), and the fate of every C→S message the server
 /// drains in `fates`: one rig step runs as many server ticks as its 40 ms
-/// hold (two or three at the game's 60 Hz), so the last pump's report
-/// alone misses a message drained by an earlier pump of the same step.
+/// hold, so at a rate above 25 the last pump's report alone misses a
+/// message drained by an earlier pump of the same step.
 /// The last field makes the link act as a realm's ([`Rig::remote`]).
 struct Shared<L>(
     Arc<Mutex<L>>,
@@ -400,8 +400,7 @@ impl Rig {
     /// tick: the update that sees it runs at the tick's scheduled time, so
     /// the next tick is still a whole tick length ahead. For checks of what
     /// the game advances once per tick (an animation frame, a motion
-    /// record), where one 40 ms [`Self::step`] runs two or three ticks at
-    /// the game's 60 Hz. Call [`Self::settle_ticks`] after a step first.
+    /// record), where one 40 ms [`Self::step`] may run several ticks. Call [`Self::settle_ticks`] after a step first.
     pub fn tick(&mut self) {
         let start = self.server_ticks();
         while self.server_ticks() == start {
@@ -617,7 +616,7 @@ impl Rig {
     /// C→S 0x0C. The server sends the caster's own client no skill
     /// message, so the client draws only the casts it started itself.
     pub fn right_click_point_as_client(&mut self, dx: i32, dy: i32) {
-        let size = FrameSize::D2RUST;
+        let size = FrameSize::D2GAMMA;
         let (at, mode, speeds) = {
             let walk = self.app.world().resource::<PreviewWalk>();
             (walk.pump_position(), walk.predict.mode(), walk.speeds)

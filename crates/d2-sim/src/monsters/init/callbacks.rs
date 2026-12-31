@@ -243,11 +243,8 @@ pub fn quest_death<H: InitHost + ?Sized>(cx: &Ctx<'_>, h: &mut H, u: UnitId, cal
         0x005D_FD90 => purge(cx, h, u, 35, 25, 125, true),
         0x005D_FE00 => purge(cx, h, u, 35, 1, 51, false),
         0x005D_FE20 => {
-            // `m` = max(missile 348 `Range` − 100, 100).
-            // Fewer than 349 missile rows: there is no missile record to read
-            // (never with the game's
-            // data, which has the row); nothing is done here.
-            let Some(range) = h.missile_range(missile::RADAMENT_HAND_OF_GOD) else {
+            // Purge range uses missile 347 (radamentdeath): max(Range - 100, 100).
+            let Some(range) = h.missile_range(missile::RADAMENT_DEATH) else {
                 return;
             };
             let m = range.wrapping_sub(100).max(100);

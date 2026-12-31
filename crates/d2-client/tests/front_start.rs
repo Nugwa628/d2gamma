@@ -13,7 +13,7 @@ use d2_client::ui::front_end::MAIN_MENU;
 use d2_client::ui::front_end::*;
 
 fn folder(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("d2rust-fs-{}-{tag}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("d2gamma-fs-{}-{tag}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
     d
@@ -62,6 +62,41 @@ fn saved_character_at_nightmare_reaches_the_0x67() {
     assert_eq!(&r.char_name[..4], b"Zed\0");
     assert_eq!((r.class, r.difficulty), (1, 1));
     assert_eq!(r.flags, 4 | 0x10_0000);
+}
+
+#[test]
+fn the_end_of_a_difficulty_opens_the_next_one() {
+    use d2_client::app::save_gaps::{apply_gaps, Gaps};
+    use d2_client::ui::front_end::screens::char_select::scan;
+    use d2_formats::d2s::{D2s, Header};
+    let (diablo, baal) = (4, 5);
+    // The flags before, the last act, its difficulty, the difficulties open after.
+    for (n, (flags, act, difficulty, open)) in [
+        (0x0020, baal, 0, 2),
+        (0x0520, baal, 1, 3),
+        (0x0020, diablo, 0, 1),
+        (0x0000, diablo, 0, 2),
+        (0x0400, diablo, 1, 3),
+        (0x0A20, baal, 0, 3),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut file = D2s {
+            header: Header::default(),
+            body: None,
+        };
+        file.header.status = flags;
+        let gaps = Gaps {
+            status: Some(d2_sim::world::quests::progression(flags, act, difficulty)),
+            ..Gaps::default()
+        };
+        apply_gaps(&mut file, &gaps);
+        let d = folder(&format!("end-{n}"));
+        save(&d, "Zed.d2s", 1, file.header.status);
+        let e = &scan(&d, true)[0];
+        assert_eq!(e.difficulties_open(), open, "{flags:#x} act {act}");
+    }
 }
 
 #[test]

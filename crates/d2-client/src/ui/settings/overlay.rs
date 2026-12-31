@@ -1,4 +1,4 @@
-// D2RUST's own: the Ctrl+O quick settings overlay.
+// D2Gamma's own: the Ctrl+O quick settings overlay.
 //! The quick settings overlay: Ctrl+O in game opens a small panel in the
 //! top-right corner with the Picture, Display and Interface settings as
 //! tabs, the same rows the full menu shows for them ([`super::table`]).
@@ -517,7 +517,7 @@ mod tests {
     #[test]
     fn the_overlay_applies_live_and_leaves_the_game_running() {
         use super::super::menu::InputClaim;
-        let dir = std::env::temp_dir().join(format!("d2rust-overlay-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("d2gamma-overlay-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut app = app(&dir);
         app.update();

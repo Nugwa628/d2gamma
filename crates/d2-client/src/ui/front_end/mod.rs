@@ -6,7 +6,7 @@
 //! it in that module's `register`. Controls fire [`Action::Trigger`]s;
 //! [`flow::next`] holds the transitions, so a screen names no other screen.
 //!
-//! Preview fills are `// D2RUST's own, unverified`. Mouse buttons follow the
+//! Preview fills are `// D2Gamma's own, unverified`. Mouse buttons follow the
 //! front-end dispatcher's button rules.
 
 pub mod canvas;
@@ -229,7 +229,7 @@ pub enum DrawItem {
     },
     /// The gold Celtic frame of `rect` (its outer edge) in `style`, the
     /// pieces cut from the frames painted into the background `file`, or
-    /// D2RUST's own pieces when it has none there
+    /// D2Gamma's own pieces when it has none there
     /// ([`crate::ui::float::celtic`]).
     Frame {
         file: &'static str,
@@ -1042,7 +1042,7 @@ impl FrontEnd {
                             }
                         }
                     }
-                    // A label is a string id, or literal text on D2RUST's own
+                    // A label is a string id, or literal text on D2Gamma's own
                     // buttons (string id 0).
                     if c.squeeze.is_some() && c.text.is_some() {
                         // A squeezed button's middle is the art's dark ends:
@@ -1117,7 +1117,7 @@ fn text_rows(c: &Control) -> Vec<DrawItem> {
                 mx: c.margin.0,
                 my: c.margin.1,
                 flags: c.flags,
-                // D2RUST's own: rows a wrap adds before this one are not
+                // D2Gamma's own: rows a wrap adds before this one are not
                 // counted (every multi-row control here has short rows).
                 row: i as u16,
             }),

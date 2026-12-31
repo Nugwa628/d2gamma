@@ -493,7 +493,7 @@ mod tests {
 
     #[test]
     fn a_newer_schema_is_refused() {
-        let dir = std::env::temp_dir().join(format!("d2rust-accounts-db-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("d2gamma-accounts-db-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("accounts.sqlite");
@@ -508,7 +508,7 @@ mod tests {
 
     fn temp_db(test: &str) -> (std::path::PathBuf, std::path::PathBuf) {
         let dir =
-            std::env::temp_dir().join(format!("d2rust-accounts-{test}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("d2gamma-accounts-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("accounts.sqlite");

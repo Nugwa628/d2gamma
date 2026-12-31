@@ -37,7 +37,7 @@ pub(crate) fn periods() -> Result<PeriodTables, HandlerError> {
 ///
 /// The base game runs this at its own point and does not order it
 /// against the lights or the unit walk; neither reads the other's
-/// state. D2RUST's own, unverified: runs at the room load;
+/// state. D2Gamma's own, unverified: runs at the room load;
 /// here the rooms loaded since the previous client
 /// update get their lights in this update's lighting part (nothing reads
 /// the lights in between).
@@ -496,7 +496,7 @@ pub fn player_light(w: &mut ClientWorld, key: UnitKey) {
 /// `L_c`: over the 16 components, the choice byte
 /// of the unit's monster data; a choice at or above the class's count
 /// gives no code, else the code's item `lightradius`.
-/// `D2RUST's own, unverified`: a quest byte read before any 0x5E reads 0
+/// `D2Gamma's own, unverified`: a quest byte read before any 0x5E reads 0
 /// (the fatal 0x60 is named only for the quest read).
 pub fn monster_light(w: &mut ClientWorld, key: UnitKey, class: &super::super::world::MonsterClass) {
     let choices = w.units.get(&key).and_then(|u| match &u.kind {

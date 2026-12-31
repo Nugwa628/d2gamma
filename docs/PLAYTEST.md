@@ -1,15 +1,19 @@
 # Playtest on Windows (no Rust build)
 
-Each release has a Windows build of `D2Gamma-Game.exe`. The download holds
+The Windows build workflow (`.github/workflows/windows-build.yml`, run
+for version tags or on demand) builds `D2Gamma-Game.exe`. The download holds
 only our compiled code; the game reads **your own Diablo II: Lord of
-Destruction install** (`CONTRIBUTING.md` hard rule 1). Players normally get it
+Destruction install** (`CLAUDE.md` hard rule 1). Players normally get it
 through the D2Gamma launcher's installer; this page is for testing a build
 directly.
 
 ## 1. Download
 
-1. Open the repository's **Releases** page.
-2. Download `D2Gamma-Game-<version>.zip` from the newest release.
+1. Open the repository's **Actions** tab on the forge, workflow
+   **Windows build** (to build a branch on demand: **Run workflow**).
+2. Click the newest green run.
+3. Under **Artifacts**, download `D2Gamma-Game-<version>-<commit>` (a zip,
+   kept 30 days).
 
 The zip holds `D2Gamma-Game.exe`, `version.json` (`{"version":"0.1.1.<build>",
 "exe":"D2Gamma-Game.exe","online":true,"mods":true}`, read by the launcher; `"mods":true` says
@@ -53,8 +57,7 @@ Everything the game writes goes in your D2Gamma folder,
 `Documents\D2Gamma`, never into the game folder: characters in `saves\`
 (`--save-dir` to change) with the shared stash beside them,
 `settings.toml`, `controls.toml`, the logs and the baked animations
-(`cache\`). On the first start, an existing `Documents\D2Gamma` folder (or
-the older `Documents\d2rs`) is moved there, so your characters, stash and
+(`cache\`). On the first start, an existing `Documents\d2rs` folder is moved there, so your characters, stash and
 settings carry over; when the move fails (a file held open) the folder is
 copied and the old one is left as it was. Diablo II `.d2s` files can be
 loaded with `--save`; copy them first, since the game writes back to the
@@ -79,7 +82,7 @@ Anything that plays differently from what you expect is worth reporting.
 Built-in tools to get anywhere fast while testing; they are not part of
 Diablo II. They are **on by default** in
 this alpha. Turn them off with `--no-dev` or the environment variable
-`D2RUST_DEV=0`. Check runs (`--frames`, `--dump-draws`, `--input`,
+`D2GAMMA_DEV=0`. Check runs (`--frames`, `--dump-draws`, `--input`,
 `--poke`, `--send`, `--no-sound`, ...) never have them.
 
 Press `` ` `` (backquote, left of `1`) to open or close the dev panel;
@@ -154,7 +157,7 @@ Send:
 ## 8. What the build is
 
 `cargo xwin build --target x86_64-pc-windows-msvc -p d2-client --profile dist`,
-cross-built on Linux (cargo-xwin with the
+cross-built on the CI server (runner label `windows-cross`: cargo-xwin with the
 MSVC CRT and Windows SDK, the same MSVC target as a native Windows build) with the
 pinned toolchain (`rust-toolchain.toml`): release with LTO, one codegen
 unit and line tables in a .pdb, which is kept by whoever builds the release and
@@ -162,5 +165,5 @@ not shipped (crash logs show addresses; that .pdb maps them to file and line). B
 upload, the job checks that the exe's version resource carries the build's version.
 The Windows checks of the exe itself (`D2Gamma-Game.exe crash-test`, a deliberate
 panic, writes `crash.log` with a backtrace; an offscreen start-up into a new game on
-the game files) run on a Windows PC on the fetched exe, since the Linux build machine
-cannot run it.
+the game files) run on a Windows PC on the fetched exe, since the CI server cannot
+run it.

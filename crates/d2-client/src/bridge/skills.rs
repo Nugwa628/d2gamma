@@ -363,8 +363,7 @@ pub fn assign(
         return refresh(list, rows, skill);
     }
     if remove_flag {
-        // with d = the remove flag; it refreshes.
-        return remove(list, rows, skill, true);
+        return remove(list, rows, skill, false);
     }
     let e = match list.native(skill) {
         Some(i) => Some(i),
@@ -549,6 +548,10 @@ mod tests {
         assert_eq!((l.entries[0].skill, l.entries[0].base), (36, 0));
         assign(&mut l, &t, PLAYER0, 36, 1, false).unwrap();
         assert_eq!(l.entries[0].base, 1);
+        assign(&mut l, &t, PLAYER0, 36, 0, true).unwrap();
+        assert!(l.entries.is_empty());
+        assign(&mut l, &t, PLAYER0, 36, 20, false).unwrap();
+        assert_eq!(l.entries[0].base, 20);
         assign(&mut l, &t, PLAYER0, 36, 0, true).unwrap();
         assert!(l.entries.is_empty());
         // Outside the table: nothing.

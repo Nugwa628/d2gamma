@@ -1,7 +1,7 @@
 # The base game's game-map overrides. The map reader takes everything the
 # game's tables can say from the tables; this file says only what they cannot.
 # A mod keeps its own game-map.overrides.toml next to its files.
-game = "D2RUST base game"
+game = "D2Gamma base game"
 final_objective = "Defeat Baal in the Worldstone Chamber"
 
 # The five act towns (safe areas with waypoints). Mods name their own.

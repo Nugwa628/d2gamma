@@ -1,6 +1,6 @@
 [package]
 name = "d2-host-control"
-description = "Host on my PC: the game client starts and watches the game server program (d2rust-node --host) as its own process, over its stdin and stdout lines."
+description = "Host on my PC: the game client starts and watches the game server program (d2gamma-node --host) as its own process, over its stdin and stdout lines."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

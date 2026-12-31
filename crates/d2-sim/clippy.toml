@@ -1,4 +1,4 @@
-# Determinism rules for d2-sim (CONTRIBUTING.md rule 6), enforced by clippy.
+# Determinism rules for d2-sim (CLAUDE.md rule 6), enforced by clippy.
 disallowed-types = [
     { path = "std::collections::HashMap", reason = "iteration order is non-deterministic; use BTreeMap or an indexed Vec" },
     { path = "std::collections::HashSet", reason = "iteration order is non-deterministic; use BTreeSet or an indexed Vec" },

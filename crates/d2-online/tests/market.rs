@@ -18,7 +18,7 @@ fn me() -> ClientInfo {
     ClientInfo {
         mod_identity: None,
         protocol: 2,
-        game: "d2rust".into(),
+        game: "d2gamma".into(),
         build: "0.1.2.0".into(),
         tick_rate: 60,
     }
@@ -28,7 +28,7 @@ fn info() -> ServerInfo {
     ServerInfo {
         mod_identity: None,
         protocol: 2,
-        game: "d2rust".into(),
+        game: "d2gamma".into(),
         build: "0.1.2.0".into(),
         tick_rate: 60,
     }
@@ -95,7 +95,7 @@ async fn serve_market(_conn: QuicConn, mut control: FramedStream) {
                 req,
                 on: true,
                 off_reason: OffReason::On,
-                mod_id: "d2rust".into(),
+                mod_id: "d2gamma".into(),
                 hardcore: false,
                 ladder: 0,
                 expansion: true,
@@ -174,7 +174,7 @@ fn market_client_over_a_session() {
     let spec = ServerSpec {
         id: "t1".into(),
         name: "Test".into(),
-        game: "d2rust".into(),
+        game: "d2gamma".into(),
         address: quic.local_addr().unwrap().to_string(),
         trust: ServerTrust::Pinned(fingerprint(&cert)),
         version: "0.1.2.0".into(),

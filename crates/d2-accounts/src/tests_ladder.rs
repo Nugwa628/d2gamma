@@ -98,7 +98,7 @@ fn splits_seasons_and_games_apart() {
     let mut other_season = entry("Old", 1, T0);
     other_season.season = 0;
     l.upsert(GAME, &other_season).unwrap();
-    l.upsert("pd2", &entry("OtherMod", 1, T0)).unwrap();
+    l.upsert("sample-mod", &entry("OtherMod", 1, T0)).unwrap();
     for (bits, want) in [(0, "Classic"), (1, "HcCl"), (2, "Sc"), (3, "Hc")] {
         assert_eq!(
             names(&l.split(GAME, 1, Split::from_bits(bits)).unwrap()),
@@ -112,7 +112,7 @@ fn splits_seasons_and_games_apart() {
         ["Old"]
     );
     assert_eq!(
-        names(&l.split("pd2", 1, Split::from_bits(2)).unwrap()),
+        names(&l.split("sample-mod", 1, Split::from_bits(2)).unwrap()),
         ["OtherMod"]
     );
 }
@@ -141,13 +141,13 @@ fn deleted_leaves_every_season() {
     let mut s2 = entry("gone", 9, T0);
     s2.season = 2;
     l.upsert(GAME, &s2).unwrap();
-    l.upsert("pd2", &entry("Gone", 5, T0)).unwrap();
+    l.upsert("sample-mod", &entry("Gone", 5, T0)).unwrap();
     l.upsert(GAME, &entry("Stays", 5, T0)).unwrap();
     assert_eq!(l.remove(GAME, "GONE").unwrap(), 2);
     assert_eq!(l.entry(GAME, 2, "Gone").unwrap(), None);
     assert_eq!(names(&l.split(GAME, 1, s2.split).unwrap()), ["Stays"]);
     assert!(
-        l.entry("pd2", 1, "Gone").unwrap().is_some(),
+        l.entry("sample-mod", 1, "Gone").unwrap().is_some(),
         "another game's ladder"
     );
 }
@@ -177,7 +177,12 @@ fn seasons_start_and_end() {
     assert_eq!(l.season(GAME, 2).unwrap().unwrap().ended_ms, Some(T0 + 20));
     assert_eq!(l.season(GAME, 3).unwrap(), None);
     // Each game numbers its own seasons.
-    assert_eq!(l.start_season("pd2", "Season 1", false, T0).unwrap().id, 1);
+    assert_eq!(
+        l.start_season("sample-mod", "Season 1", false, T0)
+            .unwrap()
+            .id,
+        1
+    );
     assert_eq!(
         l.start_season(GAME, "Season 3", false, T0 + 30).unwrap().id,
         3

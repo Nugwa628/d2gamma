@@ -140,7 +140,7 @@ s2c_message! {
 s2c_message! {
     /// 0x58 OpenUi (7 bytes): NPC service or object-insert result. Byte 6
     /// (`effect`) is meaningful only for result 5; for every other code it
-    /// carries no value, D2RUST writes 0, and a byte comparison masks it
+    /// carries no value, D2Gamma writes 0, and a byte comparison masks it
     /// for those codes.
     0x58 OpenUi 7 {
         /// `u32` at 1.

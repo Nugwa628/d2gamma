@@ -7,16 +7,16 @@
     "--seed",
     "7",
     "--poke",
-    "60 warp 135"
+    "25 warp 135"
   ],
   "ticks": [
-    300,
-    303
+    125,
+    127
   ],
   "phases": [
     0,
     0.5
   ],
   "size": "1280x720",
-  "tick_rate": 60
+  "tick_rate": 25
 }

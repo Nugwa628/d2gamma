@@ -26,7 +26,7 @@
 //! `world` goes in through [`Hash`] on a [`DataHasher`], which writes every
 //! integer little-endian at a fixed width (`usize` as `u64`). The standard
 //! library passes a slice of integers as its bytes in memory, so the hash is
-//! that of a little-endian host; every target D2RUST builds for is one.
+//! that of a little-endian host; every target D2Gamma builds for is one.
 
 use std::hash::{Hash, Hasher};
 
@@ -36,7 +36,7 @@ use crate::bin::{BinSet, BinTable};
 
 /// The first bytes hashed: names the hash and its layout. A change to
 /// what is hashed or how gets a new tag.
-pub const TAG: &[u8] = b"d2rust game data 1";
+pub const TAG: &[u8] = b"d2gamma game data 1";
 
 /// A [`Hasher`] that feeds SHA-256 with a fixed encoding: every integer
 /// little-endian at its own width, `usize` and `isize` as 64 bits.
@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(h, <[u8; 32]>::from(Sha256::digest(layout())));
         assert_eq!(
             hex(h),
-            "ca327e4ec5e6c13e0f640bd388a9051ef6ec64a600f048c1dcfd8f619ae076c3"
+            "e5f8fb5694c760c895b270222695d48016a90ce7ad77652f78f4553f7db2c3c8"
         );
     }
 

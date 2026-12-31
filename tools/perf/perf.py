@@ -2,7 +2,7 @@
 """Frame time and memory per scene: runs d2-client headless (state-dump) and
 windowed under Xvfb (play) through each act's town and a busy outdoor
 level, with D2_PERF_OUT timing on, and writes p50 / p95 / max per scene
-against the budget (default 60 server ticks/s: a tick <= 16 ms; a client frame
+against the budget (the game's ticks/s: a tick <= 16 ms; a client frame
 <= 16 ms), the peak RSS and, with --profile, the top hot spots (perf).
 Headless --tick-rate selects simulation Hz and the corresponding tick budget.
 The slowest ticks include cold setup and named host timing spans when available.
@@ -25,10 +25,13 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dev"))
+from game_rate import GAME_HZ  # noqa: E402
+
 VERSION = "0.2.0"
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-TARGET_HZ = 60
-BUDGET_US = 16_000  # S10e: 40% of the 25 Hz tick budget.
+TARGET_HZ = GAME_HZ
+BUDGET_US = 16_000  # one frame at 60 fps, which a tick must fit too
 WARM_TICKS = 96     # steady statistics only; cold ticks remain in the gate.
 SEED = 1234
 
@@ -67,11 +70,8 @@ def stats(values):
 
 
 def game(bin_dir):
-    """The game binary in `bin_dir`: D2Gamma-Game, or D2RUST-Game in a
-    build from before the rename."""
-    new = os.path.join(bin_dir, "D2Gamma-Game")
-    old = os.path.join(bin_dir, "D2RUST-Game")
-    return old if not os.path.exists(new) and os.path.exists(old) else new
+    """The game binary in `bin_dir`."""
+    return os.path.join(bin_dir, "D2Gamma-Game")
 
 
 def make_save(bin_dir, act, out_dir):
@@ -181,7 +181,7 @@ def misses(r):
                 m.append("headless throughput missing; need a perf 2 report")
             elif x["ticks_per_s"] < TARGET_HZ:
                 m.append(f"headless throughput {x['ticks_per_s']} ticks/s < {TARGET_HZ}")
-        if TARGET_HZ == 60 and x.get("tick_load_max", 0) > BUDGET_US:
+        if TARGET_HZ == GAME_HZ and x.get("tick_load_max", 0) > BUDGET_US:
             m.append(f"{mode} tick including load max {ms(x['tick_load_max'])} ms")
         if x["tick"]["max"] > BUDGET_US:
             m.append(f"{mode} tick max {ms(x['tick']['max'])} ms")
@@ -190,7 +190,7 @@ def misses(r):
     return m
 
 
-def profile(bin_dir, save, level, ticks, out_dir, env, tick_rate=60):
+def profile(bin_dir, save, level, ticks, out_dir, env, tick_rate=GAME_HZ):
     perf = shutil.which("perf") or next(
         (os.path.join(d, "perf") for d in sorted(os.listdir("/usr/lib"), reverse=True)
          if d.startswith("linux-tools-") and os.path.exists(os.path.join("/usr/lib", d, "perf"))), None)
@@ -340,8 +340,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--bin", default=os.path.join(REPO, "target", "perf", "release"))
     ap.add_argument("--scenes", default=",".join(s[0] for s in SCENES))
-    ap.add_argument("--ticks", type=int, default=1800, help="headless server ticks (30 s at 60 Hz)")
-    ap.add_argument("--tick-rate", type=int, default=60, help="headless simulation Hz (25..1000)")
+    ap.add_argument("--ticks", type=int, default=30 * GAME_HZ, help="headless server ticks (default: 30 s of the game)")
+    ap.add_argument("--tick-rate", type=int, default=GAME_HZ, help="headless simulation Hz (25..1000)")
     ap.add_argument("--frames", type=int, default=900, help="windowed frames")
     ap.add_argument("--no-window", action="store_true")
     ap.add_argument("--no-headless", action="store_true")
@@ -355,10 +355,10 @@ def main(argv=None):
         return selftest()
     if not 25 <= a.tick_rate <= 1000:
         ap.error("--tick-rate must be between 25 and 1000 Hz")
-    if a.tick_rate != 60 and not a.no_window:
-        ap.error("--tick-rate other than 60 requires --no-window (state-dump)")
+    if a.tick_rate != GAME_HZ and not a.no_window:
+        ap.error(f"--tick-rate other than {GAME_HZ} requires --no-window (state-dump)")
     TARGET_HZ = a.tick_rate
-    BUDGET_US = min(1_000_000 / a.tick_rate, 16_000) if a.tick_rate == 60 else 1_000_000 / a.tick_rate
+    BUDGET_US = min(1_000_000 / a.tick_rate, 16_000)
     WARM_TICKS = (40 * a.tick_rate + 24) // 25  # the same 1.6 s at every rate
     if not os.environ.get("D2_GAME_DIR"):
         print("perf: D2_GAME_DIR is not set", file=sys.stderr)

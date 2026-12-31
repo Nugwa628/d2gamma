@@ -1,0 +1,31 @@
+scenario 2
+tick_rate 25
+# BUG-201: a body and what it wore wait for their owner while the area is quiet.
+# Unit 1 of the snapshot is the body; mode 17 is dead.
+name bug-201-body-stays
+seed 1234
+end 800
+allow stuck
+char class 4
+char level 10
+char area 0 2
+at 1 dev item cap
+at 2 msg RemoveItemFromBuffer item=@4:306
+at 5 msg EquipItem item=@4:306 bodyloc=1
+at 10 poke pos @player @x+40 @y+20 free
+at 15 dev spawn fallen 4
+at 16 poke stat @player 6 0 256
+at 16 poke stat @player 7 0 256
+at 300 check player.mode == dead
+at 302 msg Resurrect
+at 340 dev god on
+at 340 check player.area == 1
+at 345 check count(player, *) == 2
+at 640 check count(player, *) == 2
+at 650 poke warp 2
+at 690 check server.units.1.m == 17
+at 700 poke pos @player 5183 4283
+at 760 msg PickItem type=0 id=@0:4#1 cursor=0
+at 790 check count(player, *) == 1
+at 790 check unit(item, 306).mode_id == 1
+at 790 check unit(item, 306).owner == 1

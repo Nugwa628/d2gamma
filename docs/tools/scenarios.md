@@ -4,7 +4,7 @@ A scenario is a small text file that says who plays where, what they do and (wit
 must be true. `repro` runs it headless in seconds and answers pass or fail:
 
 ```sh
-D2Gamma-Game.exe repro tools/scenarios/bugs/BUG-008.scn --out artifacts/bug-008
+D2Gamma-Game.exe repro tools/scenarios/bugs/BUG-008.scn --out E:/work/artifacts/<lane>/bug-008
 ```
 
 It prints one line (`repro: PASS name (40 ticks, 1800 ms); artifacts in ...`) and exits with:
@@ -25,8 +25,8 @@ with `repro --batch`. Use the same selection to replay a saved sweep failure.
 `--native` and `--game-dir` are mutually exclusive; soak scenarios retain their
 existing archive-based source.
 
-Artifacts stay on the machine that ran them (never committed, never uploaded). Use
-`artifacts/`.
+Artifacts stay on the machine that ran them (never committed, never uploaded). On the build machine use
+`E:/work/artifacts/<lane>/`.
 
 | File | What it holds |
 |---|---|
@@ -37,7 +37,7 @@ Artifacts stay on the machine that ran them (never committed, never uploaded). U
 ## How a run goes
 
 1. The game starts on the headless client (`autoplay-host`'s app: the full client and UI, no
-   window, rational 60 Hz stepping deadlines, so one pass is one tick).
+   window, rational stepping deadlines at the game rate, so one pass is one tick).
 2. The character joins, then the start setup runs: the level (`char level`, through the dev `level`
    command, so life, mana and points are a real character's), `char stat` values, the warp to
    `char area` and the place `char at`. The client then gets 8 ticks to settle.
@@ -93,8 +93,8 @@ validate vendor prices or recipe quantities.
 `at T`, `by T`, `end T`, snapshot times, query `--at` values and input
 `wait-until ... max N` and `hold X Y N` use the scenario's rate. The runner converts each time
 to `ceil(T * game_hz / scenario_hz)` game ticks, preserving its real-time
-meaning without running it early. For example, `max 25` at 25 Hz becomes
-60 game ticks at 60 Hz. Missing `tick_rate` retains the historical 25 Hz meaning;
+meaning without running it early. For example, `max 60` at 60 Hz becomes
+25 game ticks at 25 Hz. Missing `tick_rate` retains the historical 25 Hz meaning;
 new files should state the rate explicitly. Standalone and `repro --batch`
 use the same conversion. Reports identify both `scenario_tick_rate` and the
 game's `tick_rate`; reported step/query times and `end` are in game ticks,
@@ -108,7 +108,7 @@ message. They are never implicitly retimed.
 Picture manifests under `tools/scenarios/pictures/` also state their rate.
 Their raw input/frame schedules and capture ticks are authored at that rate;
 phase fractions are converted to milliseconds using it. The checked-in
-town-walk manifest is retimed to 60 Hz.
+manifests are written for 25 Hz.
 
 ### Character: a save file, or inline lines
 
@@ -250,6 +250,7 @@ Every name reads the headless client's `state` reply after a tick: the server's 
 | `sent(ID)`, `received(ID)` | how many C→S / S→C messages with that id the client sent / received |
 | `hud.NAME` | the numbers the HUD draws from: `life`, `life_max`, `mana`, `mana_max`, `stamina`, `stamina_max`, `gold`, `level`, `exp` |
 | `quest(SLOT, BIT)`, `quest_word(SLOT)` | whether a quest flag bit is set, or a flag slot's whole word, for the local player |
+| `saved.progression`, `saved.difficulties`, `saved.quest(SLOT, BIT)` | the character's file on disk: the acts completed across the difficulties, how many difficulties character select offers, a quest flag bit in the scenario's difficulty; `null` before the server's first save. A scenario that reads them saves to `saved.d2s` in its artifacts folder |
 | `server.PATH`, `client.PATH` | any field of the snapshot or the client view, keys and list indices by dots (`server.f`, `client.player.pos.0`, `client.weapon_set`) |
 | `anim_rate(TYPE, CLASS, MODE).FIELD` | how fast the first unit of that type and class was drawn in MODE (a mode name, a number or `*`: its mode now): `fps` (the drawn frames per second, null before 20 ticks of the mode), `expected_fps` (the server's speed for the unit in that mode, `speed / 256` frames per 25 Hz base tick; null while the server unit is in another mode), `ratio` (`fps / expected_fps`), `ticks`, `advances`, `frames` |
 
@@ -284,7 +285,7 @@ or offscreen, with the same `autoplay-1` lines as `autoplay-host`. Control is of
 
 - `stdio`: commands on stdin, one JSON reply per command on stdout (the reply lines start with
   `{`; the game's log shares stdout). The game ends when stdin closes.
-- `pipe`: a local named pipe `\\.\pipe\d2rust-<pid>` (Windows; the path is printed on stderr).
+- `pipe`: a local named pipe `\\.\pipe\d2gamma-<pid>` (Windows; the path is printed on stderr).
   One driver at a time; the game keeps running when it leaves. No network port.
 
 The game starts held and sends `{"k":"hello",...,"tick":N,"paused":true}` once the player is in
@@ -336,25 +337,25 @@ tiles and no skipped frame.
 `tools/autoplay/replay.py` replays the fixed input routes in `tools/autoplay/routes/`
 through `autoplay-host`. It prints its work directory under `target/autoplay-replay-*`;
 each route's `game.log`, rotated `game.prev.log` and panic `crash.log` go under
-`<work>/<route-name>/logs/`. Replay sets `D2RUST_HOME` to `<work>/user/` as well,
+`<work>/<route-name>/logs/`. Replay sets `D2GAMMA_HOME` to `<work>/user/` as well,
 so startup migration, saves and settings stay out of the player's Documents folder.
-Explicit `D2RUST_LOG_DIR` and `D2RUST_HOME` environment values take precedence.
+Explicit `D2GAMMA_LOG_DIR` and `D2GAMMA_HOME` environment values take precedence.
 
-For a direct `autoplay-host` invocation, set `D2RUST_LOG_DIR` to a directory under
-your run's output folder **before starting the executable**. Set `D2RUST_HOME` to
+For a direct `autoplay-host` invocation, set `D2GAMMA_LOG_DIR` to a directory under
+your run's output folder **before starting the executable**. Set `D2GAMMA_HOME` to
 a scratch user folder too when isolating the whole run. For example, in PowerShell:
 
 ```powershell
-$env:D2RUST_LOG_DIR = 'artifacts/route/logs'
-$env:D2RUST_HOME = 'artifacts/route/user'
+$env:D2GAMMA_LOG_DIR = 'E:/work/artifacts/<lane>/route/logs'
+$env:D2GAMMA_HOME = 'E:/work/artifacts/<lane>/route/user'
 # Invoke autoplay-host or tools/autoplay/replay.py with the route's usual arguments.
 ```
 
-The client reads `D2RUST_LOG_DIR` before opening or rotating logs. It creates the
+The client reads `D2GAMMA_LOG_DIR` before opening or rotating logs. It creates the
 chosen directory when needed; if it cannot, game logging stays on stdout and the
 crash log falls back beside the executable, without retrying in Documents.
 An unset or empty value keeps the player default (`Documents\D2Gamma\logs`, or
-`$D2RUST_HOME/logs` when that is set). This option changes only logs,
+`$D2GAMMA_HOME/logs` when that is set). This option changes only logs,
 not saves or settings.
 
 
@@ -363,8 +364,8 @@ not saves or settings.
 Run many scenarios without loading the game tables for every case:
 
 ```text
-D2Gamma-Game repro --batch tools/scenarios/bugs --jobs 4 --out artifacts/batch
-D2Gamma-Game repro --batch cases.txt --jobs 4 --out artifacts/batch
+D2Gamma-Game repro --batch tools/scenarios/bugs --jobs 4 --out E:/work/artifacts/batch
+D2Gamma-Game repro --batch cases.txt --jobs 4 --out E:/work/artifacts/batch
 ```
 
 A directory is searched recursively for `.scn` files in sorted path order. A list
@@ -401,12 +402,12 @@ py -3 tools/ci/bincache.py prune --keep 10
 `get` prints only an existing binary path and never builds; a miss exits 1 with a
 build command. SHAs can be abbreviated to at least seven hexadecimal digits and
 are resolved in the local clone. `build` makes a detached worktree under
-`target/bincache/src/<full-sha>`, then runs `cargo build -j 12 --profile release`
-through the build queue (`D2_BUILD_QUEUE`; the default `tools/ci/build-queue.sh` just
-runs the command). `--profile dist` uses the dist profile.
-Release binaries live directly under `target/bincache/<full-sha>/`; dist binaries
-live under its `dist/` subdirectory. `D2_BIN_ROOT` overrides the cache root.
-Build logs go to stderr; stdout is the binary path.
+`E:/work/bin/src/<full-sha>`, then runs `cargo build -j 12 --profile release`
+through the build machine's shared build queue. The queue sets the effective concurrency
+(currently six compile jobs and six test threads per slot). `--profile dist` uses the dist profile.
+Release binaries live directly under `E:/work/bin/<full-sha>/`; dist binaries
+live under its `dist/` subdirectory. `D2_BIN_ROOT` overrides the cache root (the
+Linux default is `/cache/bin`). Build logs go to stderr; stdout is the binary path.
 A per-commit lock prevents overlapping publication or pruning; retry a busy entry.
 Modified source worktrees are refused. Cache misses and failed builds never
 publish a partial executable.
@@ -426,9 +427,9 @@ unrelated directories. Game data and run artifacts do not belong in the cache.
 Compare executable paths or locally resolvable commit refs with the same cases:
 
 ```text
-py -3 tools/ci/bdiff.py GOOD_SHA HEAD tools/scenarios/bugs --out artifacts/bdiff/compare --game-dir INSTALL
-py -3 tools/ci/bdiff.py GOOD_SHA HEAD cases.txt --replay 2 --ignore fr,sp --out artifacts/bdiff/replay
-py -3 tools/ci/bisect_runs.py bug.scn --good GOOD_SHA --bad HEAD --out artifacts/bdiff/bisect
+py -3 tools/ci/bdiff.py GOOD_SHA HEAD tools/scenarios/bugs --out E:/work/artifacts/cx-q4-bdiff/compare --game-dir INSTALL
+py -3 tools/ci/bdiff.py GOOD_SHA HEAD cases.txt --replay 2 --ignore fr,sp --out E:/work/artifacts/cx-q4-bdiff/replay
+py -3 tools/ci/bisect_runs.py bug.scn --good GOOD_SHA --bad HEAD --out E:/work/artifacts/cx-q4-bdiff/bisect
 ```
 
 `bdiff` accepts one `.scn`, a recursively searched directory, or a UTF-8 path list
@@ -483,9 +484,9 @@ Record two headless runs with `state-dump --tick-rate HZ --every 1`, using the
 same seed/save and inputs placed at the same game times. For example, idle runs:
 
 ```text
-D2Gamma-Game state-dump --seed 1234 --ticks 120 --tick-rate 60 --every 1 --out artifacts/bdiff/60.jsonl --game-dir INSTALL
-D2Gamma-Game state-dump --seed 1234 --ticks 50 --tick-rate 25 --every 1 --out artifacts/bdiff/25.jsonl --game-dir INSTALL
-py -3 tools/ci/bdiff.py artifacts/bdiff/60.jsonl artifacts/bdiff/25.jsonl --dumps --equal-time --out artifacts/bdiff/rates
+D2Gamma-Game state-dump --seed 1234 --ticks 120 --tick-rate 60 --every 1 --out E:/work/artifacts/cx-q4-bdiff/60.jsonl --game-dir INSTALL
+D2Gamma-Game state-dump --seed 1234 --ticks 50 --tick-rate 25 --every 1 --out E:/work/artifacts/cx-q4-bdiff/25.jsonl --game-dir INSTALL
+py -3 tools/ci/bdiff.py E:/work/artifacts/cx-q4-bdiff/60.jsonl E:/work/artifacts/cx-q4-bdiff/25.jsonl --dumps --equal-time --out E:/work/artifacts/cx-q4-bdiff/rates
 ```
 
 `--dumps` reads existing `state-1` JSONL; it never runs a binary. Header
@@ -501,8 +502,8 @@ Frame numbers align time; `f` itself is not a behaviour field.
 ### Performance trend and performance bisect
 
 ```text
-py -3 tools/ci/bdiff.py GOOD_SHA HEAD fixed.scn --perf --metric server.p95 --repeats 5 --threshold 10 --out artifacts/bdiff/perf
-py -3 tools/ci/bisect_runs.py fixed.scn --good GOOD_SHA --bad HEAD --perf --metric frame.p95 --repeats 5 --threshold 10 --out artifacts/bdiff/perf-bisect
+py -3 tools/ci/bdiff.py GOOD_SHA HEAD fixed.scn --perf --metric server.p95 --repeats 5 --threshold 10 --out E:/work/artifacts/cx-q4-bdiff/perf
+py -3 tools/ci/bisect_runs.py fixed.scn --good GOOD_SHA --bad HEAD --perf --metric frame.p95 --repeats 5 --threshold 10 --out E:/work/artifacts/cx-q4-bdiff/perf-bisect
 ```
 
 The trend report identifies both input refs and resolved executable paths, and

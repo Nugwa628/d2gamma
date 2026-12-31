@@ -414,12 +414,15 @@ mod tests {
 
     #[test]
     fn bad_lines_are_refused_with_their_line() {
-        let e = SoakLog::parse("soak-log 1 tick_rate=60 new=amazon\n3 click L 1\n").unwrap_err();
+        let parse = |acts: &str| {
+            let hz = d2_sim::tick::TickRate::GAME.hz();
+            SoakLog::parse(&format!("soak-log 1 tick_rate={hz} new=amazon\n{acts}"))
+        };
+        let e = parse("3 click L 1\n").unwrap_err();
         assert!(e.starts_with("line 2"), "{e}");
-        let e =
-            SoakLog::parse("soak-log 1 tick_rate=60 new=amazon\n3 wait 1\n2 wait 1\n").unwrap_err();
+        let e = parse("3 wait 1\n2 wait 1\n").unwrap_err();
         assert!(e.contains("goes back"), "{e}");
         assert!(SoakLog::parse("soak-log 2\n").is_err());
-        assert!(SoakLog::parse("soak-log 1 tick_rate=60 new=amazon\n1 key no_such\n").is_err());
+        assert!(parse("1 key no_such\n").is_err());
     }
 }

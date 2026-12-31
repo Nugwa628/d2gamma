@@ -1,0 +1,69 @@
+scenario 2
+tick_rate 25
+# BUG-223: Akara offers the reset of stats and skills, but only to who has one to use.
+name bug-223-akara-respec
+seed 1234
+end 430
+char class 1
+char level 80
+char area 0 1
+at 0 dev god on
+at 1 dev quest 1 0 on
+at 2 poke goto unit 1:148
+at 70 msg InteractWithEntity type=1 id=@1:148
+at 74 key-if 32 client.dialog_lines != null
+at 78 key-if 32 client.dialog_lines != null
+at 82 key-if 32 client.dialog_lines != null
+at 86 key-if 32 client.dialog_lines != null
+at 90 key-if 32 client.dialog_lines != null
+at 94 key-if 32 client.dialog_lines != null
+at 98 key-if 32 client.dialog_lines != null
+at 102 key-if 32 client.dialog_lines != null
+at 106 key-if 32 client.dialog_lines != null
+at 110 key-if 32 client.dialog_lines != null
+at 114 key-if 32 client.dialog_lines != null
+at 118 key-if 32 client.dialog_lines != null
+at 134 check client.npc_menu.class == 148
+at 135 check client.npc_menu.rows.2.string == 4142
+at 140 input key ESC
+at 150 check ui.open(npc_menu) == false
+# Her own quest's reward gives the reset.
+at 151 dev quest 1 0 off
+at 152 dev quest 1 1 on
+at 170 msg InteractWithEntity type=1 id=@1:148
+at 174 key-if 32 client.dialog_lines != null
+at 178 key-if 32 client.dialog_lines != null
+at 182 key-if 32 client.dialog_lines != null
+at 186 key-if 32 client.dialog_lines != null
+at 190 key-if 32 client.dialog_lines != null
+at 194 key-if 32 client.dialog_lines != null
+at 198 key-if 32 client.dialog_lines != null
+at 202 key-if 32 client.dialog_lines != null
+at 206 key-if 32 client.dialog_lines != null
+at 210 key-if 32 client.dialog_lines != null
+at 214 key-if 32 client.dialog_lines != null
+at 218 key-if 32 client.dialog_lines != null
+at 240 input key ESC
+at 250 check quest(41, 1) == true
+at 260 msg InteractWithEntity type=1 id=@1:148
+at 264 key-if 32 client.dialog_lines != null
+at 268 key-if 32 client.dialog_lines != null
+at 272 key-if 32 client.dialog_lines != null
+at 276 key-if 32 client.dialog_lines != null
+at 280 key-if 32 client.dialog_lines != null
+at 284 key-if 32 client.dialog_lines != null
+at 288 key-if 32 client.dialog_lines != null
+at 292 key-if 32 client.dialog_lines != null
+at 296 key-if 32 client.dialog_lines != null
+at 300 key-if 32 client.dialog_lines != null
+at 304 key-if 32 client.dialog_lines != null
+at 308 key-if 32 client.dialog_lines != null
+at 330 check client.npc_menu.rows.2.string == 11168
+at 330 check client.npc_menu.rows.3.string == 4142
+at 332 input click ui:npc.menu(2)
+at 342 check client.npc_menu.rows.0.string == 3401
+at 342 check client.npc_menu.rows.1.string == 3400
+at 342 check sent(0x38) == 0
+at 344 input click ui:npc.menu(0)
+at 354 check sent(0x38) == 1
+at 354 check ui.open(npc_menu) == false

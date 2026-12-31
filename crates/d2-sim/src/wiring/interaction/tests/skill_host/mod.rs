@@ -1,7 +1,7 @@
 //! Tests for [`crate::rules::SkillHost`] on the skill use view: a mod
 //! game's skill body (a [`Probe`] on a do slot past the tables) is handed
 //! the view, reads or changes the game through one part of the host, and
-//! its answer comes back through the do core. Under D2RUST's own rules
+//! its answer comes back through the do core. Under D2Gamma's own rules
 //! the slot is empty and the probe never runs. The fixture is the skill
 //! use tests' (two 8×8 preset rooms, streamed).
 
@@ -32,7 +32,7 @@ mod timers;
 mod triggers;
 mod units;
 
-/// The do slot the probe answers: past the tables, so D2RUST has no body
+/// The do slot the probe answers: past the tables, so D2Gamma has no body
 /// there.
 const SLOT: u16 = 200;
 

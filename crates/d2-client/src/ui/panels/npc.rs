@@ -8,13 +8,8 @@
 //! hold identify in slot 1) only read consistently that way.
 //!
 //! Not implemented yet:
-//! - The Resurrect insert / remove for npc 150,
-//!   198, 252, 367, 515 in an expansion game: the slot it is written to and
-//!   the count change are not stated.
 //! - Cain's count is set again later: value and
 //!   moment not stated.
-//! - Other runtime inserts (imbue, sockets, personalize, act
-//!   travel east).
 //! - The menu box (position, item metrics, `pentspin`
 //!   placement inputs). No draw here.
 //! - Talk ("C→S 0x2F / 0x30"): which of the two is sent, when, and
@@ -28,6 +23,7 @@
 use d2_proto::client::{EntityAction, IdentifyWithNpc, ResurrectMerc};
 
 use super::PanelOutput;
+use crate::bridge::objects::{quest_bit, QUEST_RECORD};
 use crate::ui::layout::{npc_menus, LayoutError, MenuOption, NpcMenuRecord, OptionKind};
 use crate::ui::panel::ClientIntent;
 
@@ -41,6 +37,53 @@ pub const NPC_KASHYA: u32 = 150;
 pub const NPC_CAIN: [u32; 5] = [244, 265, 245, 246, 520];
 /// Character level stat id (stat 12).
 pub const STAT_LEVEL: u16 = 12;
+
+/// `respec`: the caption shows it only while the reset is available.
+pub const STR_RESPEC: u16 = 11168;
+
+/// A menu row a finished quest adds.
+struct QuestRow {
+    npc: u32,
+    /// The quest record and its bit.
+    quest: (u8, u8),
+    /// The row's slot, always the last before the cancel.
+    slot: usize,
+    string: u16,
+    kind: OptionKind,
+    expansion_only: bool,
+}
+
+const fn quest_row(
+    npc: u32,
+    quest: (u8, u8),
+    slot: usize,
+    string: u16,
+    kind: OptionKind,
+) -> QuestRow {
+    QuestRow {
+        npc,
+        quest,
+        slot,
+        string,
+        kind,
+        expansion_only: false,
+    }
+}
+
+const QUEST_ROWS: [QuestRow; 9] = [
+    quest_row(155, (6, 0), 1, 3382, OptionKind::Travel(40)),
+    quest_row(210, (14, 0), 1, 3384, OptionKind::Travel(75)),
+    quest_row(NPC_KASHYA, (2, 0), 1, STR_HIRE, OptionKind::Hire),
+    quest_row(154, (3, 1), 2, 4017, OptionKind::ItemService),
+    quest_row(148, (1, 0), 2, STR_RESPEC, OptionKind::Respec),
+    quest_row(511, (35, 1), 2, 22748, OptionKind::ItemService),
+    quest_row(512, (38, 1), 3, 22749, OptionKind::ItemService),
+    quest_row(515, (36, 0), 1, STR_HIRE, OptionKind::Hire),
+    QuestRow {
+        expansion_only: true,
+        ..quest_row(367, (28, 0), 1, 22738, OptionKind::Travel(109))
+    },
+];
 
 /// The option table, as edited at run time.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,6 +130,10 @@ impl NpcMenus {
                 r.options[2] = None;
             });
         }
+        self.each(148, |r| {
+            r.count = 3;
+            r.options[2] = None;
+        });
         self.each(154, |r| {
             r.count = 3;
             r.options[3] = None;
@@ -122,6 +169,22 @@ impl NpcMenus {
                     kind: OptionKind::Identify,
                 });
                 r.count = 3;
+            });
+        }
+    }
+
+    /// Adds the rows of [`QUEST_ROWS`] whose quest bit is set.
+    pub fn apply_quest_rows(&mut self, quest: &[u8; QUEST_RECORD], expansion_game: bool) {
+        for q in &QUEST_ROWS {
+            if !quest_bit(quest, q.quest.0, q.quest.1) || (q.expansion_only && !expansion_game) {
+                continue;
+            }
+            self.each(q.npc, |r| {
+                r.options[q.slot] = Some(MenuOption {
+                    string: q.string,
+                    kind: q.kind,
+                });
+                r.count = q.slot as u32 + 2;
             });
         }
     }
@@ -177,11 +240,11 @@ pub fn option_intent(kind: OptionKind, npc_guid: u32) -> Option<Vec<PanelOutput>
         })
     };
     let i = match kind {
-        OptionKind::Talk | OptionKind::Hire | OptionKind::Imbue => return None,
+        OptionKind::Talk | OptionKind::Hire | OptionKind::ItemService => return None,
         OptionKind::Trade => action(1, 0),
         OptionKind::Gamble => action(2, 0),
-        OptionKind::TravelWest => action(0, 1),
-        OptionKind::SailWest => action(0, 0x28),
+        OptionKind::Travel(level) => action(0, level),
+        OptionKind::Respec => action(0, 0),
         OptionKind::DataTravel(id) => action(id, 0),
         OptionKind::Identify => ClientIntent::from_message(&IdentifyWithNpc { npc: npc_guid }),
         OptionKind::Resurrect => ClientIntent::from_message(&ResurrectMerc { npc: npc_guid }),
@@ -424,7 +487,7 @@ mod tests {
         }
         // Every other record untouched (257 has two records).
         let edited = [
-            150, 155, 210, 154, 515, 511, 512, 367, 244, 265, 245, 246, 520,
+            148, 150, 155, 210, 154, 515, 511, 512, 367, 244, 265, 245, 246, 520,
         ];
         for (a, b) in m.records().iter().zip(before.records()) {
             if !edited.contains(&a.npc) {
@@ -446,6 +509,46 @@ mod tests {
         assert_eq!(r.count, 3);
         assert_eq!(r.options[1], opt(22695, OptionKind::Resurrect));
         assert_eq!(r.options[2], None);
+    }
+
+    #[test]
+    fn a_quest_row_shows_only_with_its_bit() {
+        for q in &QUEST_ROWS {
+            let menu = |flags: &[u8; QUEST_RECORD], expansion| {
+                let mut m = NpcMenus::load().unwrap();
+                m.reset_for_interaction();
+                m.apply_quest_rows(flags, expansion);
+                shown_options(m.menu(q.npc).unwrap())
+            };
+            let bit = 16 * usize::from(q.quest.0) + usize::from(q.quest.1);
+            let mut only = [0; QUEST_RECORD];
+            only[bit / 8] = 1 << (bit % 8);
+            let row = opt(q.string, q.kind);
+            let shown = menu(&only, true);
+            assert_eq!(shown.len(), q.slot + 1, "npc {}", q.npc);
+            assert_eq!(shown[q.slot], row, "npc {}", q.npc);
+            let mut others = [0xFF; QUEST_RECORD];
+            others[bit / 8] &= !(1 << (bit % 8));
+            assert!(!menu(&others, true).contains(&row), "npc {}", q.npc);
+            assert_eq!(menu(&only, false).contains(&row), !q.expansion_only);
+        }
+    }
+
+    #[test]
+    fn the_next_interaction_drops_the_quest_rows() {
+        let mut m = NpcMenus::load().unwrap();
+        m.reset_for_interaction();
+        let plain = m.clone();
+        m.apply_quest_rows(&[0xFF; QUEST_RECORD], true);
+        m.reset_for_interaction();
+        for q in &QUEST_ROWS {
+            assert_eq!(
+                shown_options(m.menu(q.npc).unwrap()),
+                shown_options(plain.menu(q.npc).unwrap()),
+                "npc {}",
+                q.npc
+            );
+        }
     }
 
     // Partial: Kashya hire builder.
@@ -485,11 +588,11 @@ mod tests {
             ea(2, 0)
         );
         assert_eq!(
-            bytes(&option_intent(OptionKind::TravelWest, g).unwrap()),
+            bytes(&option_intent(OptionKind::Travel(1), g).unwrap()),
             ea(0, 1)
         );
         assert_eq!(
-            bytes(&option_intent(OptionKind::SailWest, g).unwrap()),
+            bytes(&option_intent(OptionKind::Travel(40), g).unwrap()),
             ea(0, 0x28)
         );
         assert_eq!(

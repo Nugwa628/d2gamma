@@ -16,7 +16,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-GOLDEN = ROOT / "target" / "golden"
+GOLDEN = Path("E:/work/artifacts/golden" if os.name == "nt" else "/cache/golden")
 
 
 def run(args, **kwargs):
@@ -140,8 +140,8 @@ def capture(options):
             for index, phase in enumerate(phases):
                 shot_dir = folder / f"r{repeat}-p{index}"
                 shot_dir.mkdir()
-                env = dict(os.environ, D2RUST_HOME=str(shot_dir / "user"),
-                           D2RUST_LOG_DIR=str(shot_dir / "logs"))
+                env = dict(os.environ, D2GAMMA_HOME=str(shot_dir / "user"),
+                           D2GAMMA_LOG_DIR=str(shot_dir / "logs"))
                 (shot_dir / "user/saves").mkdir(parents=True)
                 command = [exe, "play", *args, "--offscreen", "--no-sound", "--mute",
                            "--size", spec.get("size", "1280x720"),

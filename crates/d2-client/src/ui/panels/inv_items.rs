@@ -6,7 +6,7 @@
 //! Plain decisions over the client model ([`crate::bridge::items`]);
 //! the server checks every move.
 //!
-//! D2RUST's own, unverified (preview fills, each named where it is used):
+//! D2Gamma's own, unverified (preview fills, each named where it is used):
 //! - the graphic frame size: the cel draw position needs the frame
 //!   height (drawn at (x, top + h)); without a measured size
 //!   ([`ItemsUi::frame_sizes`]) it is estimated as the footprint in
@@ -218,7 +218,7 @@ pub fn equip_rects(r: &d2_data::tables::Inventory) -> super::inventory::EquipRec
     }
 }
 
-/// D2RUST's own, unverified: the grid of the measured record 0 (640)
+/// D2Gamma's own, unverified: the grid of the measured record 0 (640)
 /// / 16 (800) when no `inventory.bin` rows
 /// are set; no equipment boxes.
 pub fn fallback_layout(screen: &Screen) -> InvLayout {
@@ -303,12 +303,12 @@ const CUBE_GRID: (i32, i32) = (3, 4);
 
 /// An item's graphic: file id, footprint in cells, frame size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Art {
-    pub(super) file: u32,
-    pub(super) w: i32,
-    pub(super) h: i32,
-    pub(super) gw: i32,
-    pub(super) gh: i32,
+pub(crate) struct Art {
+    pub(crate) file: u32,
+    pub(crate) w: i32,
+    pub(crate) h: i32,
+    pub(crate) gw: i32,
+    pub(crate) gh: i32,
 }
 
 impl ItemsUi {
@@ -336,7 +336,7 @@ impl ItemsUi {
         self.art(files, item, cell).map_or((1, 1), |a| (a.w, a.h))
     }
 
-    pub(super) fn art(&self, files: &UiFiles, item: &ItemView, cell: (i32, i32)) -> Option<Art> {
+    pub(crate) fn art(&self, files: &UiFiles, item: &ItemView, cell: (i32, i32)) -> Option<Art> {
         let row = self.art.get(item.code?)?;
         if row.inv_file.is_empty() {
             return None;
@@ -345,7 +345,7 @@ impl ItemsUi {
         let (w, h) = (i32::from(row.inv_w.max(1)), i32::from(row.inv_h.max(1)));
         let (gw, gh) = match self.frame_sizes.get(&row.inv_file.to_ascii_lowercase()) {
             Some(&(gw, gh)) => (gw as i32, gh as i32),
-            // D2RUST's own, unverified: the footprint size.
+            // D2Gamma's own, unverified: the footprint size.
             None => (w * cell.0, h * cell.1),
         };
         Some(Art { file, w, h, gw, gh })
@@ -376,7 +376,7 @@ impl ItemsUi {
                 continue;
             }
             eq.occupied[usize::from(i.body)] = true;
-            // D2RUST's own, unverified: grip 2 read as the items
+            // D2Gamma's own, unverified: grip 2 read as the items
             // `2handed` column (the equip check's two-handed test).
             let two = i.code.is_some_and(|c| {
                 self.inv_tables
@@ -856,7 +856,7 @@ impl ItemsUi {
             }
             self.track_hover(world, files, g, page, at);
             let (c, r) = self.hover.get().cursor_cell;
-            // D2RUST's own: no cell was ever set (the fit test needs ≥ 0).
+            // D2Gamma's own: no cell was ever set (the fit test needs ≥ 0).
             let fits = c >= 0 && r >= 0;
             if fits {
                 cursor_cell = (c as u32, r as u32);
@@ -953,7 +953,7 @@ impl ItemsUi {
                 }))
             }
             // 0x33 with the open store's NPC, the item's mode and the price the
-            // client shows (not read by the server; D2RUST's own: 0).
+            // client shows (not read by the server; D2Gamma's own: 0).
             GridMsg::Sell { item } => {
                 let npc = self.store_npc?;
                 let item_mode = all

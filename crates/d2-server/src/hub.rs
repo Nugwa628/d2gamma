@@ -104,7 +104,7 @@ pub struct Hub<G, S, H, C, T = Box<dyn Transport + Send>> {
     grace_ms: u32,
     /// Clients disconnected because their connection failed, in order.
     dropped: Vec<(ClientId, NetError)>,
-    /// The mod extensions and the channels they own (none in D2RUST's
+    /// The mod extensions and the channels they own (none in D2Gamma's
     /// own game).
     pub extensions: Extensions<G>,
     /// Extension messages read since the last frame, in read order.

@@ -3,10 +3,9 @@
 //! `controls.toml`, the logs (`logs\`) and the baked animations
 //! (`cache\`). The game never writes into the Diablo II install.
 //!
-//! Earlier builds used other names for the same folder: `Documents\D2RUST`
-//! (the game's name before D2Gamma) and, before that, `Documents\d2rs`;
-//! `controls.toml` once lived in `%APPDATA%\D2RUST` or `%APPDATA%\d2rs`.
-//! [`migrate`] moves the newest old folder to `Documents\D2Gamma` when no
+//! Earlier builds used `Documents\d2rs` for the same folder;
+//! `controls.toml` once lived in `%APPDATA%\d2rs`.
+//! [`migrate`] moves the old folder to `Documents\D2Gamma` when no
 //! D2Gamma folder exists yet: one rename, so players keep their characters,
 //! stash and settings. When the rename fails (a file held open, a synced
 //! Documents folder) the old folder is copied instead and left as it was;
@@ -15,7 +14,7 @@
 //! in use ([`resolve`]), and an existing file is never overwritten, so
 //! nothing is ever lost or hidden.
 //!
-//! `D2RUST_HOME` names another folder to use instead (tests, portable
+//! `D2GAMMA_HOME` names another folder to use instead (tests, portable
 //! installs); no migration happens then.
 //!
 //! A mod game names its own folder ([`crate::identity`]): its files live in
@@ -35,9 +34,9 @@ use std::sync::OnceLock;
 /// [`crate::identity::GameIdentity::folder`]).
 pub const FOLDER: &str = "D2Gamma";
 
-/// The names earlier builds gave the folder, newest first: `D2RUST`, then
-/// the test builds' `d2rs` (under Documents and under `%APPDATA%`).
-pub const LEGACY: [&str; 2] = ["D2RUST", "d2rs"];
+/// The names earlier builds gave the folder: the test builds' `d2rs`
+/// (under Documents and under `%APPDATA%`).
+pub const LEGACY: [&str; 1] = ["d2rs"];
 
 /// Where a copy is built before it takes [`FOLDER`]'s name (with the
 /// process id after it, so starts at the same moment never share one), so
@@ -46,7 +45,7 @@ const STAGING: &str = "D2Gamma.moving";
 
 /// The variable that overrides the folder (the older `D2RS_HOME` is read
 /// too, [`crate::launch::env_os`]).
-pub const HOME_VAR: &str = "D2RUST_HOME";
+pub const HOME_VAR: &str = "D2GAMMA_HOME";
 
 /// The subfolder of D2Gamma's folder that holds installed mods, one folder
 /// per mod id; a mod's own saves and settings live in its folder too.
@@ -66,7 +65,7 @@ fn kit_mod_subfolder(folder: &str) -> Option<&str> {
         .filter(|rest| rest.starts_with("mods/"))
 }
 
-/// `$D2RUST_HOME` for this run: the folder itself for D2Gamma and mod
+/// `$D2GAMMA_HOME` for this run: the folder itself for D2Gamma and mod
 /// games, its `mods/<id>` subfolder for a mod-kit mod, so a mod never
 /// shares saves with D2Gamma.
 fn home_root(home: PathBuf) -> PathBuf {
@@ -106,9 +105,8 @@ pub fn documents() -> Option<PathBuf> {
         .map(|h| PathBuf::from(h).join("Documents"))
 }
 
-/// The folders earlier builds kept `controls.toml` in, newest first:
-/// `%APPDATA%\D2RUST`, then `%APPDATA%\d2rs` (on Windows; the platform
-/// config folder elsewhere).
+/// The folders earlier builds kept `controls.toml` in: `%APPDATA%\d2rs`
+/// (on Windows; the platform config folder elsewhere).
 pub fn legacy_config_dirs() -> Vec<PathBuf> {
     let var = |k: &str| std::env::var_os(k).map(PathBuf::from);
     let base = if cfg!(windows) {
@@ -225,7 +223,7 @@ pub fn resolve(documents: &Path) -> PathBuf {
 }
 
 /// `path` with an old folder's prefix replaced by `root`'s when `root` is
-/// `documents\D2Gamma`: a path into `Documents\D2RUST` that a launcher or a
+/// `documents\D2Gamma`: a path into `Documents\d2rs` that a launcher or a
 /// shortcut still passes finds what moved. Other paths stay as they are.
 pub fn follow_move_in(documents: &Path, root: &Path, path: &Path) -> PathBuf {
     if root != documents.join(FOLDER) {
@@ -328,16 +326,16 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("d2rust-user-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("d2gamma-user-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
     }
 
-    /// A D2RUST folder as a player has it: a character, the shared stash
+    /// A legacy `d2rs` folder as a player has it: a character, the shared stash
     /// beside it, settings, a log and a finished animation bake.
-    fn d2rust_folder(docs: &Path) {
-        let old = docs.join("D2RUST");
+    fn legacy_player_folder(docs: &Path) {
+        let old = docs.join("d2rs");
         for d in ["saves", "logs", "cache/animation/baked"] {
             std::fs::create_dir_all(old.join(d)).unwrap();
         }
@@ -348,7 +346,7 @@ mod tests {
         std::fs::write(old.join("cache/animation/baked/index.toml"), b"bake").unwrap();
     }
 
-    /// Whether `root` holds everything [`d2rust_folder`] wrote.
+    /// Whether `root` holds everything [`legacy_player_folder`] wrote.
     fn holds_the_player_files(root: &Path) -> bool {
         [
             ("saves/Amy.d2s", &b"character"[..]),
@@ -362,29 +360,9 @@ mod tests {
     }
 
     #[test]
-    fn the_d2rust_folder_moves_once_with_saves_stash_and_bake() {
+    fn the_legacy_folder_moves_once_with_saves_stash_and_bake() {
         let docs = scratch("move");
-        d2rust_folder(&docs);
-        assert_eq!(
-            migrate(&docs, &[]),
-            Migration::Moved {
-                from: docs.join("D2RUST"),
-                controls: false
-            }
-        );
-        assert!(holds_the_player_files(&docs.join("D2Gamma")));
-        assert!(!docs.join("D2RUST").exists());
-        assert_eq!(resolve(&docs), docs.join("D2Gamma"));
-        // Second start: nothing left to do.
-        assert_eq!(migrate(&docs, &[]), Migration::None);
-        let _ = std::fs::remove_dir_all(docs);
-    }
-
-    #[test]
-    fn the_test_builds_folder_moves_when_no_d2rust_one_exists() {
-        let docs = scratch("move-d2rs");
-        std::fs::create_dir_all(docs.join("d2rs/saves")).unwrap();
-        std::fs::write(docs.join("d2rs/saves/Amy.d2s"), b"x").unwrap();
+        legacy_player_folder(&docs);
         assert_eq!(
             migrate(&docs, &[]),
             Migration::Moved {
@@ -392,31 +370,19 @@ mod tests {
                 controls: false
             }
         );
-        assert!(docs.join("D2Gamma/saves/Amy.d2s").is_file());
-        assert!(!docs.join("d2rs").exists());
-        let _ = std::fs::remove_dir_all(docs);
-    }
-
-    #[test]
-    fn the_newest_old_folder_wins_and_the_older_one_stays() {
-        let docs = scratch("newest");
-        d2rust_folder(&docs);
-        std::fs::create_dir_all(docs.join("d2rs/saves")).unwrap();
-        std::fs::write(docs.join("d2rs/saves/Old.d2s"), b"x").unwrap();
-        assert!(
-            matches!(migrate(&docs, &[]), Migration::Moved { from, .. } if from == docs.join("D2RUST"))
-        );
         assert!(holds_the_player_files(&docs.join("D2Gamma")));
-        assert!(docs.join("d2rs/saves/Old.d2s").is_file());
+        assert!(!docs.join("d2rs").exists());
         assert_eq!(resolve(&docs), docs.join("D2Gamma"));
+        // Second start: nothing left to do.
+        assert_eq!(migrate(&docs, &[]), Migration::None);
         let _ = std::fs::remove_dir_all(docs);
     }
 
     #[test]
     fn a_failed_rename_copies_and_keeps_the_old_folder() {
         let docs = scratch("copy");
-        d2rust_folder(&docs);
-        let (old, new) = (docs.join("D2RUST"), docs.join("D2Gamma"));
+        legacy_player_folder(&docs);
+        let (old, new) = (docs.join("d2rs"), docs.join("D2Gamma"));
         // An unfinished copy from an earlier start is replaced.
         let staging = docs.join(format!("{STAGING}-{}", std::process::id()));
         std::fs::create_dir_all(staging.join("saves")).unwrap();
@@ -442,8 +408,8 @@ mod tests {
         // Two starts at once: the other one renames the folder between
         // this start's look and its own rename.
         let docs = scratch("race");
-        d2rust_folder(&docs);
-        let (old, new) = (docs.join("D2RUST"), docs.join("D2Gamma"));
+        legacy_player_folder(&docs);
+        let (old, new) = (docs.join("d2rs"), docs.join("D2Gamma"));
         let other_start_first = |from: &Path, to: &Path| {
             std::fs::rename(from, to).unwrap();
             std::fs::rename(from, to)
@@ -458,8 +424,8 @@ mod tests {
     #[test]
     fn a_copy_that_cannot_finish_leaves_no_d2gamma_folder() {
         let docs = scratch("copy-fail");
-        d2rust_folder(&docs);
-        let (old, new) = (docs.join("D2RUST"), docs.join("D2Gamma"));
+        legacy_player_folder(&docs);
+        let (old, new) = (docs.join("d2rs"), docs.join("D2Gamma"));
         // The copy cannot take the name: a file already holds it.
         std::fs::write(&new, b"in the way").unwrap();
         assert!(copy_into_place(&old, &docs.join(STAGING), &new).is_err());
@@ -477,9 +443,9 @@ mod tests {
     fn an_existing_d2gamma_folder_is_never_overwritten() {
         let docs = scratch("keep");
         std::fs::create_dir_all(docs.join("D2Gamma/saves")).unwrap();
-        d2rust_folder(&docs);
+        legacy_player_folder(&docs);
         assert_eq!(migrate(&docs, &[]), Migration::None);
-        assert!(holds_the_player_files(&docs.join("D2RUST")));
+        assert!(holds_the_player_files(&docs.join("d2rs")));
         assert!(!docs.join("D2Gamma/saves/Amy.d2s").exists());
         assert_eq!(resolve(&docs), docs.join("D2Gamma"));
         let _ = std::fs::remove_dir_all(docs);
@@ -489,12 +455,12 @@ mod tests {
     fn the_old_controls_file_comes_along() {
         let docs = scratch("ctl-docs");
         let cfg = scratch("ctl-cfg");
-        std::fs::create_dir_all(docs.join("D2RUST")).unwrap();
+        std::fs::create_dir_all(docs.join("d2rs")).unwrap();
         std::fs::write(cfg.join("controls.toml"), b"version = 1\n").unwrap();
         assert_eq!(
             migrate(&docs, std::slice::from_ref(&cfg)),
             Migration::Moved {
-                from: docs.join("D2RUST"),
+                from: docs.join("d2rs"),
                 controls: true
             }
         );
@@ -515,8 +481,8 @@ mod tests {
 
     #[test]
     fn the_newer_controls_file_joins_an_existing_folder() {
-        // Documents\D2Gamma exists (saves) and controls.toml sits in the
-        // newer %APPDATA%\D2RUST; the older %APPDATA%\d2rs one stays.
+        // Documents\D2Gamma exists (saves) and controls.toml sits in the first
+        // legacy config folder; any later one stays untouched.
         let docs = scratch("ho-docs");
         let newer = scratch("ho-newer");
         let older = scratch("ho-older");
@@ -546,8 +512,6 @@ mod tests {
         // A failed move (simulated: only an old folder exists) keeps it.
         std::fs::create_dir_all(docs.join("d2rs")).unwrap();
         assert_eq!(resolve(&docs), docs.join("d2rs"));
-        std::fs::create_dir_all(docs.join("D2RUST")).unwrap();
-        assert_eq!(resolve(&docs), docs.join("D2RUST"));
         let _ = std::fs::remove_dir_all(docs);
     }
 
@@ -555,7 +519,7 @@ mod tests {
     fn paths_into_the_old_folder_follow_the_move() {
         let docs = Path::new("/h/Documents");
         let root = docs.join("D2Gamma");
-        let mod_saves = docs.join("D2RUST").join("mods").join("m1").join("saves");
+        let mod_saves = docs.join("d2rs").join("mods").join("m1").join("saves");
         assert_eq!(
             follow_move_in(docs, &root, &mod_saves),
             root.join("mods").join("m1").join("saves")
@@ -568,7 +532,7 @@ mod tests {
         let other = Path::new("/elsewhere/saves");
         assert_eq!(follow_move_in(docs, &root, other), other);
         assert_eq!(
-            follow_move_in(docs, &docs.join("D2RUST"), &mod_saves),
+            follow_move_in(docs, &docs.join("d2rs"), &mod_saves),
             mod_saves
         );
         assert_eq!(

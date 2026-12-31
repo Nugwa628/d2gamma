@@ -1,5 +1,5 @@
-// D2RUST's own: the settings screens.
-//! D2RUST's settings screens and the small widgets beside the game: drawn
+// D2Gamma's own: the settings screens.
+//! D2Gamma's settings screens and the small widgets beside the game: drawn
 //! as UI nodes over the window at its physical resolution, never into the
 //! game frame, so frame hashes and the mouse mapping are untouched.
 //!

@@ -5,8 +5,8 @@
 //! The pieces are cut at run time from the lobby background the game loads
 //! (`FrontEnd\realmbckg`, 800 × 600, [`BCKG_PIECES`]): the rope of the right
 //! pane's frame and one 62-row repeat of the chat pane's knot band. Nothing
-//! of that art is stored in D2RUST. A background without those frames (a
-//! mod's own art) gets D2RUST's own pieces in the same layout instead
+//! of that art is stored in D2Gamma. A background without those frames (a
+//! mod's own art) gets D2Gamma's own pieces in the same layout instead
 //! ([`own_art`]), made of the palette's gold.
 //!
 //! A frame of any size is the four corners, the ropes tiled along the
@@ -244,7 +244,7 @@ impl Gold {
     }
 }
 
-/// D2RUST's own pieces in the lobby frames' style: a twisted 2 px rope of
+/// D2Gamma's own pieces in the lobby frames' style: a twisted 2 px rope of
 /// three golds and a knot band of two strands crossing every 16 rows
 /// between ropes. The image (40 × 32) and where its pieces are.
 pub fn own_art(g: Gold) -> (IndexImage, Pieces) {
@@ -296,13 +296,13 @@ pub fn own_art(g: Gold) -> (IndexImage, Pieces) {
 pub struct CelticArt {
     pub src: IndexImage,
     pub pieces: Pieces,
-    /// Made of D2RUST's own pieces (no usable lobby background).
+    /// Made of D2Gamma's own pieces (no usable lobby background).
     pub own: bool,
 }
 
 impl CelticArt {
     /// The pieces of the lobby background `bckg` (see [`IndexImage::from_tiles`])
-    /// when its frames are where [`BCKG_PIECES`] says, else D2RUST's own
+    /// when its frames are where [`BCKG_PIECES`] says, else D2Gamma's own
     /// ([`own_art`]); `pal` is the background's palette.
     pub fn new(bckg: Option<IndexImage>, pal: &[[u8; 3]; 256]) -> Self {
         match bckg.filter(|b| has_frames(b, pal)) {

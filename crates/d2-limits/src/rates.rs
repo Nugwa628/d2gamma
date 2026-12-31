@@ -47,7 +47,7 @@ pub const CHAT: Rate = Rate::per_secs(5, 10);
 pub const MARKET_SEARCH: Rate = Rate::per_secs(30, 60);
 /// Market posts per account: list, offer, counter, buy, cancel.
 pub const MARKET_POST: Rate = Rate::per_secs(10, 60);
-/// Pings (ALPN `d2rust-ping/1`) per address, on a game server's port and
+/// Pings (ALPN `d2gamma-ping/1`) per address, on a game server's port and
 /// the main server's observer endpoint (contracts 11.4). The observer
 /// endpoint answers pings only, so there it is checked before the
 /// handshake ([`crate::AddrGate`]).

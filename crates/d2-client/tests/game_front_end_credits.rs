@@ -1,6 +1,6 @@
 //! The credits screen's text behaviour on the user's install against shots
 //! of the same screen in the game: every text glyph
-//! draw (font, frame, x, y, colour k) of each shot must equal D2RUST's draw list at some scroll
+//! draw (font, frame, x, y, colour k) of each shot must equal D2Gamma's draw list at some scroll
 //! tick. That checks the file choice and decoding, the parse into rows, blank
 //! padding and colours, the wrap and the column layout and scroll
 //! by the text itself, not by pixels. Ignored: needs `D2_GAME_DIR`;
@@ -44,7 +44,7 @@ fn host(a: &mut App) -> Mut<'_, FrontHost> {
 /// (font file, frame, x, y, colour k) of every text glyph, sorted.
 type Glyph = (String, String, String, String, String);
 
-/// The glyph draws of D2RUST's current frame, each with its item's colour.
+/// The glyph draws of D2Gamma's current frame, each with its item's colour.
 fn glyphs(a: &mut App) -> BTreeSet<Glyph> {
     let mut h = host(a);
     let h = &mut *h;
@@ -112,7 +112,7 @@ fn credits_text_against_1_14d_shots() {
         .map(|n| (n.clone(), scene_glyphs(&scenes.join(n))))
         .collect();
 
-    let saves = std::env::temp_dir().join(format!("d2rust-credits-saves-{}", std::process::id()));
+    let saves = std::env::temp_dir().join(format!("d2gamma-credits-saves-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&saves);
     std::fs::create_dir_all(&saves).unwrap();
     let data = GameData::select(Some(&game)).expect("live data");

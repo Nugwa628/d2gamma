@@ -8,8 +8,8 @@ and built Studio/game executables. Heavy builds run on the CI server through
 export STUDIO_BIN="$CARGO_TARGET_DIR/debug/Mod-Studio"
 export TOUR_GAME="$CARGO_TARGET_DIR/debug/D2Gamma-Game"
 export TOUR_NATIVE=/work/native-k15
-export TOUR_HOME="$PWD/target/studio-clean-home"
-export TOUR_OUTPUT="$PWD/target/studio-clean-evidence"
+export TOUR_HOME="$PWD/.lane/studio-clean-home"
+export TOUR_OUTPUT="$PWD/.lane/studio-clean-evidence"
 export LD_LIBRARY_PATH="$CARGO_TARGET_DIR/debug/deps:$(rustc --print target-libdir):${LD_LIBRARY_PATH:-}"
 sh tools/studio-tour/run.sh
 sh tools/studio-tour/play-checks.sh

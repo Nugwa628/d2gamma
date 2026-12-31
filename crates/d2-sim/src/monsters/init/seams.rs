@@ -31,7 +31,7 @@ pub trait InitHost: AsDynInit {
     /// Game settings at the time of the call.
     fn info(&self) -> GameInfo;
     /// The rules the game runs under: a mod game's players-X formula and
-    /// umods come from them. Default: D2RUST's own.
+    /// umods come from them. Default: D2Gamma's own.
     fn rules(&self) -> &crate::rules::Ruleset {
         &crate::rules::ORIGINAL
     }

@@ -1,0 +1,33 @@
+scenario 2
+tick_rate 25
+# BUG-250 (new-I): a dead fetish shaman leaves the living fetish that rode on
+# it; a fallen barricade tower kills the imp on it.
+name bug-250-death-frees-the-rider
+seed 1234
+end 340
+char class 4
+char level 80
+char area 2 76
+at 0 dev god on
+at 10 spawn 278 @x+4 @y normal
+at 39 check count(monster, 278) == 1
+at 39 check count(monster, 141) == 2
+at 40 dev kill screen
+by 70 check count(monster, 278) == 0
+at 75 check count(monster, 141) == 3
+at 75 check unit(monster, 141).life > 0
+# The mount falls and lies where it died.
+at 75 check anim_rate(monster, 278, 0).advances > 10
+at 100 dev kill screen
+at 140 check unit(monster, 141).mode == dead
+at 140 spawn 435 @x+4 @y normal
+at 140 spawn 492 @x+8 @y+2 normal
+# The imp must be busy when the tower falls; an idle one leaps off in time.
+at 230 check unit(monster, 492).mode != dead
+at 230 poke stat @1:435 6 0 256
+at 235 input clickunit 1 435
+at 250 input clickunit 1 435
+at 265 input clickunit 1 435
+at 280 input clickunit 1 435
+by 335 check unit(monster, 435).mode == dead
+by 339 check unit(monster, 492).mode == dead

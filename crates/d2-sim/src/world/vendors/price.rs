@@ -497,15 +497,15 @@ pub fn cost(
     // Rule 10.
     if !is_book && !is_ammo {
         v.s = v.s.wrapping_mul(qty);
-    }
-    if rec.is_none_or(|r| r.stackable == 0) || !repairable(t, it) {
-        v.b = v.b.wrapping_mul(qty);
-    } else if qty < mstack && it.replenish_quantity == 0 {
-        v.r = v.r.wrapping_mul(mstack - qty);
-        v.b = mstack.wrapping_mul(v.b).wrapping_sub(v.r);
-    } else {
-        v.b = mstack.wrapping_mul(v.b);
-        v.r = 0;
+        if rec.is_none_or(|r| r.stackable == 0) || !repairable(t, it) {
+            v.b = v.b.wrapping_mul(qty);
+        } else if qty < mstack && it.replenish_quantity == 0 {
+            v.r = v.r.wrapping_mul(mstack - qty);
+            v.b = mstack.wrapping_mul(v.b).wrapping_sub(v.r);
+        } else {
+            v.b = mstack.wrapping_mul(v.b);
+            v.r = 0;
+        }
     }
     // Rule 11.
     if txn == tx::REPAIR && !ethereal(it) {

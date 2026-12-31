@@ -123,7 +123,7 @@ fn the_target_list_is_the_owners() {
     assert_eq!(it.stats.item_list(STAT_B, 0), 0);
 }
 
-/// Under D2RUST's rules the mod's function ids end the row: nothing is
+/// Under D2Gamma's rules the mod's function ids end the row: nothing is
 /// written.
 #[test]
 fn original_rules_write_nothing() {

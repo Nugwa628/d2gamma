@@ -1,9 +1,9 @@
-# node-ctl.ps1: runs a D2RUST game server (d2rust-node.exe) on Windows, hidden, and swaps it to a new
+# node-ctl.ps1: runs a D2Gamma game server (d2gamma-node.exe) on Windows, hidden, and swaps it to a new
 # version during an upgrade. Windows PowerShell 5.1 or later; nothing to install.
 #
 #   node-ctl.ps1 setup [ID]       once, from an elevated PowerShell: the folders, the current version (the
-#                                 folder's d2rust-node.exe), the firewall rule for its port and the scheduled
-#                                 task "D2RUST game server <ID>" (ID: default the folder's name)
+#                                 folder's d2gamma-node.exe), the firewall rule for its port and the scheduled
+#                                 task "D2Gamma game server <ID>" (ID: default the folder's name)
 #                [--program NAME] a mod game's own game server program (NAME.exe, NAME.cfg; program.txt)
 #                [--release BASE] [--release-tag PREFIX]
 #                                 the folder's release channel (channel.txt), below
@@ -14,10 +14,10 @@
 #   node-ctl.ps1 supervise        internal: the task's restart loop
 #   node-ctl.ps1 selftest         a fake game server and fake signed releases in a temp folder
 #
-# The folder is the one this script is in ($env:D2RUST_NODE_HOME overrides it):
+# The folder is the one this script is in ($env:D2GAMMA_NODE_HOME overrides it):
 #
-#   node-ctl.ps1   d2rust-node.cfg   its bundle and identity   release-signers   release.token (optional)
-#   bin\d2rust-node-<version>.exe    current.txt (the one that runs)   previous.txt (the one before)
+#   node-ctl.ps1   d2gamma-node.cfg   its bundle and identity   release-signers   release.token (optional)
+#   bin\d2gamma-node-<version>.exe    current.txt (the one that runs)   previous.txt (the one before)
 #   downloads\<version>\             a fetched, checked package until it is swapped in
 #   logs\  status.json (the health check), console.log, supervise.log
 #   run\   supervisor.pid, node.pid, swap, trial, stop, stopped
@@ -27,13 +27,13 @@
 # mygame-node.exe, mygame-node.cfg, bin\mygame-node-<version>.exe) and its own release channel
 # (channel.txt: `base=URL` and `tag=PREFIX` lines): `fetch V` downloads
 # <base>/<tag>V/mygame-node-V-windows-x86_64.zip with SHA256SUMS.windows, signed as D2Gamma's releases
-# are. Without the files: d2rust-node and D2Gamma's releases (server-V). A mod's package may carry
+# are. Without the files: d2gamma-node and D2Gamma's releases (server-V). A mod's package may carry
 # both files, so `setup` needs no options.
 #
 # The task runs as the user who ran setup, "whether logged on or not": it starts at boot, runs in no
-# desktop session and can never show a window. Its action is `supervise`, which starts d2rust-node.exe
+# desktop session and can never show a window. Its action is `supervise`, which starts d2gamma-node.exe
 # with no window and restarts it when it exits. With `update_command = powershell.exe -NoProfile
-# -NonInteractive -ExecutionPolicy Bypass -File node-ctl.ps1` in d2rust-node.cfg, an upgrade's countdown
+# -NonInteractive -ExecutionPolicy Bypass -File node-ctl.ps1` in d2gamma-node.cfg, an upgrade's countdown
 # runs `fetch V`; at zero the game server saves its games, writes run\swap and exits 75, and the
 # supervisor swaps in the staged version on trial: one that doesn't report healthy (logs\status.json
 # with its version) in 45 s is stopped and rolled back. `stop` writes run\stop, which the game server
@@ -43,12 +43,12 @@ $ProgressPreference = 'SilentlyContinue'
 Set-StrictMode -Version 2
 
 $Self = $PSCommandPath
-if ($env:D2RUST_NODE_HOME) { $NodeHome = $env:D2RUST_NODE_HOME } else { $NodeHome = $PSScriptRoot }
+if ($env:D2GAMMA_NODE_HOME) { $NodeHome = $env:D2GAMMA_NODE_HOME } else { $NodeHome = $PSScriptRoot }
 $ProgramFile = Join-Path $NodeHome 'program.txt'
 $ChannelFile = Join-Path $NodeHome 'channel.txt'
 # A game server program's name: a-z, 0-9 and '-', 1-31 long.
-function Test-ProgramName([string]$n) { return ($n -cmatch '^[a-z0-9][a-z0-9-]{0,30}$') -and $n -ne 'd2rust-realm' }
-$Program = 'd2rust-node'
+function Test-ProgramName([string]$n) { return ($n -cmatch '^[a-z0-9][a-z0-9-]{0,30}$') -and $n -ne 'd2gamma-realm' }
+$Program = 'd2gamma-node'
 if (Test-Path -LiteralPath $ProgramFile) {
     $named = ([IO.File]::ReadAllText($ProgramFile)).Trim()
     if (Test-ProgramName $named) { $Program = $named }
@@ -64,12 +64,10 @@ $Signers = Join-Path $NodeHome 'release-signers'
 $TokenFile = Join-Path $NodeHome 'release.token'
 $SwapExit = 75
 $StartWait = 45
-if ($env:D2RUST_SERVER_START_WAIT) { $StartWait = [int]$env:D2RUST_SERVER_START_WAIT }
+if ($env:D2GAMMA_SERVER_START_WAIT) { $StartWait = [int]$env:D2GAMMA_SERVER_START_WAIT }
 $StopWait = 60
-if ($env:D2RUST_NODE_STOP_WAIT) { $StopWait = [int]$env:D2RUST_NODE_STOP_WAIT }
-# The release download base: $env:D2RUST_RELEASE_BASE, else release-base.txt in the node folder.
-# There is no default; fetching stops until one is set.
-$ReleaseBase = ''
+if ($env:D2GAMMA_NODE_STOP_WAIT) { $StopWait = [int]$env:D2GAMMA_NODE_STOP_WAIT }
+$ReleaseBase = 'https://git.wyrd.games/WyrdGames/D2Gamma/releases/download'
 $ReleaseTag = 'server-'
 if (Test-Path -LiteralPath $ChannelFile) {
     foreach ($line in [IO.File]::ReadAllLines($ChannelFile)) {
@@ -77,8 +75,8 @@ if (Test-Path -LiteralPath $ChannelFile) {
         if ($line -match '^tag=(.*)$') { $ReleaseTag = $Matches[1].Trim() }
     }
 }
-if ($env:D2RUST_RELEASE_BASE) { $ReleaseBase = $env:D2RUST_RELEASE_BASE }
-$ReleaseNamespace = 'd2rust-release'
+if ($env:D2GAMMA_RELEASE_BASE) { $ReleaseBase = $env:D2GAMMA_RELEASE_BASE }
+$ReleaseNamespace = 'd2gamma-release'
 
 function Say([string]$m) { Write-Output $m }
 function Die([string]$m) { [Console]::Error.WriteLine("node-ctl: $m"); exit 1 }
@@ -94,7 +92,7 @@ function Remove-IfThere([string]$p) {
 }
 function Test-Version([string]$v) { return $v -match '^[0-9][0-9.]*$' }
 
-# A value of d2rust-node.cfg (`key = value  # comment`), or $default.
+# A value of d2gamma-node.cfg (`key = value  # comment`), or $default.
 function Get-CfgValue([string]$key, [string]$default) {
     if (Test-Path -LiteralPath $Cfg) {
         foreach ($line in [IO.File]::ReadAllLines($Cfg)) {
@@ -115,7 +113,7 @@ function Get-NodeId {
     if ($id) { return $id }
     return (Split-Path -Leaf $NodeHome)
 }
-function Get-TaskName { return "D2RUST game server $(Get-NodeId)" }
+function Get-TaskName { return "D2Gamma game server $(Get-NodeId)" }
 function Get-Task {
     return Get-ScheduledTask -TaskName (Get-TaskName) -ErrorAction SilentlyContinue
 }
@@ -155,7 +153,7 @@ function Get-SshKeygen {
     Die "fetch needs ssh-keygen (Windows' OpenSSH client: Settings > System > Optional features) to check the signature"
 }
 
-# The version an exe says it is (`d2rust-node.exe --version`: `d2rust-node V`).
+# The version an exe says it is (`d2gamma-node.exe --version`: `d2gamma-node V`).
 function Get-ExeVersion([string]$exe) {
     $r = Invoke-Hidden $exe '--version' $null
     if ($r.Code -ne 0) { return '' }
@@ -193,11 +191,9 @@ function Test-Healthy([string]$want, [long]$since, [int]$wait) {
 
 # --- fetch -------------------------------------------------------------------------------------------
 
-# Downloads file $name of release $ver to $dest: from the release downloads (with release.token when there is one),
+# Downloads file $name of release $ver to $dest: from the forge (with release.token when there is one),
 # or, for a test, from a folder ($ReleaseBase\server-<ver>\<name>).
 function Get-ReleaseFile([string]$ver, [string]$name, [string]$dest) {
-    if (-not $ReleaseBase) { $ReleaseBase = Read-Text (Join-Path $NodeHome 'release-base.txt') }
-    if (-not $ReleaseBase) { Die "no release download base: set D2RUST_RELEASE_BASE or write it into release-base.txt" }
     if ($ReleaseBase -match '^https?://') {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         $h = @{}
@@ -211,7 +207,7 @@ function Get-ReleaseFile([string]$ver, [string]$name, [string]$dest) {
 
 # Downloads release server-<ver> into downloads\<ver> and checks it: the signature of SHA256SUMS.windows
 # first (nothing of the package is read before it checks out), the zip's sum, its version.json. The
-# checked package is downloads\<ver>\d2rust-node-<ver>; anything that fails leaves nothing behind.
+# checked package is downloads\<ver>\d2gamma-node-<ver>; anything that fails leaves nothing behind.
 function Invoke-Stage([string]$ver) {
     if (-not (Test-Path -LiteralPath $Signers) -or (Get-Item -LiteralPath $Signers).Length -eq 0) {
         Die "no $Signers`: the admin adds the release key once (tools/server/README.md)"
@@ -422,7 +418,7 @@ function Test-Admin {
     return $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-# The folder's d2rust-node.exe becomes bin\d2rust-node-<version>.exe and the current version (it is
+# The folder's d2gamma-node.exe becomes bin\d2gamma-node-<version>.exe and the current version (it is
 # copied: a game server running from it now keeps running).
 function Add-FolderExe {
     if (Get-Current) { return }
@@ -476,14 +472,14 @@ function Invoke-Setup([string[]]$setupArgs) {
     $o = Read-SetupArgs $setupArgs
     Set-ProgramAndChannel $o
     $id = $o.id
-    if (-not (Test-Path -LiteralPath $Cfg)) { Die "no $Cfg`: write it first (d2rust-node.cfg.example)" }
+    if (-not (Test-Path -LiteralPath $Cfg)) { Die "no $Cfg`: write it first (d2gamma-node.cfg.example)" }
     if ($id) { Write-Text $IdFile $id }
     New-Item -ItemType Directory -Force -Path $Bin, $Run, $Downloads, $Logs | Out-Null
     Add-FolderExe
     # The rule is for the port, not the program: every version runs from its own bin\ file.
     $listen = Get-CfgValue 'listen' '0.0.0.0:6113'
     $port = ($listen -split ':')[-1]
-    $rule = "D2RUST game server $(Get-NodeId) (UDP $port)"
+    $rule = "D2Gamma game server $(Get-NodeId) (UDP $port)"
     if (-not (Get-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue)) {
         New-NetFirewallRule -DisplayName $rule -Direction Inbound -Protocol UDP -LocalPort $port -Action Allow | Out-Null
         Say "firewall: $rule"
@@ -497,7 +493,7 @@ function Invoke-Setup([string[]]$setupArgs) {
         -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -Hidden `
         -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
     Register-ScheduledTask -TaskName (Get-TaskName) -Action $action -Trigger $trigger -Principal $principal `
-        -Settings $settings -Description "D2RUST game server in $NodeHome (node-ctl.ps1)" -Force | Out-Null
+        -Settings $settings -Description "D2Gamma game server in $NodeHome (node-ctl.ps1)" -Force | Out-Null
     Say "task: $(Get-TaskName) (at boot, whether logged on or not, hidden)"
     Say "next: stop a game server you started by hand from this folder, then: node-ctl.ps1 start"
 }
@@ -593,7 +589,7 @@ function Invoke-Selftest {
         while ((Get-Date) -lt $until) { if (& $cond) { return $true }; Start-Sleep -Milliseconds 250 }
         return [bool](& $cond)
     }
-    # A fake d2rust-node.exe: says its version, writes status.json if healthy, stops on run\stop, and
+    # A fake d2gamma-node.exe: says its version, writes status.json if healthy, stops on run\stop, and
     # on run\fake-swap (standing in for the main server's restart) writes run\swap and exits 75.
     function New-FakeExe([string]$v, [bool]$healthy, [string]$out) {
         $cls = 'Fake' + ($v -replace '\.', '_')
@@ -604,7 +600,7 @@ using System; using System.IO; using System.Threading;
 public static class $cls {
     static bool Healthy = $h;
     public static int Main(string[] a) {
-        if (a.Length > 0 && a[0] == "--version") { Console.WriteLine("d2rust-node $v"); return 0; }
+        if (a.Length > 0 && a[0] == "--version") { Console.WriteLine("d2gamma-node $v"); return 0; }
         Directory.CreateDirectory("run"); Directory.CreateDirectory("logs");
         File.AppendAllText(Path.Combine("logs", "fake.log"), "$v started\n");
         while (true) {
@@ -653,11 +649,11 @@ public static class $cls {
         return Invoke-Hidden $ps "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ctl`" $q" $null
     }
     $sup = $null
-    $saved = @{ base = $env:D2RUST_RELEASE_BASE; wait = $env:D2RUST_SERVER_START_WAIT; home = $env:D2RUST_NODE_HOME }
+    $saved = @{ base = $env:D2GAMMA_RELEASE_BASE; wait = $env:D2GAMMA_SERVER_START_WAIT; home = $env:D2GAMMA_NODE_HOME }
     try {
-        $env:D2RUST_RELEASE_BASE = $rel
-        $env:D2RUST_SERVER_START_WAIT = '6'
-        $env:D2RUST_NODE_HOME = ''
+        $env:D2GAMMA_RELEASE_BASE = $rel
+        $env:D2GAMMA_SERVER_START_WAIT = '6'
+        $env:D2GAMMA_NODE_HOME = ''
         Copy-Item -LiteralPath $Self -Destination $ctl
         [IO.File]::WriteAllText((Join-Path $H "$Program.cfg"), "logs = logs`n")
         $key = Join-Path $T 'relkey'
@@ -712,7 +708,7 @@ public static class $cls {
         $mhash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $md 'tiny-node-5.0.0-windows-x86_64.zip')).Hash.ToLowerInvariant()
         [IO.File]::WriteAllText((Join-Path $md 'SHA256SUMS.windows'), "$mhash  tiny-node-5.0.0-windows-x86_64.zip`n")
         & $sign $key (Join-Path $md 'SHA256SUMS.windows')
-        $env:D2RUST_RELEASE_BASE = ''
+        $env:D2GAMMA_RELEASE_BASE = ''
         $mrun = { param([string[]]$a)
             $q = ($a | ForEach-Object { "`"$_`"" }) -join ' '
             return Invoke-Hidden $ps "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$mctl`" $q" $null
@@ -721,9 +717,9 @@ public static class $cls {
         Check "a mod game's folder fetches its program from its own channel" ($r.Code -eq 0 -and (Test-Path (Join-Path $M 'downloads\5.0.0\tiny-node-5.0.0\tiny-node.exe')))
         $r = & $mrun @('fetch', '2.0.0')
         Check 'and never a D2Gamma release' ($r.Code -ne 0 -and $r.Err -match 'downloading')
-        $env:D2RUST_RELEASE_BASE = $rel
-        $o = Read-SetupArgs @('mxl-1', '--program', 'tiny-node', '--release', 'https://example.invalid/r', '--release-tag', 'tiny-node-')
-        Check 'setup reads its ID, program and channel' ($o.id -eq 'mxl-1' -and $o.program -eq 'tiny-node' -and $o.base -eq 'https://example.invalid/r' -and $o.tag -eq 'tiny-node-')
+        $env:D2GAMMA_RELEASE_BASE = $rel
+        $o = Read-SetupArgs @('eu-1', '--program', 'tiny-node', '--release', 'https://example.invalid/r', '--release-tag', 'tiny-node-')
+        Check 'setup reads its ID, program and channel' ($o.id -eq 'eu-1' -and $o.program -eq 'tiny-node' -and $o.base -eq 'https://example.invalid/r' -and $o.tag -eq 'tiny-node-')
         Check "D2Gamma's folder has no program or channel file" (-not (Test-Path (Join-Path $H 'program.txt')) -and -not (Test-Path (Join-Path $H 'channel.txt')))
 
         $psi = New-Object Diagnostics.ProcessStartInfo
@@ -774,9 +770,9 @@ public static class $cls {
         if ($sup -and -not $sup.HasExited) { Stop-Tree $sup.Id }
         $np = Get-PidProcess (Join-Path $H 'run\node.pid')
         if ($np -and $np.StartTime -ge $t0) { Stop-Tree $np.Id }
-        $env:D2RUST_RELEASE_BASE = $saved.base
-        $env:D2RUST_SERVER_START_WAIT = $saved.wait
-        $env:D2RUST_NODE_HOME = $saved.home
+        $env:D2GAMMA_RELEASE_BASE = $saved.base
+        $env:D2GAMMA_SERVER_START_WAIT = $saved.wait
+        $env:D2GAMMA_NODE_HOME = $saved.home
         Start-Sleep -Milliseconds 500
         Remove-Item -LiteralPath $T -Recurse -Force -ErrorAction SilentlyContinue
     }

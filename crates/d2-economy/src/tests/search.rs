@@ -384,7 +384,7 @@ fn search_keys_switch_and_limit() {
     let q = MarketQuery::default();
     assert_eq!(e.search(&hc, None, &q, 9000).unwrap().total, 0);
     assert_eq!(
-        e.search(&EconomyKey::new("pd2"), None, &q, 9000)
+        e.search(&EconomyKey::new("sample-mod"), None, &q, 9000)
             .unwrap_err()
             .refusal(),
         Some(Refusal::EconomyMismatch)

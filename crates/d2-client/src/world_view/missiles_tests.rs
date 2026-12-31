@@ -321,7 +321,7 @@ fn missiles_join_their_cell_and_overlays_their_host() {
     r.frame(&mut w, 11);
     // The player's camera, at the caster's cell centre.
     let at = moving_to_client(cell_centre((100, 100)).0, cell_centre((100, 100)).1);
-    let camera = Camera::new(FrameSize::D2RUST, OpenMode::NONE, at, (0, 0));
+    let camera = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, at, (0, 0));
     let grid = DrawGrid::of_camera(&camera);
     let ci = grid.cell(tile_of(at.x, at.y)).unwrap() as u32;
     let slot = |minor| {
@@ -417,7 +417,7 @@ fn flat_missiles_file_in_their_cells_shadow_list() {
     // A flat missile goes to its cell's shadow list (pass 5), after the
     // cell's entries; not into the unit list.
     let at = moving_to_client(cell_centre((100, 100)).0, cell_centre((100, 100)).1);
-    let camera = Camera::new(FrameSize::D2RUST, OpenMode::NONE, at, (0, 0));
+    let camera = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, at, (0, 0));
     let grid = DrawGrid::of_camera(&camera);
     let ci = grid.cell(tile_of(at.x, at.y)).unwrap() as u32;
     let draw = MissileDraw {
@@ -1120,7 +1120,7 @@ fn one_units_cast_and_hit_overlays_draw_newest_first() {
 }
 
 /// F5: a cast overlay's `AnimRate` is per base-rate tick, so its pass and
-/// its frames last the same real time at 25 Hz and at the game's 60 Hz,
+/// its frames last the same real time at 25 Hz and at 60 Hz,
 /// and a blood missile turns flat after the same time.
 #[test]
 fn cast_effects_play_in_real_time_at_every_rate() {

@@ -13,7 +13,7 @@
 //! 3. asks a [`CaptureWorld`] for what the recording must state beyond the camera: the client
 //!    world (units), their positions and offsets and the map tiles ([`ViewSource`]), the other
 //!    owners' hooks ([`WorldRules`]), the UI requests and the assets (frames, maps, palette). A
-//!    frame needs its draw log and its initial framebuffer; D2RUST does not yet read the draw
+//!    frame needs its draw log and its initial framebuffer; D2Gamma does not yet read the draw
 //!    log into these inputs, so [`NotRecorded`] stops there and names the first missing one
 //!    ([`NO_DRAW_LOG`], [`NO_INITIAL_FRAME`], [`RECORDER_GAP`]);
 //! 4. builds the frame with [`world_view::build`] through [`OriginalView`] and hands the draw
@@ -54,7 +54,7 @@ pub trait CaptureWorld {
     fn scene(&mut self, job: &SceneJob<'_>, camera: &Camera) -> WorldAnswer<'_>;
 }
 
-/// What a recorded frame lacks before D2RUST can draw it: a frame without a
+/// What a recorded frame lacks before D2Gamma can draw it: a frame without a
 /// draw log cannot be composed.
 pub const NO_DRAW_LOG: &str = "the frame has no draw log (\
      a frame without one cannot be composed; record with --draws-every 1, \
@@ -66,7 +66,7 @@ pub const NO_INITIAL_FRAME: &str = "no initial framebuffer (\
      the bottom 47 rows and unwritten pixels keep older content)";
 
 /// What stands between a `frames-raw-2` frame with a draw log and the
-/// D2RUST scene. The camera, level, act and draw calls are recorded; these
+/// D2Gamma scene. The camera, level, act and draw calls are recorded; these
 /// are not, or not yet read.
 pub const RECORDER_GAP: &str = "the draw log is recorded but not yet \
      turned into world-view inputs: \
@@ -102,8 +102,8 @@ pub fn recorded_camera(w: i32, h: i32, state: &State) -> Result<Camera, String> 
         width: w,
         height: h,
     };
-    if size != FrameSize::D2RUST {
-        return Err(format!("frame {w}x{h}: D2RUST draws 800x600 only"));
+    if size != FrameSize::D2GAMMA {
+        return Err(format!("frame {w}x{h}: D2Gamma draws 800x600 only"));
     }
     let player = state.player.as_ref().ok_or(
         "no player record: an in-game frame needs the local player (the camera follows it)",

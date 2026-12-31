@@ -1,4 +1,4 @@
-// D2RUST's own: what the world view hands the minimap widget.
+// D2Gamma's own: what the world view hands the minimap widget.
 //! The minimap's facts of a drawn frame (`ui::automap::minimap`): the local
 //! player's place, the open side panels, the automap's marker units and
 //! where the game's UI was drawn. Read-only: nothing here changes the frame.

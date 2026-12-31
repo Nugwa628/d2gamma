@@ -45,8 +45,7 @@ fn shader_validates_with_naga() {
         entries,
         [
             ("compose", [WORKGROUP, WORKGROUP, 1]),
-            ("to_rgba", [WORKGROUP, WORKGROUP, 1]),
-            ("to_layers", [WORKGROUP, WORKGROUP, 1])
+            ("to_rgba", [WORKGROUP, WORKGROUP, 1])
         ]
     );
     const { assert!(WORKGROUP * WORKGROUP <= 256, "default invocation limit") };
@@ -144,9 +143,7 @@ fn shader_bindings() {
             (0, 7, "palette"),
             (0, 8, "rgba"),
             (0, 9, "base"),
-            (0, 10, "layers"),
-            (0, 11, "world_rgba"),
-            (0, 12, "screen_rgba"),
+            (0, 10, "scene_indices"),
         ]
     );
 }
@@ -163,7 +160,7 @@ fn item_and_params_bytes_are_little_endian() {
         blend: 1,
         blend_base: 0xAABB_CCDD,
         light: [2, 0x0000_0300, 0x0403_0201, 0x0005_0006],
-        layer: pack::LAYER_SCREEN,
+        ui: 1,
     };
     let b = item.to_le_bytes();
     assert_eq!(&b[0..4], &[1, 0, 0, 0]);
@@ -244,7 +241,7 @@ fn pack_vector() {
             blend: pack::BLEND_OPAQUE,
             blend_base: 0,
             light: [0; 4],
-            layer: pack::LAYER_WORLD,
+            ui: 0,
         }
     );
     assert_eq!(p.items[1].area, [0; 4]);
@@ -348,148 +345,6 @@ fn emulated_shader_matches_cpu_on_all_cases() {
         let out = emulate(&packed, atlas.pages()).unwrap();
         let d = diff(&reference, &out, case.view.width, 1);
         assert_eq!(d.differing, 0, "{}: {d:?}", case.name);
-    }
-}
-
-/// The presentation layers never change the frame: with every other item
-/// on the screen layer, the frame's indices are still the CPU reference,
-/// and the world layer is the reference of the list without the screen
-/// items over the same base.
-#[test]
-fn layers_split_the_frame_without_changing_it() {
-    for case in cases() {
-        let reference = cpu(&case);
-        let (atlas, mut packed) = prepare(&case).unwrap();
-        // All on the world layer: the world layer is the frame.
-        let all_world = pack::emulate_layers(&packed, atlas.pages()).unwrap();
-        for (p, &r) in all_world.iter().zip(&reference) {
-            assert_eq!((p.index, p.world, p.screen), (r, r, false), "{}", case.name);
-        }
-        let screen = |i: usize| i % 2 == 1;
-        packed.set_screen_layer(screen);
-        let layers = pack::emulate_layers(&packed, atlas.pages()).unwrap();
-        let index: Vec<u8> = layers.iter().map(|p| p.index).collect();
-        assert_eq!(index, reference, "{}: the frame is unchanged", case.name);
-        let mut world_case = case.clone();
-        world_case.items = case
-            .items
-            .iter()
-            .enumerate()
-            .filter(|&(i, _)| !screen(i))
-            .map(|(_, it)| *it)
-            .collect();
-        let world_ref = cpu(&world_case);
-        let world: Vec<u8> = layers.iter().map(|p| p.world).collect();
-        assert_eq!(world, world_ref, "{}: world layer", case.name);
-        // Recombining the presentation layers must reproduce every pixel,
-        // including world items blended over screen items.
-        for (p, &r) in layers.iter().zip(&reference) {
-            assert_eq!(if p.screen { p.index } else { p.world }, r, "{}", case.name);
-        }
-    }
-}
-
-/// A room's translucent foreground wall must preserve the player in both
-/// tick frames and the layers shown between ticks, standing or walking along it.
-#[test]
-fn translucent_wall_keeps_the_player_in_presentation_layers() {
-    use crate::scene::{BlendOp, FrameId};
-
-    let mut case = case_named("vector-opaque");
-    case.view = Rect::new(0, 0, 12, 8);
-    case.base = None;
-    case.plan = scene::FramePlan::NONE;
-    case.maps = MapTable::new();
-    let mut table = Box::new([[0u8; 256]; 256]);
-    for (a, row) in table.iter_mut().enumerate() {
-        for (b, value) in row.iter_mut().enumerate() {
-            *value = ((a + b) / 2) as u8;
-        }
-    }
-    let blend = case.maps.push_table(&table);
-    case.frames = [
-        (12, 8, 11),
-        (1, 2, 201),
-        (12, 3, 99),
-        (12, 1, 55),
-        (1, 1, 241),
-    ]
-    .into_iter()
-    .map(|(width, height, index)| FrameImage {
-        width,
-        height,
-        pixels: vec![index; (width * height) as usize],
-    })
-    .collect();
-    for op in [BlendOp::IndexTable(blend), BlendOp::IndexTableSrcRow(blend)] {
-        for with_ui in [false, true] {
-            let mut visible = Vec::new();
-            // Stand for twelve frames, then walk along the same wall.
-            for frame in 0..24 {
-                let x = if frame < 12 { 2 } else { frame - 12 };
-                case.items = vec![
-                    DrawItem::new(FrameId(0), 0, 0),
-                    DrawItem::new(FrameId(1), x, 4),
-                    DrawItem::new(FrameId(2), 0, 4),
-                    DrawItem::new(FrameId(3), 0, 5),
-                ];
-                case.items[2].blend = op;
-                if with_ui {
-                    // An opaque UI pixel must not erase the scene's dependency
-                    // on the player when the native UI pass omits that UI pixel.
-                    case.items.insert(2, DrawItem::new(FrameId(4), x, 4));
-                }
-                for item in &mut case.items {
-                    item.clip = case.view;
-                }
-                let (atlas, mut packed) = prepare(&case).unwrap();
-                packed.set_layers(|i| match i {
-                    1 => pack::LAYER_SCREEN,
-                    2 if with_ui => pack::LAYER_UI,
-                    _ => pack::LAYER_WORLD,
-                });
-                let layers = pack::emulate_layers(&packed, atlas.pages()).unwrap();
-                let reference = cpu(&case);
-                let at = 4 * 12 + x as usize;
-                assert_ne!(layers[at].scene, layers[at].world);
-                visible.push(layers[at].on_screen_layer(true));
-                for (p, &r) in layers.iter().zip(&reference) {
-                    assert_eq!(p.index, r, "tick frame unchanged");
-                    for native_ui in [false, true] {
-                        let presented = if p.on_screen_layer(native_ui) {
-                            p.shown(native_ui)
-                        } else {
-                            p.world
-                        };
-                        assert_eq!(presented, p.shown(native_ui), "frame {frame}");
-                    }
-                }
-                assert!(layers[60..72].iter().all(|p| !p.screen && !p.scene_screen));
-                assert!(
-                    layers[60..72].iter().all(|p| p.world == 55),
-                    "roof stays solid"
-                );
-            }
-            assert!(visible.into_iter().all(|v| v), "player never flickers");
-        }
-    }
-}
-
-/// One screen item drawn last marks exactly the pixels it drew.
-#[test]
-fn the_screen_layer_marks_the_pixels_it_wrote_last() {
-    let case = case_named("vector-opaque");
-    let (atlas, mut packed) = prepare(&case).unwrap();
-    let last = packed.items.len() - 1;
-    packed.set_screen_layer(|i| i == last);
-    let layers = pack::emulate_layers(&packed, atlas.pages()).unwrap();
-    let mut only_last = case.clone();
-    only_last.items = vec![case.items[last]];
-    only_last.base = None;
-    only_last.plan = scene::FramePlan::NONE;
-    let drawn = cpu(&only_last);
-    for (p, &d) in layers.iter().zip(&drawn) {
-        assert_eq!(p.screen, d != 0);
     }
 }
 
@@ -789,34 +644,36 @@ fn gpu_perturb_reports_exactly_n() {
     }
 }
 
-/// Local, needs a GPU: the layer outputs equal the emulated layers through
-/// the palette, with every other item on the screen layer.
-/// `cargo test -p d2-client --lib gpu_compositor::tests::gpu_layers_match_emulation -- --ignored --nocapture`
+/// Local, needs a GPU: the presented image with the native UI pass on is
+/// the emulated scene through the palette, and the frame is unchanged.
+/// `cargo test -p d2-client --lib gpu_compositor::tests::gpu_scene_matches_emulation -- --ignored --nocapture`
 #[test]
 #[ignore = "needs a GPU"]
-fn gpu_layers_match_emulation() {
+fn gpu_scene_matches_emulation() {
     let gpu = gpu();
     for case in cases() {
         let (atlas, mut packed) = prepare(&case).unwrap();
-        packed.set_screen_layer(|i| i % 2 == 1);
-        let (rgba, world, screen) = gpu
-            .compose_layers(&packed, atlas.pages(), &case.palette)
+        packed.set_ui(|i| i % 2 == 1);
+        packed.params.native_ui = 1;
+        let (indices, rgba) = gpu
+            .compose_rgba(&packed, atlas.pages(), &case.palette)
             .unwrap();
-        let layers = pack::emulate_layers(&packed, atlas.pages()).unwrap();
-        let colour = |i: u8| {
+        let want = pack::emulate_scene(&packed, atlas.pages()).unwrap();
+        let frame: Vec<u8> = want.iter().map(|p| p.index).collect();
+        assert_eq!(indices, frame, "{}", case.name);
+        let scene = want.iter().map(|p| p.scene);
+        assert_eq!(rgba, colours(&case, scene), "{}", case.name);
+    }
+}
+
+/// Indices as RGBA8 bytes through the case's palette.
+fn colours(case: &Case, indices: impl Iterator<Item = u8>) -> Vec<u8> {
+    indices
+        .flat_map(|i| {
             let c = case.palette.colors[usize::from(i)];
             [c.r, c.g, c.b, 255]
-        };
-        let want_rgba: Vec<u8> = layers.iter().flat_map(|p| colour(p.index)).collect();
-        let want_world: Vec<u8> = layers.iter().flat_map(|p| colour(p.world)).collect();
-        let want_screen: Vec<u8> = layers
-            .iter()
-            .flat_map(|p| if p.screen { colour(p.index) } else { [0; 4] })
-            .collect();
-        assert_eq!(rgba, want_rgba, "{}", case.name);
-        assert_eq!(world, want_world, "{}", case.name);
-        assert_eq!(screen, want_screen, "{}", case.name);
-    }
+        })
+        .collect()
 }
 
 /// The case's items with every third one moved by `(3, -2)`, as the
@@ -867,41 +724,29 @@ fn a_draw_list_over_another_view_is_refused() {
         .is_err());
 }
 
-/// Local, needs a GPU: the layers of a moved draw list composed over the
-/// tick frame's upload equal the emulation of a whole frame of those
-/// items over the same base.
-/// `cargo test -p d2-client --lib gpu_compositor::tests::gpu_layers_over_a_frame_match_emulation -- --ignored --nocapture`
+/// Local, needs a GPU: a moved draw list composed over the tick frame's
+/// upload equals the emulation of a whole frame of those items over the
+/// same base.
+/// `cargo test -p d2-client --lib gpu_compositor::tests::gpu_list_over_a_frame_matches_emulation -- --ignored --nocapture`
 #[test]
 #[ignore = "needs a GPU"]
-fn gpu_layers_over_a_frame_match_emulation() {
+fn gpu_list_over_a_frame_matches_emulation() {
     let gpu = gpu();
     for case in cases() {
         let (atlas, frame) = prepare(&case).unwrap();
         let items = moved(&case);
         let bins = scene::bin(&items, &case.frames, &case.maps, case.view).unwrap();
-        let mut list = frame
+        let list = frame
             .with_items(&items, &bins, &case.frames, &atlas.slots)
             .unwrap();
-        list.set_screen_layer(|i| i % 2 == 1);
-        let (world, screen, _) = gpu
-            .layers_over(&frame, &list, atlas.pages(), &case.palette)
+        let (rgba, _) = gpu
+            .compose_over(&frame, &list, atlas.pages(), &case.palette)
             .unwrap();
         let mut whole = case.clone();
         whole.items = items;
-        let (_, mut want) = prepare(&whole).unwrap();
-        want.set_screen_layer(|i| i % 2 == 1);
-        let layers = pack::emulate_layers(&want, atlas.pages()).unwrap();
-        let colour = |i: u8| {
-            let c = case.palette.colors[usize::from(i)];
-            [c.r, c.g, c.b, 255]
-        };
-        let want_world: Vec<u8> = layers.iter().flat_map(|p| colour(p.world)).collect();
-        let want_screen: Vec<u8> = layers
-            .iter()
-            .flat_map(|p| if p.screen { colour(p.index) } else { [0; 4] })
-            .collect();
-        assert_eq!(world, want_world, "{}", case.name);
-        assert_eq!(screen, want_screen, "{}", case.name);
+        let (_, want) = prepare(&whole).unwrap();
+        let want = emulate(&want, atlas.pages()).unwrap();
+        assert_eq!(rgba, colours(&case, want.into_iter()), "{}", case.name);
     }
 }
 
@@ -980,235 +825,101 @@ fn gpu_frame_over_the_gpu_base_matches_the_read_back_base() {
 }
 
 /// Local, needs a GPU: the cost of one display frame between ticks, on
-/// every adapter: a busy 16:9 game frame (1068x600, 3000 items), its
-/// draw list repacked on the CPU and composed into the two layers on the
-/// GPU (submitted and waited for, so an upper bound). The compose is at
+/// every adapter, the software one included: a busy 16:9 game frame
+/// (1068x600) of the items in view, and the same with the 64 px margin a
+/// sliding camera needs. Each is moved and packed on the CPU and composed on
+/// the GPU (submitted and waited for, so an upper bound). The compose is at
 /// the game frame's size: the screen resolution does not enter it.
-/// `cargo test --release -p d2-client --lib gpu_compositor::tests::gpu_motion_compose_cost -- --ignored --nocapture`
+/// `cargo test -p d2-client --lib gpu_compositor::tests::gpu_motion_compose_cost -- --ignored --nocapture`
 #[test]
 #[ignore = "needs a GPU"]
 fn gpu_motion_compose_cost() {
-    let case = harness::stress("motion-cost", 11, 3000, scene::Rect::new(0, 0, 1068, 600));
+    use crate::world_view::unit_motion::moved;
+    use std::time::{Duration, Instant};
+    const MARGIN: i32 = crate::world_view::smooth::SNAP_PX;
+    let view = scene::Rect::new(0, 0, 1068, 600);
+    let around = scene::Rect::new(
+        0,
+        0,
+        view.width + 2 * MARGIN as u32,
+        view.height + 2 * MARGIN as u32,
+    );
+    let mut case = harness::stress("motion-cost", 11, 4200, around);
+    (case.view, case.base, case.plan) = (view, None, scene::FramePlan::NONE);
+    for it in &mut case.items {
+        it.x -= MARGIN;
+        it.y -= MARGIN;
+        it.clip = view;
+        it.shade = crate::scene::ShadeChain::new(it.shade.maps()).unwrap();
+    }
     let (atlas, frame) = prepare(&case).unwrap();
+    let in_view: Vec<DrawItem> = case
+        .items
+        .iter()
+        .filter(|i| {
+            let f = &case.frames[i.frame.0 as usize];
+            scene::Rect::new(i.x, i.y, f.width, f.height)
+                .intersect(&view)
+                .is_some()
+        })
+        .copied()
+        .collect();
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let adapters = bevy::tasks::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
     for adapter in adapters {
         let info = adapter.get_info();
-        if info.device_type == wgpu::DeviceType::Cpu {
-            continue;
-        }
         let Ok((device, queue)) =
             bevy::tasks::block_on(adapter.request_device(&Default::default()))
         else {
             continue;
         };
         let gpu = Gpu::from_device(device, queue);
-        let runs = 200;
-        let (mut cpu, mut gpu_time) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
-        let mut gpu_min = std::time::Duration::MAX;
-        for n in 0..runs + 10 {
-            let start = std::time::Instant::now();
-            let mut items = case.items.clone();
-            for it in items.iter_mut().step_by(10) {
-                it.x += 1 + n % 5;
-            }
-            let bins = scene::bin(&items, &case.frames, &case.maps, case.view).unwrap();
-            let mut list = frame
-                .with_items(&items, &bins, &case.frames, &atlas.slots)
-                .unwrap();
-            list.set_screen_layer(|i| i % 50 == 0);
-            let packed_in = start.elapsed();
-            let (_, _, took) = gpu
-                .layers_over(&frame, &list, atlas.pages(), &case.palette)
-                .unwrap();
-            if n >= 10 {
-                cpu += packed_in;
-                gpu_time += took;
-                gpu_min = gpu_min.min(took);
-            }
-        }
-        let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0 / f64::from(runs);
-        println!(
-            "{} ({:?}, {:?}): CPU repack {:.3} ms, GPU compose {:.3} ms (min {:.3} ms) per display frame",
-            info.name,
-            info.backend,
-            info.device_type,
-            ms(cpu),
-            ms(gpu_time),
-            gpu_min.as_secs_f64() * 1000.0,
-        );
-    }
-}
-
-/// Local, needs a GPU: the cost of presenting a display frame between
-/// ticks at 2160p, on every adapter: the world and the screen layer
-/// (1068x600 each) drawn over a 3840x2160 target, one full-screen
-/// triangle each, sharp-bilinear sampled and blended (submitted and
-/// waited for, so an upper bound). With the compose cost
-/// ([`gpu_motion_compose_cost`]) this is all a display frame adds.
-/// `cargo test --release -p d2-client --lib gpu_compositor::tests::gpu_present_cost_2160p -- --ignored --nocapture`
-#[test]
-#[ignore = "needs a GPU"]
-fn gpu_present_cost_2160p() {
-    const SHADER: &str = r"
-@group(0) @binding(0) var layer: texture_2d<f32>;
-@group(0) @binding(1) var smp: sampler;
-
-struct Out { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
-
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> Out {
-    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    var o: Out;
-    o.pos = vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
-    o.uv = vec2<f32>(p.x, 1.0 - p.y);
-    return o;
-}
-
-@fragment
-fn fs(o: Out) -> @location(0) vec4<f32> {
-    let size = vec2<f32>(textureDimensions(layer));
-    let texel = o.uv * size;
-    let scale = 3.6;
-    let cell = floor(texel - 0.5) + 0.5;
-    let f = clamp((texel - 0.5 - floor(texel - 0.5)) * scale - (scale - 1.0) * 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
-    return textureSample(layer, smp, (cell + f) / size);
-}
-";
-    let (w, h) = (3840u32, 2160u32);
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let adapters = bevy::tasks::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
-    for adapter in adapters {
-        let info = adapter.get_info();
-        if info.device_type == wgpu::DeviceType::Cpu {
-            continue;
-        }
-        let Ok((device, queue)) =
-            bevy::tasks::block_on(adapter.request_device(&Default::default()))
-        else {
-            continue;
-        };
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("present cost"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
-        let format = wgpu::TextureFormat::Rgba8Unorm;
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("present cost"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let texture = |width, height, usage| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: None,
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage,
-                view_formats: &[],
-            })
-        };
-        let target = texture(w, h, wgpu::TextureUsages::RENDER_ATTACHMENT);
-        let target_view = target.create_view(&Default::default());
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
-        let groups: Vec<wgpu::BindGroup> = (0..2)
-            .map(|_| {
-                let layer = texture(1068, 600, wgpu::TextureUsages::TEXTURE_BINDING);
-                let view = layer.create_view(&Default::default());
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: None,
-                    layout: &pipeline.get_bind_group_layout(0),
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Sampler(&sampler),
-                        },
-                    ],
-                })
-            })
-            .collect();
-        let runs = 200;
-        let (mut total, mut min) = (std::time::Duration::ZERO, std::time::Duration::MAX);
-        for n in 0..runs + 10 {
-            let start = std::time::Instant::now();
-            let mut encoder = device.create_command_encoder(&Default::default());
-            {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: None,
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &target_view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-                pass.set_pipeline(&pipeline);
-                for g in &groups {
-                    pass.set_bind_group(0, g, &[]);
-                    pass.draw(0..3, 0..1);
+        for (name, list, slide) in [
+            ("in view", &in_view, false),
+            ("with margin", &case.items, true),
+        ] {
+            let (mut cpu, mut compose) = (Vec::new(), Vec::new());
+            for n in 0..60 {
+                let start = Instant::now();
+                // The list with the margin slides: what stays off the frame drops out.
+                let mut items: Vec<DrawItem> = if slide {
+                    let d = bevy::math::IVec2::new(n % 7 - 3, n % 5 - 2);
+                    let place = |i: &DrawItem| {
+                        let f = &case.frames[i.frame.0 as usize];
+                        moved(i, (f.width, f.height), d, view, view)
+                    };
+                    list.iter().filter_map(place).collect()
+                } else {
+                    list.clone()
+                };
+                for it in items.iter_mut().step_by(10) {
+                    it.x += 1 + n % 5;
                 }
+                let bins = scene::bin(&items, &case.frames, &case.maps, case.view).unwrap();
+                let list = frame
+                    .with_items(&items, &bins, &case.frames, &atlas.slots)
+                    .unwrap();
+                cpu.push(start.elapsed());
+                let (_, took) = gpu
+                    .compose_over(&frame, &list, atlas.pages(), &case.palette)
+                    .unwrap();
+                compose.push(took);
             }
-            queue.submit([encoder.finish()]);
-            device
-                .poll(wgpu::PollType::wait_indefinitely())
-                .expect("poll");
-            let took = start.elapsed();
-            if n >= 10 {
-                total += took;
-                min = min.min(took);
-            }
+            let median = |mut v: Vec<Duration>| {
+                v.sort();
+                v[v.len() / 2].as_secs_f64() * 1000.0
+            };
+            println!(
+                "{} ({:?}, {:?}), {} items {name}: CPU pack {:.3} ms, compose {:.3} ms",
+                info.name,
+                info.backend,
+                info.device_type,
+                list.len(),
+                median(cpu),
+                median(compose),
+            );
         }
-        println!(
-            "{} ({:?}, {:?}): 2160p layer present {:.3} ms (min {:.3} ms) per display frame",
-            info.name,
-            info.backend,
-            info.device_type,
-            total.as_secs_f64() * 1000.0 / f64::from(runs),
-            min.as_secs_f64() * 1000.0,
-        );
     }
 }
 
@@ -1244,4 +955,710 @@ fn only_changed_pages_are_written() {
     assert_eq!(device::changed_pages(&held, &next), [1, 2]);
     // An empty array writes every page.
     assert_eq!(device::changed_pages(&[], &next), [0, 1, 2]);
+}
+
+fn make_patch(
+    page: u32,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    seed: u8,
+) -> crate::frames::atlas::AtlasPatch {
+    let pixels: Vec<u8> = (0..(w * h) as usize)
+        .map(|i| (((i as u8).wrapping_add(seed)) % 254) + 1)
+        .collect();
+    crate::frames::atlas::AtlasPatch {
+        slot: AtlasSlot { page, x, y, w, h },
+        pixels: std::sync::Arc::from(pixels),
+    }
+}
+
+fn apply_patch_cpu(page_pixels: &mut [u8], patch: &crate::frames::atlas::AtlasPatch) {
+    let s = patch.slot;
+    if s.is_empty() {
+        return;
+    }
+    let page_size = crate::frames::PAGE_SIZE as usize;
+    for row in 0..s.h as usize {
+        let src = row * s.w as usize;
+        let dst = (s.y as usize + row) * page_size + s.x as usize;
+        page_pixels[dst..dst + s.w as usize]
+            .copy_from_slice(&patch.pixels[src..src + s.w as usize]);
+    }
+}
+
+fn read_atlas_layer(gpu: &Gpu, texture: &wgpu::Texture, layer: u32) -> Vec<u8> {
+    let page_size = crate::frames::PAGE_SIZE;
+    let size = u64::from(page_size) * u64::from(page_size);
+    let staging = gpu.device().create_buffer(&wgpu::BufferDescriptor {
+        label: Some("atlas readback"),
+        size,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut encoder = gpu.device().create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: 0,
+                y: 0,
+                z: layer,
+            },
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &staging,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(page_size),
+                rows_per_image: Some(page_size),
+            },
+        },
+        wgpu::Extent3d {
+            width: page_size,
+            height: page_size,
+            depth_or_array_layers: 1,
+        },
+    );
+    gpu.queue().submit([encoder.finish()]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    staging.map_async(wgpu::MapMode::Read, .., move |r| {
+        let _ = tx.send(r);
+    });
+    gpu.device()
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("poll");
+    rx.recv().expect("recv").expect("map");
+    let bytes = staging.get_mapped_range(..).to_vec();
+    staging.unmap();
+    bytes
+}
+
+#[test]
+fn patch_staging_packs_aligned_rows_and_skips_empty_and_old() {
+    use crate::frames::atlas::{AtlasBatch, AtlasPatch};
+    use std::sync::Arc;
+
+    let old = AtlasBatch {
+        version: 1,
+        patches: Arc::from([make_patch(0, 1, 1, 3, 5, 10)]),
+    };
+    let p1 = make_patch(0, 1, 1, 1, 1, 1);
+    let p2 = make_patch(0, 4, 1, 3, 5, 20);
+    let p3 = make_patch(0, 10, 1, 17, 13, 40);
+    let p4 = make_patch(1, 1, 1, 257, 3, 60);
+    let empty = AtlasPatch {
+        slot: AtlasSlot::EMPTY,
+        pixels: Arc::from([]),
+    };
+    let next = AtlasBatch {
+        version: 2,
+        patches: Arc::from([p1.clone(), empty, p2.clone(), p3.clone(), p4.clone()]),
+    };
+
+    let (bytes, copies) = device::pack_patch_staging(&[old, next], 1);
+    assert_eq!(copies.len(), 4);
+    assert_eq!(
+        copies.iter().map(|c| c.stride).collect::<Vec<_>>(),
+        [256, 256, 256, 512]
+    );
+    assert_eq!(
+        copies.iter().map(|c| c.offset).collect::<Vec<_>>(),
+        [0, 256, 256 + 5 * 256, 256 + 5 * 256 + 13 * 256]
+    );
+    assert_eq!(bytes.len(), 256 + 5 * 256 + 13 * 256 + 3 * 512);
+
+    for (copy, patch) in copies.iter().zip([p1, p2, p3, p4]) {
+        assert_eq!(copy.slot, patch.slot);
+        let w = patch.slot.w as usize;
+        let h = patch.slot.h as usize;
+        let stride = copy.stride as usize;
+        for row in 0..h {
+            let start = copy.offset as usize + row * stride;
+            assert_eq!(
+                &bytes[start..start + w],
+                &patch.pixels[row * w..(row + 1) * w]
+            );
+            assert!(bytes[start + w..start + stride].iter().all(|&b| b == 0));
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn gpu_sync_atlas_patches_odd_widths_match_full_upload() {
+    use crate::frames::atlas::{AtlasBatch, AtlasPage, AtlasPatch, AtlasSync};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+
+    let gpu = gpu();
+    let p1 = make_patch(0, 1, 1, 1, 1, 3);
+    let p2 = make_patch(0, 4, 1, 3, 5, 17);
+    let p3 = make_patch(0, 10, 1, 17, 13, 39);
+    let p4 = make_patch(0, 30, 1, 257, 3, 81);
+    let empty = AtlasPatch {
+        slot: AtlasSlot::EMPTY,
+        pixels: Arc::from([]),
+    };
+
+    let b1 = AtlasBatch {
+        version: 1,
+        patches: Arc::from([p1.clone(), empty, p2.clone()]),
+    };
+    let b2 = AtlasBatch {
+        version: 2,
+        patches: Arc::from([p3.clone(), p4.clone()]),
+    };
+    let acked = Arc::new(AtomicU64::new(0));
+    let mut resident = None;
+
+    let sync1 = AtlasSync {
+        epoch: 1,
+        pages: 1,
+        base_version: 0,
+        version: 1,
+        batches: Arc::from([b1.clone()]),
+        acked: Arc::clone(&acked),
+    };
+    let mut encoder = gpu.device().create_command_encoder(&Default::default());
+    assert_eq!(
+        gpu.sync_atlas_patches(&mut resident, &mut encoder, &sync1),
+        2
+    );
+    gpu.queue().submit([encoder.finish()]);
+    assert_eq!(acked.load(Ordering::Acquire), 1);
+
+    let sync2 = AtlasSync {
+        epoch: 1,
+        pages: 1,
+        base_version: 0,
+        version: 2,
+        batches: Arc::from([b1, b2]),
+        acked: Arc::clone(&acked),
+    };
+    let mut encoder = gpu.device().create_command_encoder(&Default::default());
+    assert_eq!(
+        gpu.sync_atlas_patches(&mut resident, &mut encoder, &sync2),
+        2
+    );
+    gpu.queue().submit([encoder.finish()]);
+    assert_eq!(acked.load(Ordering::Acquire), 2);
+
+    let page_bytes = (crate::frames::PAGE_SIZE * crate::frames::PAGE_SIZE) as usize;
+    let mut cpu_page = AtlasPage {
+        pixels: vec![0; page_bytes],
+        dirty: false,
+        generation: 0,
+    };
+    for patch in [&p1, &p2, &p3, &p4] {
+        apply_patch_cpu(&mut cpu_page.pixels, patch);
+    }
+
+    let full_tex = gpu.upload_atlas(&[cpu_page.clone()]);
+    let mut legacy = None;
+    gpu.sync_atlas(&mut legacy, &[Arc::new(cpu_page.clone())]);
+
+    let got_patches = read_atlas_layer(&gpu, resident.as_ref().unwrap().texture(), 0);
+    let got_upload = read_atlas_layer(&gpu, &full_tex, 0);
+    let got_legacy = read_atlas_layer(&gpu, legacy.as_ref().unwrap().texture(), 0);
+    assert_eq!(got_patches, cpu_page.pixels);
+    assert_eq!(got_upload, cpu_page.pixels);
+    assert_eq!(got_legacy, cpu_page.pixels);
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn gpu_sync_atlas_patches_array_grow_preserves_old_and_applies_new() {
+    use crate::frames::atlas::{AtlasBatch, AtlasSync};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+
+    let gpu = gpu();
+    let acked = Arc::new(AtomicU64::new(0));
+    let mut resident = None;
+
+    let old_a = make_patch(0, 1, 1, 17, 13, 5);
+    let old_b = make_patch(0, 40, 20, 257, 3, 29);
+    let b1 = AtlasBatch {
+        version: 1,
+        patches: Arc::from([old_a.clone(), old_b.clone()]),
+    };
+    let sync1 = AtlasSync {
+        epoch: 1,
+        pages: 1,
+        base_version: 0,
+        version: 1,
+        batches: Arc::from([b1.clone()]),
+        acked: Arc::clone(&acked),
+    };
+    let mut encoder = gpu.device().create_command_encoder(&Default::default());
+    assert_eq!(
+        gpu.sync_atlas_patches(&mut resident, &mut encoder, &sync1),
+        2
+    );
+    gpu.queue().submit([encoder.finish()]);
+    assert_eq!(resident.as_ref().unwrap().pages(), 1);
+
+    // 6 pages exceeds atlas_layers(1, limit) == 5, forcing a texture array grow.
+    let new_layer0 = make_patch(0, 100, 100, 3, 5, 73);
+    let overwrite_layer0 = make_patch(0, 5, 5, 7, 4, 151);
+    let new_layer5 = make_patch(5, 1, 1, 257, 3, 199);
+    let b2 = AtlasBatch {
+        version: 2,
+        patches: Arc::from([
+            new_layer0.clone(),
+            overwrite_layer0.clone(),
+            new_layer5.clone(),
+        ]),
+    };
+    let sync2 = AtlasSync {
+        epoch: 1,
+        pages: 6,
+        base_version: 0,
+        version: 2,
+        batches: Arc::from([b1, b2]),
+        acked: Arc::clone(&acked),
+    };
+    let mut encoder = gpu.device().create_command_encoder(&Default::default());
+    assert_eq!(
+        gpu.sync_atlas_patches(&mut resident, &mut encoder, &sync2),
+        3
+    );
+    gpu.queue().submit([encoder.finish()]);
+    assert_eq!(resident.as_ref().unwrap().pages(), 6);
+    assert_eq!(acked.load(Ordering::Acquire), 2);
+
+    let page_bytes = (crate::frames::PAGE_SIZE * crate::frames::PAGE_SIZE) as usize;
+    let mut want_layer0 = vec![0u8; page_bytes];
+    apply_patch_cpu(&mut want_layer0, &old_a);
+    apply_patch_cpu(&mut want_layer0, &old_b);
+    apply_patch_cpu(&mut want_layer0, &new_layer0);
+    apply_patch_cpu(&mut want_layer0, &overwrite_layer0);
+    let mut want_layer5 = vec![0u8; page_bytes];
+    apply_patch_cpu(&mut want_layer5, &new_layer5);
+
+    let tex = resident.as_ref().unwrap().texture();
+    assert_eq!(read_atlas_layer(&gpu, tex, 0), want_layer0);
+    assert_eq!(read_atlas_layer(&gpu, tex, 5), want_layer5);
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn gpu_sync_atlas_patches_resize_then_inplace_same_encoder_preserves_second_batch() {
+    use crate::frames::atlas::{AtlasBatch, AtlasSync};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+
+    let gpu = gpu();
+    let acked = Arc::new(AtomicU64::new(0));
+    let mut resident = None;
+
+    let old_a = make_patch(0, 1, 1, 17, 13, 5);
+    let old_b = make_patch(0, 40, 20, 257, 3, 29);
+    let b1 = AtlasBatch {
+        version: 1,
+        patches: Arc::from([old_a.clone(), old_b.clone()]),
+    };
+    let sync1 = AtlasSync {
+        epoch: 1,
+        pages: 1,
+        base_version: 0,
+        version: 1,
+        batches: Arc::from([b1.clone()]),
+        acked: Arc::clone(&acked),
+    };
+    let mut encoder = gpu.device().create_command_encoder(&Default::default());
+    assert_eq!(
+        gpu.sync_atlas_patches(&mut resident, &mut encoder, &sync1),
+        2
+    );
+    gpu.queue().submit([encoder.finish()]);
+    assert_eq!(resident.as_ref().unwrap().pages(), 1);
+
+    let v1_layer0 = make_patch(0, 100, 100, 3, 5, 73);
+    let v1_overwrite = make_patch(0, 5, 5, 7, 4, 151);
+    let v1_layer5 = make_patch(5, 1, 1, 257, 3, 199);
+    let b2 = AtlasBatch {
+        version: 2,
+        patches: Arc::from([v1_layer0.clone(), v1_overwrite.clone(), v1_layer5.clone()]),
+    };
+    let sync2 = AtlasSync {
+        epoch: 1,
+        pages: 6,
+        base_version: 0,
+        version: 2,
+        batches: Arc::from([b1.clone(), b2.clone()]),
+        acked: Arc::clone(&acked),
+    };
+
+    let v2_layer0 = make_patch(0, 160, 120, 19, 7, 211);
+    let v2_overwrite_old = make_patch(0, 42, 20, 11, 3, 233);
+    let b3 = AtlasBatch {
+        version: 3,
+        patches: Arc::from([v2_layer0.clone(), v2_overwrite_old.clone()]),
+    };
+    let sync3 = AtlasSync {
+        epoch: 1,
+        pages: 6,
+        base_version: 0,
+        version: 3,
+        batches: Arc::from([b1, b2, b3]),
+        acked: Arc::clone(&acked),
+    };
+
+    // Case 4 (resize 1 -> 6) followed immediately by Case 3 (in-place on layer 0) on one encoder.
+    let mut encoder = gpu.device().create_command_encoder(&Default::default());
+    assert_eq!(
+        gpu.sync_atlas_patches(&mut resident, &mut encoder, &sync2),
+        3
+    );
+    assert_eq!(
+        gpu.sync_atlas_patches(&mut resident, &mut encoder, &sync3),
+        2
+    );
+    gpu.queue().submit([encoder.finish()]);
+    assert_eq!(resident.as_ref().unwrap().pages(), 6);
+    assert_eq!(acked.load(Ordering::Acquire), 3);
+
+    let page_bytes = (crate::frames::PAGE_SIZE * crate::frames::PAGE_SIZE) as usize;
+    let mut want_layer0 = vec![0u8; page_bytes];
+    apply_patch_cpu(&mut want_layer0, &old_a);
+    apply_patch_cpu(&mut want_layer0, &old_b);
+    apply_patch_cpu(&mut want_layer0, &v1_layer0);
+    apply_patch_cpu(&mut want_layer0, &v1_overwrite);
+    apply_patch_cpu(&mut want_layer0, &v2_layer0);
+    apply_patch_cpu(&mut want_layer0, &v2_overwrite_old);
+    let mut want_layer5 = vec![0u8; page_bytes];
+    apply_patch_cpu(&mut want_layer5, &v1_layer5);
+
+    let tex = resident.as_ref().unwrap().texture();
+    assert_eq!(read_atlas_layer(&gpu, tex, 0), want_layer0);
+    assert_eq!(read_atlas_layer(&gpu, tex, 5), want_layer5);
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn gpu_sync_atlas_patches_epoch_change_resets_gutters() {
+    use crate::frames::atlas::{AtlasBatch, AtlasSync};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+
+    let gpu = gpu();
+    let mut resident = None;
+
+    let stale_fill = make_patch(0, 0, 0, 64, 64, 11);
+    let sync1 = AtlasSync {
+        epoch: 1,
+        pages: 1,
+        base_version: 0,
+        version: 1,
+        batches: Arc::from([AtlasBatch {
+            version: 1,
+            patches: Arc::from([stale_fill]),
+        }]),
+        acked: Arc::new(AtomicU64::new(0)),
+    };
+    let mut encoder = gpu.device().create_command_encoder(&Default::default());
+    assert_eq!(
+        gpu.sync_atlas_patches(&mut resident, &mut encoder, &sync1),
+        1
+    );
+    gpu.queue().submit([encoder.finish()]);
+
+    let fresh_patch = make_patch(0, 10, 10, 3, 5, 97);
+    let acked2 = Arc::new(AtomicU64::new(0));
+    let sync2 = AtlasSync {
+        epoch: 2,
+        pages: 1,
+        base_version: 0,
+        version: 1,
+        batches: Arc::from([AtlasBatch {
+            version: 1,
+            patches: Arc::from([fresh_patch.clone()]),
+        }]),
+        acked: Arc::clone(&acked2),
+    };
+    let mut encoder = gpu.device().create_command_encoder(&Default::default());
+    assert_eq!(
+        gpu.sync_atlas_patches(&mut resident, &mut encoder, &sync2),
+        1
+    );
+    gpu.queue().submit([encoder.finish()]);
+    assert_eq!(acked2.load(Ordering::Acquire), 1);
+
+    let page_bytes = (crate::frames::PAGE_SIZE * crate::frames::PAGE_SIZE) as usize;
+    let mut want = vec![0u8; page_bytes];
+    apply_patch_cpu(&mut want, &fresh_patch);
+    assert_eq!(
+        read_atlas_layer(&gpu, resident.as_ref().unwrap().texture(), 0),
+        want
+    );
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn gpu_sync_atlas_patches_duplicate_and_stale_are_noop() {
+    use crate::frames::atlas::{AtlasBatch, AtlasSync};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+
+    let gpu = gpu();
+    let acked = Arc::new(AtomicU64::new(0));
+    let mut resident = None;
+
+    let p1 = make_patch(0, 1, 1, 3, 5, 7);
+    let p2 = make_patch(0, 8, 1, 5, 3, 19);
+    let b2 = AtlasBatch {
+        version: 2,
+        patches: Arc::from([p1.clone(), p2.clone()]),
+    };
+    let sync_v2 = AtlasSync {
+        epoch: 1,
+        pages: 1,
+        base_version: 0,
+        version: 2,
+        batches: Arc::from([b2.clone()]),
+        acked: Arc::clone(&acked),
+    };
+    let mut encoder = gpu.device().create_command_encoder(&Default::default());
+    assert_eq!(
+        gpu.sync_atlas_patches(&mut resident, &mut encoder, &sync_v2),
+        2
+    );
+    assert_eq!(
+        gpu.sync_atlas_patches(&mut resident, &mut encoder, &sync_v2),
+        0
+    );
+
+    let sync_stale = AtlasSync {
+        epoch: 1,
+        pages: 1,
+        base_version: 0,
+        version: 1,
+        batches: Arc::from([AtlasBatch {
+            version: 1,
+            patches: Arc::from([make_patch(0, 1, 1, 3, 5, 200)]),
+        }]),
+        acked: Arc::clone(&acked),
+    };
+    assert_eq!(
+        gpu.sync_atlas_patches(&mut resident, &mut encoder, &sync_stale),
+        0
+    );
+
+    let p3 = make_patch(0, 20, 1, 17, 13, 55);
+    let sync_v3 = AtlasSync {
+        epoch: 1,
+        pages: 1,
+        base_version: 0,
+        version: 3,
+        batches: Arc::from([
+            b2,
+            AtlasBatch {
+                version: 3,
+                patches: Arc::from([p3.clone()]),
+            },
+        ]),
+        acked: Arc::clone(&acked),
+    };
+    assert_eq!(
+        gpu.sync_atlas_patches(&mut resident, &mut encoder, &sync_v3),
+        1
+    );
+    gpu.queue().submit([encoder.finish()]);
+    assert_eq!(acked.load(Ordering::Acquire), 3);
+
+    let page_bytes = (crate::frames::PAGE_SIZE * crate::frames::PAGE_SIZE) as usize;
+    let mut want = vec![0u8; page_bytes];
+    apply_patch_cpu(&mut want, &p1);
+    apply_patch_cpu(&mut want, &p2);
+    apply_patch_cpu(&mut want, &p3);
+    assert_eq!(
+        read_atlas_layer(&gpu, resident.as_ref().unwrap().texture(), 0),
+        want
+    );
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn gpu_encode_indices_over_matches_encode_rgba_over() {
+    use std::sync::Arc;
+
+    let gpu = gpu();
+    let words =
+        |bytes: Vec<u8>| -> Vec<u8> { bytes.as_chunks::<4>().0.iter().map(|w| w[0]).collect() };
+
+    for name in [
+        "vector-key-order",
+        "stress",
+        "two-pages",
+        "frame-no-clear",
+        "empty",
+    ] {
+        let case = case_named(name);
+        let (atlas, first) = prepare(&case).unwrap();
+        let texture = gpu.upload_atlas(atlas.pages());
+        let n = atlas.page_count();
+        let size = first.pixel_count() as u64 * 4;
+
+        let mut encoder = gpu.device().create_command_encoder(&Default::default());
+        let want = gpu
+            .encode_rgba_over(&mut encoder, &first, &texture, n, &case.palette, None)
+            .unwrap()
+            .expect("a view");
+        gpu.queue().submit([encoder.finish()]);
+        let want_indices = words(
+            gpu.read_back(
+                gpu.device().create_command_encoder(&Default::default()),
+                &want.indices,
+                size,
+            )
+            .unwrap(),
+        );
+        let want_rgba = gpu
+            .read_back(
+                gpu.device().create_command_encoder(&Default::default()),
+                &want.rgba,
+                size,
+            )
+            .unwrap();
+
+        let mut encoder = gpu.device().create_command_encoder(&Default::default());
+        let (got_buf, got_inputs) = gpu
+            .encode_indices_over(&mut encoder, &first, &texture, n, &case.palette, None)
+            .unwrap()
+            .expect("a view");
+        gpu.queue().submit([encoder.finish()]);
+        assert!(got_inputs.palette().is_some(), "{name}");
+        let got_indices = words(
+            gpu.read_back(
+                gpu.device().create_command_encoder(&Default::default()),
+                &got_buf,
+                size,
+            )
+            .unwrap(),
+        );
+        assert_eq!(got_indices, want_indices, "{name}");
+
+        // FrameInputs built by encode_indices_over carries palette and maps for encode_over.
+        let mut encoder = gpu.device().create_command_encoder(&Default::default());
+        let over_rgba = gpu
+            .encode_over(&mut encoder, &first, &texture, n, &got_inputs)
+            .unwrap()
+            .expect("rgba");
+        gpu.queue().submit([encoder.finish()]);
+        let got_rgba = gpu
+            .read_back(
+                gpu.device().create_command_encoder(&Default::default()),
+                &over_rgba,
+                size,
+            )
+            .unwrap();
+        assert_eq!(got_rgba, want_rgba, "{name}");
+
+        // Chain over GPU base.
+        let mut next_case = case.clone();
+        next_case.items = moved(&case);
+        let (_, next) = prepare(&next_case).unwrap();
+        let mut encoder = gpu.device().create_command_encoder(&Default::default());
+        let want_next = gpu
+            .encode_rgba_over(
+                &mut encoder,
+                &next,
+                &texture,
+                n,
+                &case.palette,
+                Some(&got_buf),
+            )
+            .unwrap()
+            .expect("a view");
+        let (got_next, _) = gpu
+            .encode_indices_over(
+                &mut encoder,
+                &next,
+                &texture,
+                n,
+                &case.palette,
+                Some(&got_buf),
+            )
+            .unwrap()
+            .expect("a view");
+        gpu.queue().submit([encoder.finish()]);
+        let want_next_indices = words(
+            gpu.read_back(
+                gpu.device().create_command_encoder(&Default::default()),
+                &want_next.indices,
+                size,
+            )
+            .unwrap(),
+        );
+        let got_next_indices = words(
+            gpu.read_back(
+                gpu.device().create_command_encoder(&Default::default()),
+                &got_next,
+                size,
+            )
+            .unwrap(),
+        );
+        assert_eq!(got_next_indices, want_next_indices, "{name}");
+
+        if name == "stress" {
+            // Exercise shared_maps cache, palette cache, scene cache, and empty-base zero buffer.
+            assert!(first.base.iter().all(|&b| b == 0));
+            let mut cached = first.clone();
+            cached.shared_maps = Some(Arc::from(cached.maps.as_slice()));
+            cached.maps.clear();
+            cached.base.clear();
+            for _ in 0..2 {
+                let mut encoder = gpu.device().create_command_encoder(&Default::default());
+                let (buf, _) = gpu
+                    .encode_indices_over(&mut encoder, &cached, &texture, n, &case.palette, None)
+                    .unwrap()
+                    .expect("a view");
+                gpu.queue().submit([encoder.finish()]);
+                let out = words(
+                    gpu.read_back(
+                        gpu.device().create_command_encoder(&Default::default()),
+                        &buf,
+                        size,
+                    )
+                    .unwrap(),
+                );
+                assert_eq!(out, want_indices);
+            }
+
+            let mut encoder = gpu.device().create_command_encoder(&Default::default());
+            assert!(matches!(
+                gpu.encode_indices_over(&mut encoder, &first, &texture, n + 1, &case.palette, None),
+                Err(GpuError::PageCount { .. })
+            ));
+            let small = gpu.device().create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: 4,
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            });
+            assert!(gpu
+                .encode_indices_over(
+                    &mut encoder,
+                    &first,
+                    &texture,
+                    n,
+                    &case.palette,
+                    Some(&small)
+                )
+                .is_err());
+
+            let mut empty_view = first.clone();
+            empty_view.params.width = 0;
+            empty_view.params.height = 0;
+            assert!(gpu
+                .encode_indices_over(&mut encoder, &empty_view, &texture, n, &case.palette, None)
+                .unwrap()
+                .is_none());
+        }
+    }
 }

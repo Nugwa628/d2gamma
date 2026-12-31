@@ -10,7 +10,7 @@
 //! UI pass's step 3: after
 //! every world pass, before every panel draw.
 //!
-//! D2RUST's own, unverified (the preview):
+//! D2Gamma's own, unverified (the preview):
 //! - without the act's shade tables (no feed loaded them) a cel draws
 //!   opaque, whatever its mode;
 //! - the header text is drawn by the UI text path
@@ -175,7 +175,7 @@ impl AutomapView {
         }
         let loaded = self.load(file, mini, assets);
         if let Err(e) = &loaded {
-            log.push(format!("automap (D2RUST's own, unverified): {e}"));
+            log.push(format!("automap (D2Gamma's own, unverified): {e}"));
         }
         let key = loaded.ok();
         self.files.insert((file, mini), key.clone());
@@ -264,7 +264,7 @@ impl AutomapView {
             mini_down: false,
             unit_origin: cam.unit,
         };
-        // D2RUST's own, unverified: the marker colour is the act palette's
+        // D2Gamma's own, unverified: the marker colour is the act palette's
         // nearest match on the presented palette.
         let palette = MarkerPalette::new(|r, g, b| {
             crate::rules::shading::nearest(&assets.palette, r.into(), g.into(), b.into())
@@ -334,7 +334,7 @@ impl AutomapView {
         let draws = match session.map.draw_pass(&input, &mut self.store) {
             Ok(d) => d,
             Err(e) => {
-                log.push(format!("automap (D2RUST's own, unverified): {e}"));
+                log.push(format!("automap (D2Gamma's own, unverified): {e}"));
                 return log;
             }
         };
@@ -344,7 +344,7 @@ impl AutomapView {
         {
             Ok(k) => k,
             Err(e) => {
-                log.push(format!("automap (D2RUST's own, unverified): {e}"));
+                log.push(format!("automap (D2Gamma's own, unverified): {e}"));
                 return log;
             }
         };
@@ -469,14 +469,14 @@ impl AutomapView {
                     if let Some(l) = text.loader {
                         let d = [crate::ui::UiDraw::Text(req.clone())];
                         if let Err(e) = l.ensure(&d, assets) {
-                            log.push(format!("automap (D2RUST's own, unverified): {e}"));
+                            log.push(format!("automap (D2Gamma's own, unverified): {e}"));
                             continue;
                         }
                     }
                     let sprites = match text.rules.ui_text(&req, assets) {
                         Ok(s) => s,
                         Err(e) => {
-                            log.push(format!("automap (D2RUST's own, unverified): {e}"));
+                            log.push(format!("automap (D2Gamma's own, unverified): {e}"));
                             continue;
                         }
                     };
@@ -588,7 +588,7 @@ mod tests;
 /// each room's unit list in order. A monster reads its class's
 /// `monstats` `interact` and name (`labels`, `strings`); the local
 /// player is at `player_at` (the frame's one position), every other unit
-/// at `pos`. D2RUST's own, unverified: other players' party ids, disguises,
+/// at `pos`. D2Gamma's own, unverified: other players' party ids, disguises,
 /// relations (single player: none) and portal targets are not modelled.
 pub fn marker_units(
     world: &ClientWorld,

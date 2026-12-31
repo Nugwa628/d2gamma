@@ -1,7 +1,7 @@
 //! Extension channels: how a mod game adds its own messages without
 //! changing the netcode.
 //!
-//! D2RUST and every mod game share one multiplayer architecture: the same
+//! D2Gamma and every mod game share one multiplayer architecture: the same
 //! transports, handshake, sessions, join and leave, and the same game
 //! messages. A mod that needs messages of its own registers an
 //! [`Extension`] on the server's hub for one or more channels. Its
@@ -21,7 +21,7 @@
 //! - **Leave:** when a client leaves, every extension hears of it
 //!   ([`Extension::client_left`]).
 //! - **Unknown channels:** a message on a channel no extension owns is
-//!   dropped and listed ([`crate::hub::Hub::take_unrouted`]). D2RUST's own
+//!   dropped and listed ([`crate::hub::Hub::take_unrouted`]). D2Gamma's own
 //!   game registers no extension, so every extension message is unknown
 //!   there.
 

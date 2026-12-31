@@ -4,7 +4,7 @@
 //! and a click on a box sends 0x23 / 0x24 / 0x25. The belt key
 //! uses are `bridge::belt`.
 //!
-//! D2RUST's own, unverified (preview fills):
+//! D2Gamma's own, unverified (preview fills):
 //! - the belt type is read from the worn belt's `armor` row (`belt`
 //!   column), default type 2 without one;
 //! - the resolution index of `belts.bin` is 0 below mode 2, else 1;
@@ -163,7 +163,7 @@ impl HudBelt {
         self.record(screen)?.boxes.iter().map(|b| b.top).min()
     }
 
-    /// The key label of belt slot `i`: the default binding's name (D2RUST's
+    /// The key label of belt slot `i`: the default binding's name (D2Gamma's
     /// own, unverified).
     fn key_name(&self, i: usize) -> Option<Vec<u16>> {
         if i >= 4 {

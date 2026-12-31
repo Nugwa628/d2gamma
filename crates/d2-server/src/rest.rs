@@ -22,7 +22,7 @@ use d2_sim::units::{RoomId, UnitId};
 use d2_sim::wiring::economy::QuestRest;
 use d2_sim::wiring::interaction::{HirelingRest, NpcRest, PlayerQuestsRef, VendorRest};
 use d2_sim::world::npc::{self, ImbueMods, InvEntry, ItemFacts};
-use d2_sim::world::quests::{PlayerQuests, QuestChain, TextList, UnitKind};
+use d2_sim::world::quests::{PlayerQuests, TextList, UnitKind};
 use d2_sim::world::vendors::price::Bonus;
 use d2_sim::world::vendors::Transaction;
 
@@ -46,7 +46,7 @@ impl ShopPrices {
 }
 
 /// The key the repair-all total is published under: item GUID 0, the
-/// repair-all message's item (D2RUST's own, unverified).
+/// repair-all message's item (D2Gamma's own, unverified).
 pub const REPAIR_ALL_KEY: u32 = 0;
 
 impl PartialEq for ShopPrices {
@@ -62,13 +62,11 @@ impl Eq for ShopPrices {}
 pub struct AppRest {
     /// The players' client save flags (client +0x0A: the status word with the
     /// progression in bits 8–12), set at the join from the loaded header and
-    /// raised by the quests. D2RUST's own, unverified.
+    /// raised by the quests. D2Gamma's own, unverified.
     pub save_flags: BTreeMap<UnitId, u16>,
     /// The saved Iron Golem item of a golem re-summoned at the join: it has no
     /// item unit, so the save writes these bytes back.
     pub golem_items: BTreeMap<UnitId, d2_formats::d2s::ItemEntry>,
-    /// The units' quest chains (unit +0x74).
-    pub chains: std::collections::BTreeMap<UnitId, QuestChain>,
     /// Expansion game (the item format).
     pub expansion: bool,
     /// The players' quest records (player data), set at
@@ -91,7 +89,7 @@ pub struct AppRest {
     pub staged: BTreeMap<UnitId, Vec<InvEntry>>,
     /// Items Cain identified in the call (`NpcRest::take_identified`).
     pub identified: Vec<UnitId>,
-    /// The store item buy prices the shop panel shows (D2RUST's own,
+    /// The store item buy prices the shop panel shows (D2Gamma's own,
     /// unverified: `VendorRest::store_price`).
     pub prices: ShopPrices,
 }
@@ -123,7 +121,7 @@ impl NpcRest for AppRest {
             2
         }
     }
-    /// D2RUST's own, unverified (`npc_seams`): the snapshot's distance.
+    /// D2Gamma's own, unverified (`npc_seams`): the snapshot's distance.
     fn distance(&self, a: UnitId, b: UnitId) -> i32 {
         self.snap.lock().map_or(i32::MAX, |s| s.distance(a, b))
     }
@@ -131,7 +129,7 @@ impl NpcRest for AppRest {
     fn axis_check(&self, p: UnitId, n: UnitId) -> u32 {
         self.snap.lock().map_or(1, |s| s.axis_check(p, n))
     }
-    /// D2RUST's own, unverified: a known unit is accepted.
+    /// D2Gamma's own, unverified: a known unit is accepted.
     fn unit_check(&self, _: UnitId, guid: u32) -> u32 {
         let known = self
             .snap
@@ -145,12 +143,12 @@ impl NpcRest for AppRest {
     fn approach(&mut self, p: UnitId, n: UnitId) {
         self.note(format!("approach {} {}", p.0, n.0));
     }
-    /// D2RUST's own, unverified: free; the interact
+    /// D2Gamma's own, unverified: free; the interact
     /// unit is checked by the module and the cursor item is not read.
     fn player_busy(&self, _: UnitId) -> u32 {
         0
     }
-    /// D2RUST's own, unverified (the start check is not known).
+    /// D2Gamma's own, unverified (the start check is not known).
     fn start_allowed(&self, _: UnitId, _: UnitId) -> bool {
         true
     }
@@ -185,7 +183,7 @@ impl NpcRest for AppRest {
         self.note(format!("respec sound {}", p.0));
     }
     /// The text-list encoding is not known: the inverse of the client's read
-    /// ([`encode_text_list`], D2RUST's own, unverified).
+    /// ([`encode_text_list`], D2Gamma's own, unverified).
     fn encode_text_list(&self, list: &TextList) -> [u8; 34] {
         encode_text_list(list)
     }
@@ -205,7 +203,7 @@ impl NpcRest for AppRest {
         std::mem::take(&mut self.identified)
     }
     /// Cain's identify: the server applies it on the inventory model
-    /// after the call (D2RUST's own, unverified).
+    /// after the call (D2Gamma's own, unverified).
     fn identify(&mut self, item: UnitId) {
         self.identified.push(item);
     }
@@ -266,12 +264,6 @@ impl HirelingRest for AppRest {
     }
     fn free_unit(&mut self, u: UnitId) {
         self.note(format!("free unit {}", u.0));
-    }
-    fn queue_room_removal(&mut self, u: UnitId) {
-        self.note(format!("room removal {}", u.0));
-    }
-    fn death_event(&mut self, u: UnitId) {
-        self.note(format!("death event {}", u.0));
     }
     fn dismiss(&mut self, u: UnitId) {
         self.note(format!("dismiss {}", u.0));
@@ -344,7 +336,7 @@ impl VendorRest for AppRest {
         self.note(format!("new store {class}"));
     }
     /// The NPC grid (inventory spec): always room.
-    // D2RUST's own, unverified: the preview has no NPC grid model; the shop
+    // D2Gamma's own, unverified: the preview has no NPC grid model; the shop
     // panel packs the shown items itself.
     fn place_in_store(&mut self, _: u16, _: UnitId) -> bool {
         true
@@ -355,7 +347,7 @@ impl VendorRest for AppRest {
     fn take_from_store(&mut self, class: u16, item: UnitId) {
         self.note(format!("take {class} {}", item.0));
     }
-    // D2RUST's own, unverified: always room, as the store's.
+    // D2Gamma's own, unverified: always room, as the store's.
     fn place_in_gamble(&mut self, _: u16, _: u32, _: UnitId) -> bool {
         true
     }
@@ -419,8 +411,9 @@ impl QuestRest for AppRest {
     fn drain_sent(&mut self) -> Vec<(UnitId, Vec<u8>)> {
         use d2_sim::wiring::action::reaction::LEVEL_UP_ITEMS_MARK;
         use d2_sim::wiring::action::{
-            GROUND_ITEM_MARK, ITEM_BREAK_MARK, JOIN_ITEM_MARK, MERC_ITEMS_MARK, PLAYER_ITEMS_MARK,
-            PLAYER_SOUND_MARK, STORE_ITEMS_MARK,
+            ATTACK_CLEANUP_MARK, GROUND_ITEM_MARK, ITEM_BREAK_MARK, ITEM_REPLENISH_MARK,
+            JOIN_ITEM_MARK, MERC_ITEMS_MARK, PLAYER_ITEMS_MARK, PLAYER_SOUND_MARK,
+            STORE_ITEMS_MARK, WEAPON_CLEANUP_MARK,
         };
         let (marks, out): (Vec<_>, Vec<_>) =
             std::mem::take(&mut self.sent)
@@ -431,6 +424,9 @@ impl QuestRest for AppRest {
                             b[0],
                             GROUND_ITEM_MARK
                                 | ITEM_BREAK_MARK
+                                | ATTACK_CLEANUP_MARK
+                                | WEAPON_CLEANUP_MARK
+                                | ITEM_REPLENISH_MARK
                                 | LEVEL_UP_ITEMS_MARK
                                 | d2_sim::wiring::action::pending::SOCKET_RESTORE_MARK
                                 | d2_sim::wiring::action::pending::KEY_USE_MARK
@@ -455,7 +451,7 @@ impl QuestRest for AppRest {
     /// the game's end. The game's act slots (game +0xBC + 4·act) are set
     /// only by the act create (from the unit act change
     /// when the slot is empty, and from the act load) and
-    /// cleared only by the game free; so D2RUST latches it at
+    /// cleared only by the game free; so D2Gamma latches it at
     /// the first sync with a unit in Act II (`Snap::act2_built`).
     fn has_act2(&self) -> bool {
         self.snap.lock().is_ok_and(|s| s.act2_built)
@@ -475,11 +471,6 @@ impl QuestRest for AppRest {
     fn set_player_byte_4c(&mut self, p: UnitId, v: u8) {
         self.note(format!("byte 4c {} {v}", p.0));
     }
-    /// D2RUST's own, unverified (`q-a1-tower`): a chain per unit, created on
-    /// first use, for monster init's links and the kill parse.
-    fn quest_chain(&mut self, u: UnitId) -> Option<&mut QuestChain> {
-        Some(self.chains.entry(u).or_default())
-    }
     fn unit_act(&self, u: UnitId) -> Option<u8> {
         self.snap.lock().ok()?.units.get(&u).map(|u| u.act)
     }
@@ -495,20 +486,13 @@ impl QuestRest for AppRest {
         match self.snap.lock().ok().and_then(|s| s.units.get(&u).copied()) {
             Some(s) if s.ty == UnitType::Monster => UnitKind::Monster {
                 class: s.class,
-                // D2RUST's own, unverified: the live monster record's
-                // superunique index is not read here; Shenk is the unit linked
-                // to chain 31 by monster init (superunique 42).
-                superunique: self
-                    .chains
-                    .get(&u)
-                    .filter(|c| c.0.contains(&31))
-                    .map(|_| 42),
+                superunique: None,
                 owner: None,
             },
             _ => UnitKind::Other,
         }
     }
-    /// D2RUST's own, unverified: every player (single player).
+    /// D2Gamma's own, unverified: every player (single player).
     fn players_near(&self, _: UnitId) -> Vec<UnitId> {
         self.quests.keys().copied().collect()
     }
@@ -693,5 +677,193 @@ mod tests {
         assert!(r.has_act2());
         sync(0);
         assert!(r.has_act2(), "act slots are freed only with the game");
+    }
+
+    #[test]
+    fn recycled_unit_id_does_not_inherit_stale_a4q2_quest_chain() {
+        use d2_sim::game::Game;
+        use d2_sim::items::ItemTables;
+        use d2_sim::rng::Seed;
+        use d2_sim::stats::{StatData, StatHost, StatLists};
+        use d2_sim::units::hooks::{MonsterInfo, Sim, UnitData, UnitHooks};
+        use d2_sim::units::lifecycle::{allocate, remove, AllocRequest, LifecycleHooks};
+        use d2_sim::units::record::Units;
+        use d2_sim::wiring::economy::{Economy, EconomyQuests, GameFields, ItemStore};
+        use d2_sim::world::quests::{QuestControl, QuestTables};
+
+        #[derive(Default)]
+        struct Hooks;
+        impl StatHost for Hooks {}
+        impl UnitHooks for Hooks {}
+        impl LifecycleHooks for Hooks {}
+
+        let mut game = Game::new();
+        let mut units = Units::new();
+        let mut stats = StatLists::new(Arc::new(StatData::default()));
+        let mut monsters = vec![MonsterInfo::default(); 400];
+        for cls in [306usize, 312, 362] {
+            monsters[cls].enabled = true;
+        }
+        let data = UnitData {
+            monsters,
+            expansion: true,
+            ..UnitData::default()
+        };
+        let mut hooks = Hooks;
+        let mut fields = GameFields::new(Seed::init_low(1234), true);
+        let tables = ItemTables::default();
+        let mut items = ItemStore::new();
+        let mut ctl = QuestControl::new(&QuestTables::load().unwrap(), &mut fields.seed).unwrap();
+        let mut rest = AppRest::default();
+
+        let spawn = |game: &mut Game,
+                     units: &mut Units,
+                     stats: &mut StatLists,
+                     hooks: &mut Hooks,
+                     seed: &mut Seed,
+                     ty: UnitType,
+                     class: u32| {
+            let mut sim = Sim {
+                game,
+                units,
+                stats,
+                data: &data,
+            };
+            allocate(
+                &mut sim,
+                hooks,
+                seed,
+                &AllocRequest {
+                    ty,
+                    class,
+                    room: None,
+                    add: true,
+                    fixed_guid: None,
+                    mode: 1,
+                    allied: false,
+                },
+            )
+            .unwrap()
+            .unwrap()
+        };
+
+        let player = spawn(
+            &mut game,
+            &mut units,
+            &mut stats,
+            &mut hooks,
+            &mut fields.seed,
+            UnitType::Player,
+            0,
+        );
+        rest.quests.insert(player, PlayerQuests::default());
+
+        let infector = spawn(
+            &mut game,
+            &mut units,
+            &mut stats,
+            &mut hooks,
+            &mut fields.seed,
+            UnitType::Monster,
+            362,
+        );
+        {
+            let mut econ = Economy {
+                game: &mut game,
+                units: &mut units,
+                stats: &mut stats,
+                data: &data,
+                hooks: &mut hooks,
+                fields: &mut fields,
+                tables: &tables,
+                items: &mut items,
+            };
+            let mut qw = EconomyQuests::new(&mut econ, &mut rest);
+            assert!(ctl.add_link(&mut qw, infector, 23, None));
+            ctl.monster_killed(&mut qw, infector, Some(player));
+        }
+        assert_eq!(ctl.record(23).unwrap().extra.a4.q2.kills, 1);
+
+        // Free Infector as room unstreaming does; Arena recycles its UnitId slot.
+        {
+            let mut sim = Sim {
+                game: &mut game,
+                units: &mut units,
+                stats: &mut stats,
+                data: &data,
+            };
+            remove(&mut sim, &mut hooks, infector).unwrap();
+        }
+        let unrelated = spawn(
+            &mut game,
+            &mut units,
+            &mut stats,
+            &mut hooks,
+            &mut fields.seed,
+            UnitType::Monster,
+            306,
+        );
+        assert_eq!(unrelated, infector, "slot arena should recycle UnitId");
+
+        {
+            let mut econ = Economy {
+                game: &mut game,
+                units: &mut units,
+                stats: &mut stats,
+                data: &data,
+                hooks: &mut hooks,
+                fields: &mut fields,
+                tables: &tables,
+                items: &mut items,
+            };
+            let mut qw = EconomyQuests::new(&mut econ, &mut rest);
+            ctl.monster_killed(&mut qw, unrelated, Some(player));
+        }
+        assert_eq!(
+            ctl.record(23).unwrap().extra.a4.q2.kills,
+            1,
+            "killing an unrelated monster reusing a freed seal boss UnitId must not increment A4Q2 kills"
+        );
+
+        let de_seis = spawn(
+            &mut game,
+            &mut units,
+            &mut stats,
+            &mut hooks,
+            &mut fields.seed,
+            UnitType::Monster,
+            312,
+        );
+        let vizier = spawn(
+            &mut game,
+            &mut units,
+            &mut stats,
+            &mut hooks,
+            &mut fields.seed,
+            UnitType::Monster,
+            306,
+        );
+        ctl.record_mut(23).unwrap().extra.a4.q2.seals = [true; 5];
+        {
+            let mut econ = Economy {
+                game: &mut game,
+                units: &mut units,
+                stats: &mut stats,
+                data: &data,
+                hooks: &mut hooks,
+                fields: &mut fields,
+                tables: &tables,
+                items: &mut items,
+            };
+            let mut qw = EconomyQuests::new(&mut econ, &mut rest);
+            assert!(ctl.add_link(&mut qw, de_seis, 23, None));
+            assert!(ctl.add_link(&mut qw, vizier, 23, None));
+            ctl.monster_killed(&mut qw, de_seis, Some(player));
+            ctl.monster_killed(&mut qw, vizier, Some(player));
+        }
+        let x = &ctl.record(23).unwrap().extra.a4.q2;
+        assert_eq!(x.kills, 3);
+        assert!(x.cleared);
+        assert!(x.spawn_pending);
     }
 }

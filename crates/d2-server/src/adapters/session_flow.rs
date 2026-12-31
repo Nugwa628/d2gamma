@@ -32,7 +32,7 @@
 //! Not done (named, not guessed):
 //! - the game record, acts and seeds: the caller builds the game before
 //!   the flow runs;
-//! - building an act when a client joins it: D2RUST builds the acts with
+//! - building an act when a client joins it: D2Gamma builds the acts with
 //!   the game, so a join into an act without a DRLG fails
 //!   ([`JoinError::NoAct`]);
 //! - saving the character on leave without storage: with no storage
@@ -127,7 +127,7 @@ pub enum CreateRefusal {
     GameFull(usize),
 }
 
-/// A session step that did not complete, in drain order (D2RUST
+/// A session step that did not complete, in drain order (D2Gamma
 /// diagnostics).
 #[derive(Debug, PartialEq, Eq)]
 pub enum SessionFault {
@@ -347,7 +347,7 @@ pub fn game_setup(r: &CreateGame) -> GameSetup {
 pub use d2_sim::units::messages::player_event;
 
 /// The 53-byte S→C 0xB2 game list entry: the name (16
-/// bytes), u16@0x31, u16@0x33; bytes 0x11–0x30 are never written (D2RUST:
+/// bytes), u16@0x31, u16@0x33; bytes 0x11–0x30 are never written (D2Gamma:
 /// zero).
 pub fn game_list_entry(name: &[u8; 16], players: u16, id: u16) -> [u8; 53] {
     let mut m = [0u8; 53];
@@ -593,6 +593,48 @@ where
         true
     }
 
+    /// The quests end the game: saves all characters once, then disconnects
+    /// every in-game client (starting with the last client that has a complete
+    /// upload, if any) with S→C 0x05, 0x06, 0xB0 and no leave broadcasts.
+    pub fn end_game(&mut self, s: &mut SimGame<D, W>, out: &mut dyn MessageSink) {
+        let clients = s.client_list();
+        let uploaded = |c: &&ClientId| self.uploads.get(c).is_some_and(|u| u.complete);
+        let first = clients
+            .iter()
+            .rev()
+            .find(uploaded)
+            .or(clients.first())
+            .copied();
+        let Some(first) = first else {
+            return;
+        };
+        let mut order = Vec::with_capacity(clients.len());
+        order.push(first);
+        order.extend(clients.into_iter().filter(|&c| c != first));
+        let in_game: Vec<ClientId> = order
+            .into_iter()
+            .filter(|&c| {
+                s.sim_client(c)
+                    .and_then(|id| s.game.lists.client(id))
+                    .is_some_and(|e| e.state == client_state::IN_GAME)
+            })
+            .collect();
+        if in_game.is_empty() {
+            return;
+        }
+        self.save_all(s);
+        for client in in_game {
+            let mut sent = out.queue(client, &[0x05]);
+            sent = sent.and_then(|_| out.queue(client, &[0x06]));
+            sent = sent.and_then(|_| out.send_direct(client, &[0xB0]));
+            sent = sent.and_then(|_| out.flush_client(client));
+            if let Err(e) = sent {
+                self.faults.push((client, SessionFault::Queue(e)));
+            }
+            self.remove_client_inner(s, client, out, false);
+        }
+    }
+
     /// A client whose connection ended without a leave (lost, timed out,
     /// or its reconnect grace ran out): in any state, the characters are
     /// saved and the client leaves the game as with C→S 0x69, without the
@@ -635,6 +677,16 @@ where
         client: ClientId,
         out: &mut dyn MessageSink,
     ) {
+        self.remove_client_inner(s, client, out, true);
+    }
+
+    fn remove_client_inner(
+        &mut self,
+        s: &mut SimGame<D, W>,
+        client: ClientId,
+        out: &mut dyn MessageSink,
+        broadcast_leave: bool,
+    ) {
         let name = self
             .requests
             .remove(&client)
@@ -667,6 +719,9 @@ where
             // A mod game's hook: the game is over.
             s.events.action().game_freed(&mut s.game);
         }
+        if !broadcast_leave {
+            return;
+        }
         // The remaining clients in state 4, client-list order (the leaver
         // is already unlinked, so it gets neither message).
         let in_game: Vec<ClientId> = s
@@ -697,7 +752,7 @@ where
         }
     }
 
-    /// C→S 0x6A, the game list request: a direct S→C 0xB2 for the game (D2RUST runs
+    /// C→S 0x6A, the game list request: a direct S→C 0xB2 for the game (D2Gamma runs
     /// one game per flow), then the terminator (empty name, 0, 0xFFFF).
     /// The client ignores 0xB2.
     pub fn game_list(&mut self, s: &SimGame<D, W>, client: ClientId, out: &mut dyn MessageSink) {
@@ -877,6 +932,8 @@ pub trait SessionRunner<D, W> {
     ) -> bool;
     /// Queue the acknowledgements of views whose rooms are now populated.
     fn finish_views(&mut self, _s: &mut SimGame<D, W>, _out: &mut dyn MessageSink) {}
+    /// The quests end the game ([`SessionFlow::end_game`]).
+    fn end_game(&mut self, s: &mut SimGame<D, W>, out: &mut dyn MessageSink);
     /// The flow itself, for its requests and faults.
     fn flow(&self) -> &SessionFlow<D, W>;
     /// A client whose connection ended ([`SessionFlow::gone`]).
@@ -898,6 +955,9 @@ where
     }
     fn finish_views(&mut self, s: &mut SimGame<D, W>, out: &mut dyn MessageSink) {
         self.finish_views(s, out)
+    }
+    fn end_game(&mut self, s: &mut SimGame<D, W>, out: &mut dyn MessageSink) {
+        SessionFlow::end_game(self, s, out);
     }
     fn flow(&self) -> &SessionFlow<D, W> {
         self

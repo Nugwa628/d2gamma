@@ -1,0 +1,27 @@
+scenario 2
+tick_rate 25
+# BUG-260: Andariel's death kills the monsters around her where they stand. One
+# that was casting stayed on its feet on the screen, and no hit could land on it.
+name bug-260-a-caster-dies-with-its-boss
+seed 1234
+end 330
+char class 4
+char level 80
+char area 1 2
+at 0 dev god on
+at 10 spawn 156 @x+3 @y normal
+at 12 spawn 61 @x+6 @y+6 normal
+at 14 spawn 61 @x-6 @y+6 normal
+at 16 spawn 61 @x+6 @y-6 normal
+at 20 spawn 61 @x+9 @y normal
+at 22 spawn 61 @x @y+9 normal
+at 40 check count(monster, 61) == 5
+at 150 poke stat @1:156 6 0 256
+at 151 input clickunit 1 156
+at 165 input clickunit 1 156
+at 180 input clickunit 1 156
+at 195 input clickunit 1 156
+by 215 check unit(monster, 156).mode == dead
+# This one was in the middle of a cast; the client must show it dead as well.
+at 300 check client.anim.27.g == 36
+at 300 check client.anim.27.mode == 12

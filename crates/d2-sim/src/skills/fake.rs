@@ -131,7 +131,7 @@ pub struct Fake {
     /// Per-unit override of the monster type flags (`monster_flag`); a
     /// unit without an entry uses its `flags`.
     pub mflags: BTreeMap<usize, u32>,
-    /// The rules the formulas read (default D2RUST's own).
+    /// The rules the formulas read (default D2Gamma's own).
     pub rules: crate::rules::Ruleset,
     /// The monster classes of each owner's pets.
     pub pets: BTreeMap<usize, Vec<i32>>,
@@ -546,7 +546,7 @@ pub fn skill_tables(skills: Vec<Skills>) -> SkillTables {
     }
 }
 
-/// Combat tables: D2RUST's `charstats` factors and `difficultylevels`
+/// Combat tables: D2Gamma's `charstats` factors and `difficultylevels`
 /// values (the hit and damage constants), with the given monsters.
 pub fn combat_tables(monsters: Vec<Monstats>) -> CombatTables {
     let tohit = [5i32, -15, -10, 20, 20, 5, 15];

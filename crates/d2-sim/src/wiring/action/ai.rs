@@ -28,6 +28,11 @@ use crate::world::quests::act2::q4::JerhynStep;
 /// Monster mode 3, get-hit.
 const MODE_GETHIT: u32 = 3;
 
+/// The state of a monster that took another class.
+const STATE_CHANGE_CLASS: u16 = 142;
+/// The stat that holds that class.
+const STAT_CHANGED_CLASS: u16 = 355;
+
 impl<X: Pending> View<'_, X> {
     /// A dead (mode 12) prison
     /// door (class 434) among the units of the rooms adjacent to `u`'s
@@ -156,17 +161,13 @@ impl<X: Pending> AiUnits for View<'_, X> {
             None => self.h.x.monster_level(unit),
         }
     }
-    /// Life in percent of max life.
-    ///
-    /// TODO: the rounding of "life %" is not known; this is
-    /// `100 · life / max` truncating (0 with max 0).
     fn life_percent(&self, unit: UnitId) -> i32 {
-        let life = i64::from(self.stats.unit_total(unit, stat::HITPOINTS, 0));
-        let max = i64::from(self.stats.max_life(unit));
+        let life = self.stats.unit_total(unit, stat::HITPOINTS, 0) >> 8;
+        let max = self.stats.max_life(unit) >> 8;
         if max == 0 {
             0
         } else {
-            (life * 100 / max) as i32
+            (i64::from(life) * 100 / i64::from(max)) as i32
         }
     }
     /// Life += amount (8.8), capped at max life.
@@ -395,7 +396,7 @@ impl<X: Pending> AiModes for View<'_, X> {
         self.h.x.set_current_skill(unit, skill)
     }
     fn clear_current_skill(&mut self, unit: UnitId) {
-        self.h.x.clear_current_skill(unit);
+        self.h.clear_current_skill(unit);
     }
     /// Sets unit flag 0x40.
     fn set_skill_flag(&mut self, unit: UnitId) {
@@ -468,12 +469,17 @@ impl<X: Pending> AiModes for View<'_, X> {
             }
         }
     }
-    /// Starts an overlay ([`Pending::overlay`]).
-    fn start_overlay(&mut self, unit: UnitId, overlay: i32) {
-        self.h.x.overlay(unit, overlay);
+    fn start_overlay(&mut self, game: &mut Game, unit: UnitId, overlay: i32) {
+        crate::combat::CombatWorld::overlay(&mut self.combat(game), unit, overlay);
     }
     fn set_facing(&mut self, unit: UnitId, dir: i32) {
-        self.h.x.set_facing(unit, dir);
+        let ty = self.units.get(unit).map_or(UnitType::Monster, |r| r.ty);
+        if let Some(p) = self.h.paths.as_mut() {
+            let tables = p.tables.clone();
+            if let Some(d) = p.dynamic_mut(unit) {
+                crate::path::walk::geom::set_facing(&tables, d, ty, dir);
+            }
+        }
     }
 }
 
@@ -717,7 +723,35 @@ impl<X: Pending> AiTargets for View<'_, X> {
         (unit, false)
     }
     fn find_door(&mut self, game: &mut Game, unit: UnitId) -> Option<UnitId> {
-        self.h.x.find_door(game, unit)
+        let (ux, uy) = self.h.path_position(unit);
+        let mut best: Option<UnitId> = None;
+        let mut best_d = 9;
+        for c in self.near_room_units(game, unit) {
+            let Some(r) = self.units.get(c) else {
+                continue;
+            };
+            if r.ty != UnitType::Object || r.mode != 0 {
+                continue;
+            }
+            let is_door = self.h.objects.as_ref().is_some_and(|st| {
+                u16::try_from(r.class)
+                    .ok()
+                    .and_then(|id| st.tables.object(id).ok())
+                    .is_some_and(|o| o.isdoor != 0)
+            });
+            if !is_door {
+                continue;
+            }
+            let (cx, cy) = self.h.path_position(c);
+            let dx = cx.wrapping_sub(ux);
+            let dy = cy.wrapping_sub(uy);
+            let d = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
+            if d < best_d {
+                best = Some(c);
+                best_d = d;
+            }
+        }
+        best
     }
     /// objects.txt `MonsterOK` from the object state; without one (or
     /// without object data for `door`) [`Pending::door_monster_ok`].
@@ -725,11 +759,39 @@ impl<X: Pending> AiTargets for View<'_, X> {
         self.object_monster_ok(door)
             .unwrap_or_else(|| self.h.x.door_monster_ok(door))
     }
-    fn special_walk_target(&mut self, game: &mut Game, unit: UnitId) -> Option<(UnitId, i32)> {
-        self.h.x.special_walk_target(game, unit)
+    fn special_walk_target(
+        &mut self,
+        game: &mut Game,
+        unit: UnitId,
+        exclude: UnitId,
+        ai: &crate::monsters::ai::AiStore,
+    ) -> Option<(UnitId, i32)> {
+        self.scan11(game, unit, exclude, Some(ai))
     }
     fn nearest_evil_monster(&mut self, game: &mut Game, unit: UnitId) -> Option<UnitId> {
-        self.h.x.nearest_evil_monster(game, unit)
+        let (ux, uy) = self.h.path_position(unit);
+        let mut best: Option<UnitId> = None;
+        let mut best_dist = i32::MAX;
+        for c in self.near_room_units(game, unit) {
+            if c == unit {
+                continue;
+            }
+            if !self.units.get(c).is_some_and(|r| r.ty == UnitType::Monster) {
+                continue;
+            }
+            if self.alignment_stat(c) != 0 || self.units.is_dead(c) {
+                continue;
+            }
+            let (cx, cy) = self.h.path_position(c);
+            let dx = ux.wrapping_sub(cx);
+            let dy = uy.wrapping_sub(cy);
+            let d = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
+            if d < best_dist {
+                best = Some(c);
+                best_dist = d;
+            }
+        }
+        best
     }
 }
 
@@ -737,21 +799,16 @@ impl<X: Pending> AiQuests for View<'_, X> {
     fn portal_setup(&mut self, game: &mut Game, unit: UnitId, npc: PortalNpc) -> bool {
         match self.cain_portal(game, unit, npc, CainPortalCall::Setup) {
             Some(CainPortalAnswer::Ok(b)) => b,
-            _ => self.h.x.portal_setup(game, unit, npc),
+            _ => true,
         }
     }
     fn spawn_town_portal(&mut self, game: &mut Game, unit: UnitId, npc: PortalNpc) {
-        if self
-            .cain_portal(game, unit, npc, CainPortalCall::SpawnTown)
-            .is_none()
-        {
-            self.h.x.spawn_town_portal(game, unit, npc);
-        }
+        let _ = self.cain_portal(game, unit, npc, CainPortalCall::SpawnTown);
     }
     fn spawn_outside_portal(&mut self, game: &mut Game, unit: UnitId, npc: PortalNpc) -> bool {
         match self.cain_portal(game, unit, npc, CainPortalCall::SpawnOutside) {
             Some(CainPortalAnswer::Ok(b)) => b,
-            _ => self.h.x.spawn_outside_portal(game, unit, npc),
+            _ => false,
         }
     }
     fn portal_coords(
@@ -762,14 +819,17 @@ impl<X: Pending> AiQuests for View<'_, X> {
     ) -> Option<(i32, i32)> {
         match self.cain_portal(game, unit, npc, CainPortalCall::Coords) {
             Some(CainPortalAnswer::Coords(c)) => c,
-            _ => self.h.x.portal_coords(game, unit, npc),
+            _ => None,
         }
     }
     fn drehya_update(&mut self, game: &mut Game) {
-        self.h.x.drehya_update(game);
+        if let Some(mut host) = self.h.quest_host.take() {
+            host.drehya_update(game, self);
+            self.h.quest_host = Some(host);
+        }
     }
-    fn drehya_wait(&mut self, game: &mut Game) -> bool {
-        self.h.x.drehya_wait(game)
+    fn drehya_wait(&mut self, _game: &mut Game) -> bool {
+        self.h.quest_host.as_ref().is_some_and(|q| q.drehya_wait())
     }
     /// The lent quest control's A2Q4 hooks; without one (a host without quests) [`Pending`]'s.
     fn jerhyn_palace_active(&mut self, game: &mut Game) -> bool {
@@ -841,11 +901,11 @@ impl<X: Pending> View<'_, X> {
         npc: PortalNpc,
         call: CainPortalCall,
     ) -> Option<CainPortalAnswer> {
-        if npc != PortalNpc::Cain {
-            return None;
-        }
         let mut host = self.h.quest_host.take()?;
-        let r = host.cain_portal(game, self, unit, call);
+        let r = match npc {
+            PortalNpc::Cain => host.cain_portal(game, self, unit, call),
+            PortalNpc::Drehya => host.drehya_portal(game, self, unit, call),
+        };
         self.h.quest_host = Some(host);
         r
     }
@@ -902,13 +962,20 @@ impl<X: Pending> AiActs for View<'_, X> {
         self.h.x.ai_owner(game, unit)
     }
     fn owner_record(&self, unit: UnitId) -> Option<(i32, u32)> {
-        self.h.x.ai_owner_record(unit)
+        let o = self.h.ai.as_ref()?.control(unit)?.minion_owner?;
+        Some((o.ty.index() as i32, o.guid))
     }
-    fn quest_flag(&self, player: UnitId, difficulty: u8, quest: i32, flag: i32) -> bool {
-        self.h.x.ai_quest_flag(player, difficulty, quest, flag)
+    fn quest_flag(&mut self, player: UnitId, difficulty: u8, quest: i32, flag: i32) -> bool {
+        let (Ok(q), Ok(f)) = (u8::try_from(quest), u8::try_from(flag)) else {
+            return false;
+        };
+        self.h
+            .quest_host
+            .as_mut()
+            .is_some_and(|h| h.player_quest_flag(player, difficulty, q, f))
     }
     fn portal_guid(&self, player: UnitId) -> Option<u32> {
-        self.h.x.ai_portal_guid(player)
+        self.h.portals.player_portal(player)
     }
     /// Monster data `nComponent[i]` from the lent monster world;
     /// [`Pending::ai_component`] without one.
@@ -919,7 +986,12 @@ impl<X: Pending> AiActs for View<'_, X> {
         }
     }
     fn target_unit(&self, game: &Game, unit: UnitId) -> Option<UnitId> {
-        self.h.x.ai_target_unit(game, unit)
+        let r = self.units.get(unit)?;
+        if r.flags2 & crate::units::record::flags2::STORE_LAST_ATTACKER == 0 {
+            return None;
+        }
+        let ty = *UnitType::ALL.get(r.last_attacker.0 as usize)?;
+        game.lists.find_unit(ty, r.last_attacker.1)
     }
     /// Sets the forced target on the wired monster data ([`super::ai_forced`]).
     fn set_target_override(&mut self, unit: UnitId, kind: i32, guid: u32) {
@@ -1023,7 +1095,10 @@ impl<X: Pending> AiActs for View<'_, X> {
         self.h.x.ai_assign_skill(game, unit, skill, level);
     }
     fn set_skill_param(&mut self, unit: UnitId, skill: i32, value: i32) -> bool {
-        self.h.x.ai_set_skill_param(unit, skill, value)
+        self.h
+            .monster_skills
+            .get_mut(&unit)
+            .is_some_and(|l| l.set_param(skill, value))
     }
     fn skill_check(
         &mut self,
@@ -1082,13 +1157,19 @@ impl<X: Pending> AiActs for View<'_, X> {
         found.into_iter().find(|&k| self.corpse_any(k))
     }
     fn path_pattern(&self, unit: UnitId) -> i32 {
-        self.h.x.ai_path_pattern(unit)
+        self.h
+            .paths
+            .as_ref()
+            .and_then(|p| p.dynamic(unit))
+            .map_or(0, |d| d.pattern as i32)
     }
     fn set_path_pattern(&mut self, unit: UnitId, pattern: i32) {
-        self.h.x.ai_set_path_pattern(unit, pattern);
+        if let Some(d) = self.h.paths.as_mut().and_then(|p| p.dynamic_mut(unit)) {
+            crate::path::footprint::set_pattern(d, pattern as u32);
+        }
     }
     fn set_move_mask(&mut self, unit: UnitId, mask: u16) {
-        self.h.x.set_move_mask(unit, mask);
+        self.h.path_set_move_mask(unit, mask);
     }
     fn place_unit(
         &mut self,
@@ -1098,37 +1179,74 @@ impl<X: Pending> AiActs for View<'_, X> {
         x: i32,
         y: i32,
     ) -> bool {
-        self.h.x.ai_place_unit(game, unit, room, x, y)
+        if self.h.paths.is_none() {
+            return false;
+        }
+        crate::wiring::path::place::place_unit(
+            crate::wiring::path::PathCtx::of(self, game),
+            unit,
+            room,
+            x,
+            y,
+            false,
+            false,
+        )
     }
     fn stamp_pattern(
         &mut self,
-        game: &mut Game,
+        _game: &mut Game,
         room: Option<RoomId>,
         x: i32,
         y: i32,
         pattern: i32,
         mask: u16,
     ) {
-        self.h.x.ai_stamp_pattern(game, room, x, y, pattern, mask);
+        crate::path::footprint::stamp_pattern(&mut self.h.drlg, room, x, y, pattern as u32, mask);
     }
-    fn clear_cell(&mut self, game: &mut Game, room: Option<RoomId>, x: i32, y: i32, bits: u16) {
-        self.h.x.ai_clear_cell(game, room, x, y, bits);
+    fn clear_cell(&mut self, _game: &mut Game, room: Option<RoomId>, x: i32, y: i32, bits: u16) {
+        use crate::path::collision::{find_room, CollisionRooms};
+        let Some(r) = find_room(&self.h.drlg, room, x, y) else {
+            return;
+        };
+        if let Some(m) = self.h.drlg.grid_mut(r).and_then(|g| g.get_mut(x, y)) {
+            *m &= !bits;
+        }
     }
-    fn point_collides(&self, game: &Game, room: Option<RoomId>, x: i32, y: i32, mask: u16) -> bool {
-        self.h.x.ai_point_collides(game, room, x, y, mask)
+    fn point_collides(
+        &self,
+        _game: &Game,
+        room: Option<RoomId>,
+        x: i32,
+        y: i32,
+        mask: u16,
+    ) -> bool {
+        crate::path::collision::point_value(&self.h.drlg, room, x, y, mask) != 0
     }
     fn pattern_collides(&self, game: &Game, unit: UnitId, pattern: i32, mask: u16) -> bool {
-        self.h.x.ai_pattern_collides(game, unit, pattern, mask)
+        let room = game.lists.unit(unit).and_then(|e| e.room());
+        let (x, y) = self.h.path_position(unit);
+        crate::path::collision::pattern_collides(&self.h.drlg, room, x, y, pattern as u32, mask)
     }
     fn free_point(
         &mut self,
-        game: &mut Game,
+        _game: &mut Game,
         room: Option<RoomId>,
         x: i32,
         y: i32,
         size: i32,
     ) -> Option<(i32, i32)> {
-        self.h.x.ai_free_point(game, room, x, y, size)
+        let mut pt = crate::path::Point::new(x, y);
+        crate::path::search::free_point(
+            &crate::wiring::path::place::Rooms(&self.h.drlg),
+            room,
+            &mut pt,
+            size,
+            0xFFFF,
+            true,
+        )
+        .ok()
+        .flatten()
+        .map(|_| (pt.x, pt.y))
     }
     /// A free spot for `class` in the unit's room: x, y are outputs, a
     /// probe-placed point of the room's box on the room seed (the start
@@ -1164,13 +1282,42 @@ impl<X: Pending> AiActs for View<'_, X> {
         a: i32,
         b: i32,
     ) -> bool {
-        self.h.x.ai_move_in_radius(game, unit, target, mode, a, b)
+        let at = self.h.path_position(unit);
+        let to = self.h.path_position(target);
+        let size = self.path_size(unit);
+        let (x, y) = crate::monsters::ai::radius_point(at, size, to, a, b);
+        AiModes::set_path_steps(self, unit, 1);
+        self.change_mode(game, unit, mode, ModeTarget::Point(x, y))
     }
     fn set_path_target(&mut self, unit: UnitId, target: UnitId) {
-        self.h.x.ai_set_path_target(unit, target);
+        self.path_set_target_unit(unit, target);
     }
     fn path_has_points(&mut self, game: &mut Game, unit: UnitId, target: UnitId) -> bool {
-        self.h.x.ai_path_has_points(game, unit, target)
+        use crate::path::record::TargetUnit;
+        let Some(tu) = self.units.get(target).map(|r| TargetUnit {
+            unit: target,
+            ty: r.ty,
+            guid: r.guid,
+        }) else {
+            return false;
+        };
+        let Some(p) = self.h.paths.as_mut() else {
+            return false;
+        };
+        let tables = p.tables.clone();
+        let Some(d) = p.dynamic_mut(unit) else {
+            return false;
+        };
+        d.target_unit = Some(tu);
+        if let Err(e) = d.set_path_type(&tables, false, crate::path::record::path_types::TOWARD) {
+            self.h.errors.push(WiringError::Path(e));
+        }
+        crate::wiring::path::walk::build_path(self, game, unit);
+        self.h
+            .paths
+            .as_ref()
+            .and_then(|p| p.dynamic(unit))
+            .is_some_and(|d| d.point_count != 0)
     }
     /// The 64-direction from the unit toward `target` through the path
     /// provider (`View::path_dir64`); else the host's.
@@ -1244,7 +1391,8 @@ impl<X: Pending> AiActs for View<'_, X> {
         self.remove(game, unit);
     }
     fn link_clone(&mut self, game: &mut Game, unit: UnitId, clone: UnitId) {
-        self.h.x.ai_link_clone(game, unit, clone);
+        AiSummons::link_owner(self, game, clone, unit);
+        AiSummons::link_owner(self, game, unit, clone);
     }
     /// Re-initialises the unit as `class` on the lent monster world;
     /// without one, the host's answer.
@@ -1263,10 +1411,28 @@ impl<X: Pending> AiActs for View<'_, X> {
         }
     }
     fn change_class_list(&mut self, game: &mut Game, unit: UnitId, class: i32) {
-        self.h.x.ai_change_class_list(game, unit, class);
+        if let Some(l) = self.create_state_list(unit, STATE_CHANGE_CLASS, None, 0) {
+            self.stats
+                .set(&mut *self.h, l, STAT_CHANGED_CLASS, class, 0, None);
+            if let Err(e) = game.lists.queue_update(unit) {
+                self.unit_error(crate::game::GameError::from(e).into());
+            }
+        }
     }
     fn wisp_buff(&mut self, game: &mut Game, target: UnitId, value: i32, expire: i32) {
-        self.h.x.ai_wisp_buff(game, target, value, expire);
+        use crate::stats::lists::flag;
+        let Some((ty, guid)) = self.units.get(target).map(|r| (r.ty, r.guid)) else {
+            return;
+        };
+        let l = self
+            .stats
+            .alloc(flag::NEWLENGTH, expire, ty.index() as u32, guid);
+        self.stats.set(&mut *self.h, l, 80, value, 0, None);
+        self.stats.set_expire(l, expire);
+        if let Err(e) = game.schedule_event(target, 12, expire, None, 0, 0) {
+            self.unit_error(e.into());
+        }
+        self.stats.attach(&mut *self.h, target, l, true);
     }
     /// An 0xA4 record (class u16) on the unit, the unit queued for update.
     fn preload_class(&mut self, game: &mut Game, unit: UnitId, class: i32) {
@@ -1316,7 +1482,9 @@ impl<X: Pending> AiActs for View<'_, X> {
         found.or_else(|| self.h.x.ai_wave(w))
     }
     fn clear_room_portal_flag(&mut self, game: &mut Game, room: Option<RoomId>) {
-        self.h.x.ai_clear_room_portal_flag(game, room);
+        if let Some(r) = room {
+            self.h.drlg.refresh_room(game, r, true);
+        }
     }
     /// On the lent quest control inside the think (`QuestObjectHost::ai_quest_call`),
     /// else the Pending's answer.
@@ -1335,6 +1503,339 @@ impl<X: Pending> AiActs for View<'_, X> {
 /// The summon and minion seams: unit flags 2 and the target-node slot are
 /// real; everything else keeps the narrow default of [`AiSummons`] until its owner wires it.
 impl<X: Pending> AiSummons for View<'_, X> {
+    fn path_has_points_no_target(&mut self, game: &mut Game, unit: UnitId) -> bool {
+        let Some(p) = self.h.paths.as_mut() else {
+            return false;
+        };
+        let tables = p.tables.clone();
+        let Some(d) = p.dynamic_mut(unit) else {
+            return false;
+        };
+        d.target_unit = None;
+        if let Err(e) = d.set_path_type(&tables, false, crate::path::record::path_types::TOWARD) {
+            self.h.errors.push(WiringError::Path(e));
+        }
+        crate::wiring::path::walk::build_path(self, game, unit);
+        self.h
+            .paths
+            .as_ref()
+            .and_then(|p| p.dynamic(unit))
+            .is_some_and(|d| d.point_count != 0)
+    }
+    fn spot_class(&self, game: &Game, room: Option<RoomId>, x: i32, y: i32) -> i32 {
+        let Some(at) = room.and_then(|r| self.h.drlg.find_room(game, r, x, y)) else {
+            return 0;
+        };
+        self.h
+            .drlg
+            .drlg_room(game, at)
+            .and_then(|(d, r)| d.coord_at(r, x, y))
+            .map_or(0, |c| c.index as i32)
+    }
+    fn free_spot(
+        &mut self,
+        game: &mut Game,
+        room: Option<RoomId>,
+        cl: i32,
+        class: i32,
+    ) -> Option<(i32, i32)> {
+        let room = room?;
+        let coord = if cl > 0 {
+            self.h
+                .drlg
+                .drlg_room(game, room)
+                .and_then(|(d, dr)| d.coord_first(dr))
+                .and_then(|list| list.iter().find(|c| c.index == cl as u32))
+                .map(|c| crate::monsters::population::CoordRect {
+                    rect: c.clipped,
+                    node_flag: i32::from(c.node),
+                    index: c.index as i32,
+                })
+        } else {
+            None
+        };
+        let mut sim = Sim {
+            game: &mut *game,
+            units: &mut *self.units,
+            stats: &mut *self.stats,
+            data: self.data,
+        };
+        self.h
+            .with_monster_world(|w, h| w.spawn_point_coord(&mut sim, h, room, coord, class))
+            .flatten()
+            .flatten()
+    }
+    fn free_point_masked(
+        &mut self,
+        _game: &mut Game,
+        room: Option<RoomId>,
+        x: i32,
+        y: i32,
+        size: i32,
+        mask: u16,
+        n: i32,
+    ) -> Option<(i32, i32)> {
+        let mut pt = crate::path::Point::new(x, y);
+        crate::path::search::free_point_step(
+            &crate::wiring::path::place::Rooms(&self.h.drlg),
+            room,
+            &mut pt,
+            size,
+            u32::from(mask),
+            n,
+        )
+        .ok()
+        .flatten()
+        .map(|_| (pt.x, pt.y))
+    }
+    fn room_box(&self, game: &Game, room: RoomId) -> Option<(i32, i32, i32, i32)> {
+        self.h
+            .drlg
+            .subtiles(game, room)
+            .map(|r| (r.x, r.y, r.w, r.h))
+    }
+    fn class_dead_at(&self, game: &Game, room: RoomId, x: i32, y: i32, class: i32) -> bool {
+        let Ok(cls) = u32::try_from(class) else {
+            return false;
+        };
+        let Some(act) = game.lists.room(room).map(|r| r.act) else {
+            return false;
+        };
+        let target_room = self.h.drlg.find_room(game, room, x, y).or_else(|| {
+            game.lists.active_rooms(act).into_iter().find(|&r| {
+                self.h
+                    .drlg
+                    .subtiles(game, r)
+                    .is_some_and(|t| t.contains(x, y))
+            })
+        });
+        if let Some(tr) = target_room {
+            let dead_live = game.lists.room_units(tr).into_iter().any(|u| {
+                self.units
+                    .get(u)
+                    .is_some_and(|r| r.ty == UnitType::Monster && r.class == cls)
+                    && self.units.is_dead(u)
+            });
+            if dead_live {
+                return true;
+            }
+        }
+        let Some(store) = self.h.inactive.as_ref() else {
+            return false;
+        };
+        let Some(list) = store.acts.get(usize::from(act)) else {
+            return false;
+        };
+        list.iter().find(|n| n.x == x && n.y == y).is_some_and(|n| {
+            n.monsters
+                .iter()
+                .any(|m| m.class == cls && m.bits & crate::units::inactive::mrec::DEAD != 0)
+        })
+    }
+    fn trap_kind(&self, game: &Game, unit: UnitId) -> i32 {
+        let level = self.level_id(game, unit);
+        let Ok(level) = u32::try_from(level) else {
+            return -1;
+        };
+        self.h
+            .monster_world
+            .as_ref()
+            .and_then(|w| w.region_ai_field(level))
+            .unwrap_or(-1)
+    }
+    fn set_trap_kind(&mut self, game: &mut Game, unit: UnitId, kind: i32) {
+        let level = self.level_id(game, unit);
+        let Ok(level) = u32::try_from(level) else {
+            return;
+        };
+        if let Some(w) = self.h.monster_world.as_mut() {
+            w.set_region_ai_field(level, kind);
+        }
+    }
+    fn last_placed_point(&self, player: UnitId) -> (i32, i32) {
+        self.h
+            .paths
+            .as_ref()
+            .and_then(|p| p.last_placed.get(&player).copied())
+            .unwrap_or((0, 0))
+    }
+    fn pets(&self, game: &Game, owner: UnitId) -> Vec<UnitId> {
+        self.h
+            .owner_pets(game, self.units, owner)
+            .into_iter()
+            .map(|(u, _)| u)
+            .collect()
+    }
+    fn pet_count(&self, owner: UnitId) -> i32 {
+        self.h.owner_pet_count(self.units, owner)
+    }
+    fn pet_type_of(&self, game: &Game, owner: UnitId, unit: UnitId) -> i32 {
+        self.h.owner_pet_type_of(game, self.units, owner, unit)
+    }
+    fn pettype_count(&self) -> i32 {
+        self.h.bodies.as_deref().map_or(0, |b| b.pettype_count)
+    }
+    fn attack_rating(&self, unit: UnitId) -> i32 {
+        let Some(r) = self.units.get(unit) else {
+            return 0;
+        };
+        if r.ty != UnitType::Player {
+            return 0;
+        }
+        let f = self
+            .h
+            .tables
+            .combat
+            .charstats(r.class as i32)
+            .map_or(0, |c| c.tohitfactor as i32);
+        self.stats
+            .unit_total(unit, crate::stats::ids::TOHIT, 0)
+            .wrapping_add(
+                5i32.wrapping_mul(
+                    self.stats
+                        .unit_total(unit, stat::DEXTERITY, 0)
+                        .wrapping_sub(7),
+                ),
+            )
+            .wrapping_add(f)
+    }
+    fn mastery_tohit(&self, unit: UnitId) -> Option<i32> {
+        let weapon = self
+            .h
+            .skill_weapon_of(unit)
+            .unwrap_or_else(|| self.h.x.current_weapon(unit))?;
+        let skill = self.h.used_skill_of(unit).map(|e| e.skill);
+        let throw = self.h.x.item_flag_throw(weapon)
+            && skill
+                .and_then(|s| self.h.tables.skills.skill(s))
+                .is_some_and(|r| {
+                    r.range == 2
+                        && r.itypea1 != 0xFFFF
+                        && self.h.x.itype_is(i32::from(r.itypea1), 48)
+                });
+        let stat_id: u16 = if throw { 345 } else { 342 };
+        let Some(root) = self.stats.unit_list(unit) else {
+            return Some(0);
+        };
+        let bonus = self
+            .stats
+            .full_entries(root)
+            .into_iter()
+            .filter(|&(k, _)| crate::stats::key_stat(k) == stat_id)
+            .take(32)
+            .filter(|&(k, _)| {
+                self.h
+                    .x
+                    .item_is(weapon, i32::from(crate::stats::key_layer(k)))
+            })
+            .fold(0i32, |m, (_, v)| m.max(v));
+        Some(bonus)
+    }
+    fn make_right_skill(&mut self, game: &mut Game, unit: UnitId, skill: i32) {
+        let level = AiActs::skill_level(self, unit, skill, false).unwrap_or(1);
+        if self.h.tables.skills.skill(skill).is_some_and(|r| r.aura) {
+            let mut sim = Sim {
+                game,
+                units: &mut *self.units,
+                stats: &mut *self.stats,
+                data: self.data,
+            };
+            X::monster_right_aura(&mut *self.h, &mut sim, unit, skill, level);
+        } else {
+            AiSummons::set_hand_skill(self, unit, skill, true);
+        }
+    }
+    fn set_hand_skill(&mut self, unit: UnitId, skill: i32, right: bool) {
+        let Some(r) = self.units.get(unit) else {
+            return;
+        };
+        let owner = crate::skills::list::ListOwner {
+            monster: r.ty == UnitType::Monster,
+            class: r.class as i32,
+        };
+        let rows = &self.h.tables.skills.skills;
+        if owner.monster && !self.h.skill_lists.contains_key(&unit) {
+            let skills: Vec<(i32, i32)> = self
+                .h
+                .monster_skills
+                .get(&unit)
+                .or_else(|| self.h.natural_skills.get(&unit))
+                .map(|m| m.iter().map(|(&s, &l)| (s, l)).collect())
+                .unwrap_or_default();
+            if !skills.is_empty() {
+                let list = self.h.skill_lists.entry(unit).or_default();
+                for (s, l) in skills {
+                    list.set_base(rows, owner, s, l.clamp(0, 255) as u8);
+                }
+            }
+        } else if owner.monster {
+            if let Some(lvl) = self
+                .h
+                .monster_skills
+                .get(&unit)
+                .and_then(|m| m.get(&skill))
+                .or_else(|| self.h.natural_skills.get(&unit).and_then(|m| m.get(&skill)))
+                .copied()
+            {
+                let list = self.h.skill_lists.entry(unit).or_default();
+                if list.native(skill).is_none() {
+                    list.set_base(rows, owner, skill, lvl.clamp(0, 255) as u8);
+                }
+            }
+        }
+        if let Some(list) = self.h.skill_lists.get_mut(&unit) {
+            let _ = list.select(rows, !right, skill, -1);
+        }
+    }
+    fn ranged_both(&self, unit: UnitId) -> bool {
+        let Some((ty, class, mode)) = self.h.draw_identity_in(self.units, self.stats, unit) else {
+            return false;
+        };
+        match ty {
+            UnitType::Monster => {
+                let t = &self.h.tables.combat;
+                let row2 = usize::try_from(class)
+                    .ok()
+                    .and_then(|c| t.monstats.get(c))
+                    .and_then(|m| t.monstats2.get(usize::from(m.monstatsex)));
+                row2.is_some_and(|r| {
+                    (!matches!(mode, 0 | 12) || r.compositedeath)
+                        && matches!(&r.basew, b"bow " | b"xbw ")
+                })
+            }
+            UnitType::Player => matches!(self.h.x.composit_weapon_class(unit), 1 | 7),
+            _ => false,
+        }
+    }
+    fn state_group_active(&self, unit: UnitId, state: i32) -> bool {
+        let Some(bodies) = self.h.bodies.as_deref() else {
+            return false;
+        };
+        let Ok(idx) = usize::try_from(state) else {
+            return false;
+        };
+        let Some(&g) = bodies.state_group.get(idx).filter(|&&g| g != 0) else {
+            return false;
+        };
+        bodies
+            .state_group
+            .iter()
+            .enumerate()
+            .any(|(s, &sg)| s != idx && sg == g && self.stats.has_state(unit, s as u32))
+    }
+    fn has_pgsv_state(&self, unit: UnitId) -> bool {
+        self.stats.has_group(unit, 4)
+    }
+    fn state_stat(&self, unit: UnitId, state: i32, stat: i32) -> Option<i32> {
+        let s = u16::try_from(state).ok()?;
+        let st = u16::try_from(stat).ok()?;
+        View::state_stat(self, unit, s, st)
+    }
+    fn monster_type_flags(&self, unit: UnitId) -> u32 {
+        self.h
+            .monster_data(unit)
+            .map_or(0, |m| u32::from(m.type_flags))
+    }
     /// The corpse find: the unit find from the unit's room around its
     /// position, radius n, flags 0x1002 (monsters, dead only), the unit
     /// itself excluded, no callback; the first unit found that passes the
@@ -1873,9 +2374,32 @@ impl<X: Pending> crate::monsters::ai::skill_check::SkillCheckWorld for SkillRoom
         let from = self.room(unit)?;
         self.v.h.drlg.find_room(self.game, from, x, y)
     }
-    fn diab_prison_ok(&self, _: Option<RoomId>, _: Option<UnitId>) -> bool {
-        // Skill 199 (DiabPrison): the placement test is not wired.
-        false
+    fn diab_prison_ok(&self, room: Option<RoomId>, target: Option<UnitId>) -> bool {
+        const PIECES: [(i32, i32, i32); 4] =
+            [(1, 1, 340), (1, -1, 341), (-1, -1, 342), (-1, 1, 343)];
+        let (Some(room), Some(target)) = (room, target) else {
+            return false;
+        };
+        let Some(b) = self.v.h.drlg.subtiles(self.game, room) else {
+            return false;
+        };
+        let (kx, ky) = self.v.h.path_position(target);
+        for (dx, dy, class) in PIECES {
+            let (x, y) = (kx.wrapping_add(dx), ky.wrapping_add(dy));
+            if !(b.x <= x && x < b.x + b.w && b.y <= y && y < b.y + b.h) {
+                return false;
+            }
+            let Some(m2) = self.v.h.tables.combat.monstats2(class) else {
+                return false;
+            };
+            let mask = crate::monsters::population::placement::spawn_mask(m2.spawncol);
+            let size = i32::from(m2.sizex);
+            if crate::path::collision::size_value(&self.v.h.drlg, Some(room), x, y, size, mask) != 0
+            {
+                return false;
+            }
+        }
+        true
     }
 }
 
@@ -1894,7 +2418,7 @@ impl<X: Pending> View<'_, X> {
                 .combat
                 .monstats2(r.class as i32)
                 .is_some_and(|m| !m.deadcol && m.corpsesel)
-            && !self.h.x.udead_state(t)
+            && !self.stats.has_group(t, 33)
     }
     /// The general corpse test: a monster in mode 12, in no `udead` state, its monstats2
     /// `corpseSel`.
@@ -1904,7 +2428,7 @@ impl<X: Pending> View<'_, X> {
         };
         r.ty == UnitType::Monster
             && r.mode == 12
-            && !self.h.x.udead_state(t)
+            && !self.stats.has_group(t, 33)
             && self
                 .h
                 .tables
@@ -1960,5 +2484,1129 @@ impl<X: Pending> crate::monsters::init::find::FindWorld for AiFinder<'_, '_, X> 
     /// No caller here passes flag 0x200 (the line test).
     fn line_blocked(&self, _: (i32, i32), _: UnitId) -> bool {
         true
+    }
+}
+
+#[cfg(test)]
+mod e2_tests {
+    use std::sync::Arc;
+
+    use crate::monsters::ai::skill_check::SkillCheckWorld;
+    use crate::skills::fake::{blank, monster_rec};
+    use crate::units::UnitType;
+    use crate::wiring::action::tests::Fx;
+    use d2_data::tables::Monstats2;
+
+    #[test]
+    fn gap_17_diab_prison_ok_checks_four_bone_prison_spots() {
+        let mut fx = Fx::new();
+        let mut tables = (*fx.sim.sys.hooks.tables).clone();
+        tables.combat.monstats.resize_with(344, monster_rec);
+        tables.combat.monstats2.resize_with(344, blank::<Monstats2>);
+        for c in 340..=343 {
+            tables.combat.monstats[c].monstatsex = c as u16;
+            tables.combat.monstats2[c].sizex = 1;
+            tables.combat.monstats2[c].spawncol = 0;
+        }
+        fx.sim.sys.hooks.tables = Arc::new(tables);
+        let a = fx.a;
+        let target = fx.spawn(UnitType::Player, 0, a, 10, 10);
+
+        let clear = fx.sim.with(&mut fx.game, |g, v| {
+            let sr = super::SkillRooms { v, game: g };
+            SkillCheckWorld::diab_prison_ok(&sr, Some(a), Some(target))
+        });
+        assert!(
+            clear,
+            "diab_prison_ok must return true when all 4 spots are clear"
+        );
+
+        if let Some(c) = fx.sim.sys.hooks.drlg.collision_mut(&fx.game, a, 11, 11) {
+            *c |= 0x1;
+        }
+        let blocked = fx.sim.with(&mut fx.game, |g, v| {
+            let sr = super::SkillRooms { v, game: g };
+            SkillCheckWorld::diab_prison_ok(&sr, Some(a), Some(target))
+        });
+        assert!(
+            !blocked,
+            "diab_prison_ok must return false when a prison spot is blocked"
+        );
+    }
+}
+
+#[cfg(test)]
+mod f2a_tests {
+    use std::sync::Arc;
+
+    use crate::monsters::ai::AiTargets;
+    use crate::skills::fake::blank;
+    use crate::units::UnitType;
+    use crate::wiring::action::ai_scan::UNIT_FLAG_4;
+    use crate::wiring::action::tests::Fx;
+    use crate::world::objects::ObjectTables;
+    use d2_data::tables::Objects;
+
+    #[test]
+    fn f2a_find_door_picks_nearest_closed_door_within_radius() {
+        let mut fx = Fx::new();
+        let mut door_row: Objects = blank();
+        door_row.isdoor = 1;
+        door_row.monsterok = 1;
+        let mut chest_row: Objects = blank();
+        chest_row.isdoor = 0;
+        let tables = Arc::new(ObjectTables {
+            objects: vec![chest_row, door_row],
+            shrines: Vec::new(),
+            levels: Vec::new(),
+            objgroup: Vec::new(),
+            leveldefs: Vec::new(),
+        });
+        fx.sim.create_objects(tables);
+        let a = fx.a;
+        let m = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        // Chest at dist^2 = 1 (not a door), open door at dist^2 = 1, far door at dist^2 = 9,
+        // closed door at dist^2 = 4 (nearer), closed door at dist^2 = 8 (farther).
+        let _chest = fx.spawn(UnitType::Object, 0, a, 11, 10);
+        fx.sim.sys.units.get_mut(_chest).unwrap().mode = 0;
+        let open_door = fx.spawn(UnitType::Object, 1, a, 10, 11);
+        fx.sim.sys.units.get_mut(open_door).unwrap().mode = 2;
+        let far_door = fx.spawn(UnitType::Object, 1, a, 13, 10);
+        fx.sim.sys.units.get_mut(far_door).unwrap().mode = 0;
+        let near_door = fx.spawn(UnitType::Object, 1, a, 12, 10);
+        fx.sim.sys.units.get_mut(near_door).unwrap().mode = 0;
+        let mid_door = fx.spawn(UnitType::Object, 1, a, 12, 12);
+        fx.sim.sys.units.get_mut(mid_door).unwrap().mode = 0;
+
+        let found = fx
+            .sim
+            .with(&mut fx.game, |g, v| AiTargets::find_door(v, g, m));
+        assert_eq!(found, Some(near_door));
+    }
+
+    #[test]
+    fn f2a_special_walk_target_picks_nearest_reachable_threat() {
+        let mut fx = Fx::new();
+        fx.sim.hooks().enable_paths().unwrap();
+        let mut t = (*fx.sim.hooks().tables).clone();
+        t.combat.monstats[0].threat = 5;
+        fx.sim.hooks().tables = Arc::new(t);
+        let a = fx.a;
+        let m = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        // Unreachable player behind BARRIER_X = 20, reachable good ally at (14, 10).
+        let p_far = fx.spawn(UnitType::Player, 1, a, 25, 10);
+        let ally = fx.spawn(UnitType::Monster, 0, a, 14, 10);
+        for u in [m, p_far, ally] {
+            fx.sim.sys.units.get_mut(u).unwrap().flags |= UNIT_FLAG_4;
+        }
+        fx.sim
+            .with(&mut fx.game, |g, v| v.set_alignment(g, ally, 2));
+        fx.game.lists.add_client(
+            Some(p_far),
+            None,
+            crate::units::lists::client_state::IN_GAME,
+        );
+        fx.tick();
+
+        let store = crate::monsters::ai::AiStore::default();
+        let found = fx.sim.with(&mut fx.game, |g, v| {
+            AiTargets::special_walk_target(v, g, m, p_far, &store)
+        });
+        assert_eq!(found.map(|(u, _)| u), Some(ally));
+        let excluded = fx.sim.with(&mut fx.game, |g, v| {
+            AiTargets::special_walk_target(v, g, m, ally, &store)
+        });
+        assert_eq!(excluded, None);
+    }
+
+    #[test]
+    fn f2a_path_pattern_and_move_mask() {
+        use crate::monsters::ai::AiActs;
+        let mut fx = Fx::new();
+        fx.sim.hooks().enable_paths().unwrap();
+        let a = fx.a;
+        let m = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        fx.sim.with(&mut fx.game, |_, v| {
+            AiActs::set_path_pattern(v, m, 5);
+            AiActs::set_move_mask(v, m, 0x3C01);
+        });
+        let pat = fx.sim.with(&mut fx.game, |_, v| AiActs::path_pattern(v, m));
+        assert_eq!(pat, 5);
+        let mask = fx
+            .sim
+            .hooks()
+            .paths
+            .as_ref()
+            .unwrap()
+            .dynamic(m)
+            .unwrap()
+            .move_mask;
+        assert_eq!(mask, 0x3C01);
+    }
+
+    #[test]
+    fn f2a_stamp_pattern_clear_cell_point_and_pattern_collides() {
+        use crate::monsters::ai::AiActs;
+        let mut fx = Fx::new();
+        fx.sim.hooks().enable_paths().unwrap();
+        let a = fx.a;
+        let m = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        fx.sim.with(&mut fx.game, |g, v| {
+            AiActs::stamp_pattern(v, g, Some(a), 12, 12, 1, 0x100);
+        });
+        let hit_pt = fx.sim.with(&mut fx.game, |g, v| {
+            AiActs::point_collides(v, g, Some(a), 12, 12, 0x100)
+        });
+        assert!(hit_pt, "stamped cell must collide with 0x100");
+        fx.sim.with(&mut fx.game, |g, v| {
+            AiActs::clear_cell(v, g, Some(a), 12, 12, 0x100);
+        });
+        let cleared_pt = fx.sim.with(&mut fx.game, |g, v| {
+            AiActs::point_collides(v, g, Some(a), 12, 12, 0x100)
+        });
+        assert!(
+            !cleared_pt,
+            "cleared cell must no longer collide with 0x100"
+        );
+        if let Some(c) = fx.sim.sys.hooks.drlg.collision_mut(&fx.game, a, 10, 10) {
+            *c |= 0x40;
+        }
+        let pat_hit = fx.sim.with(&mut fx.game, |g, v| {
+            AiActs::pattern_collides(v, g, m, 2, 0x40)
+        });
+        assert!(pat_hit, "pattern_collides must detect 0x40 at monster pos");
+    }
+
+    #[test]
+    fn f2a_place_unit_and_free_point() {
+        use crate::monsters::ai::AiActs;
+        let mut fx = Fx::new();
+        fx.sim.hooks().enable_paths().unwrap();
+        let a = fx.a;
+        let m = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        if let Some(c) = fx.sim.sys.hooks.drlg.collision_mut(&fx.game, a, 14, 14) {
+            *c |= 0x1;
+        }
+        let free = fx.sim.with(&mut fx.game, |g, v| {
+            AiActs::free_point(v, g, Some(a), 14, 14, 1)
+        });
+        assert!(free.is_some(), "free_point must find a nearby open cell");
+        assert_ne!(free, Some((14, 14)), "free_point must skip blocked cell");
+        let placed = fx.sim.with(&mut fx.game, |g, v| {
+            AiActs::place_unit(v, g, m, Some(a), 15, 15)
+        });
+        assert!(placed, "place_unit must succeed on clear cell");
+        assert_eq!(fx.sim.hooks().path_position(m), (15, 15));
+    }
+
+    #[test]
+    fn f2a_move_in_radius_sets_mode_and_steps() {
+        use crate::monsters::ai::AiActs;
+        let mut fx = Fx::new();
+        fx.sim.hooks().enable_paths().unwrap();
+        fx.sim.sys.data.monsters[0].moves |= 1 << 8;
+        let mut t_tables = (*fx.sim.hooks().tables).clone();
+        t_tables.combat.monstats[0].baseid = 110;
+        fx.sim.hooks().tables = Arc::new(t_tables);
+        let a = fx.a;
+        let m = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        let t = fx.spawn(UnitType::Player, 1, a, 20, 10);
+        fx.sim
+            .hooks()
+            .paths
+            .as_mut()
+            .unwrap()
+            .dynamic_mut(m)
+            .unwrap()
+            .stop_distance = 5;
+        let ok = fx.sim.with(&mut fx.game, |g, v| {
+            AiActs::move_in_radius(v, g, m, t, 8, 4, 2)
+        });
+        assert!(ok, "move_in_radius must start the requested mode");
+        assert_eq!(fx.sim.sys.units.get(m).unwrap().mode, 8);
+        let d = fx.sim.hooks().paths.as_ref().unwrap().dynamic(m).unwrap();
+        assert_eq!(d.stop_distance, 0);
+        assert_eq!((i32::from(d.target_x), i32::from(d.target_y)), (14, 10));
+    }
+
+    #[test]
+    fn f2a_set_path_target_and_path_has_points() {
+        use crate::monsters::ai::AiActs;
+        let mut fx = Fx::new();
+        fx.sim.hooks().enable_paths().unwrap();
+        let a = fx.a;
+        let m = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        let p = fx.spawn(UnitType::Player, 1, a, 14, 10);
+        fx.sim.with(&mut fx.game, |_, v| {
+            AiActs::set_path_target(v, m, p);
+        });
+        let tu = fx
+            .sim
+            .hooks()
+            .paths
+            .as_ref()
+            .unwrap()
+            .dynamic(m)
+            .unwrap()
+            .target_unit;
+        assert_eq!(tu.map(|t| t.unit), Some(p));
+        let has_pts = fx
+            .sim
+            .with(&mut fx.game, |g, v| AiActs::path_has_points(v, g, m, p));
+        assert!(has_pts, "path_has_points must be true for reachable target");
+    }
+
+    #[test]
+    fn f2a_owner_record_and_quest_flag() {
+        use crate::items::ItemTables;
+        use crate::monsters::ai::{AiActs, AiStore, UnitRef};
+        use crate::rng::Seed;
+        use crate::wiring::economy::QuestLoan;
+        use crate::wiring::interaction::tests::Rest;
+        use crate::world::quests::{QuestControl, QuestTables};
+        use std::collections::BTreeMap;
+
+        let mut fx = Fx::new();
+        let a = fx.a;
+        let p = fx.spawn(UnitType::Player, 0, a, 10, 10);
+        let pet = fx.spawn(UnitType::Monster, 0, a, 11, 10);
+        let pguid = fx.sim.sys.units.get(p).unwrap().guid;
+        let mut ai = AiStore::default();
+        ai.entry(pet)
+            .control
+            .get_or_insert_with(Default::default)
+            .minion_owner = Some(UnitRef {
+            ty: UnitType::Player,
+            guid: pguid,
+        });
+        fx.sim.hooks().ai = Some(ai);
+
+        let rec = fx
+            .sim
+            .with(&mut fx.game, |_, v| AiActs::owner_record(v, pet));
+        assert_eq!(rec, Some((0, pguid)));
+
+        let qtables = QuestTables::load().expect("quest tables");
+        let quests = QuestControl::new(&qtables, &mut Seed::init_low(1)).expect("quests");
+        let mut rest = Rest::default();
+        rest.quests.entry(p).or_default().flags[0].set(21, 0);
+        fx.sim.hooks().quest_host = Some(Box::new(QuestLoan::<Rest> {
+            quests,
+            rest,
+            tables: ItemTables::default(),
+            inv: None,
+            chats: BTreeMap::new(),
+        }));
+        let qf = fx
+            .sim
+            .with(&mut fx.game, |_, v| AiActs::quest_flag(v, p, 0, 21, 0));
+        assert!(
+            qf,
+            "quest_flag must read the player's quest bit from QuestLoan"
+        );
+    }
+
+    #[test]
+    fn f2a_portal_guid_reads_player_portal() {
+        use crate::drlg::TileRect;
+        use crate::monsters::ai::AiActs;
+        use d2_data::tables::{Leveldefs, Levels};
+
+        let mut fx = Fx::with_rooms(&[
+            (2, TileRect::new(0, 0, 8, 8)),
+            (1, TileRect::new(0, 16, 8, 8)),
+        ]);
+        fx.sim.hooks().enable_paths().unwrap();
+        let mut objects = vec![blank::<Objects>(); 61];
+        objects[59].initfn = 11;
+        objects[59].operatefn = 15;
+        fx.sim.create_objects(Arc::new(ObjectTables {
+            objects,
+            shrines: Vec::new(),
+            levels: vec![blank::<Levels>(); 150],
+            objgroup: Vec::new(),
+            leveldefs: vec![blank::<Leveldefs>(); 150],
+        }));
+        let a = fx.a;
+        let p = fx.spawn(UnitType::Player, 0, a, 10, 10);
+        let (made, _) = fx.sim.with(&mut fx.game, |g, v| v.town_portal_cast(g, p));
+        assert_eq!(made, 1);
+        let expected = fx.sim.hooks().portals.player_portal(p);
+        assert!(expected.is_some());
+        let got = fx.sim.with(&mut fx.game, |_, v| AiActs::portal_guid(v, p));
+        assert_eq!(got, expected);
+    }
+
+    #[test]
+    fn f2a_target_unit_reads_last_attacker() {
+        use crate::combat::CombatWorld;
+        use crate::monsters::ai::AiActs;
+
+        let mut fx = Fx::new();
+        let a = fx.a;
+        let overseer = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        let attacker = fx.spawn(UnitType::Player, 0, a, 12, 10);
+        fx.sim.with(&mut fx.game, |g, v| {
+            let mut cv = v.combat(g);
+            CombatWorld::set_last_attacker(&mut cv, overseer, attacker);
+        });
+        let got = fx
+            .sim
+            .with(&mut fx.game, |g, v| AiActs::target_unit(v, g, overseer));
+        assert_eq!(got, Some(attacker));
+    }
+
+    #[test]
+    fn f2a_link_clone_sets_bidirectional_source() {
+        use crate::monsters::ai::{AiActs, AiUnits};
+
+        let mut fx = Fx::new();
+        let a = fx.a;
+        let baal = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        let clone = fx.spawn(UnitType::Monster, 0, a, 12, 10);
+        fx.sim.with(&mut fx.game, |g, v| {
+            AiActs::link_clone(v, g, baal, clone);
+        });
+        let (s_clone, s_baal) = fx.sim.with(&mut fx.game, |_, v| {
+            (
+                AiUnits::source_unit(v, clone),
+                AiUnits::source_unit(v, baal),
+            )
+        });
+        assert_eq!(s_clone, Some(baal));
+        assert_eq!(s_baal, Some(clone));
+    }
+
+    #[test]
+    fn f2a_wisp_buff_attaches_timed_magic_find() {
+        use crate::monsters::ai::AiActs;
+
+        let mut fx = Fx::new();
+        let a = fx.a;
+        let p = fx.spawn(UnitType::Player, 0, a, 10, 10);
+        let before = fx.sim.sys.stats.unit_total(p, 80, 0);
+        let expire = fx.game.after(100);
+        fx.sim.with(&mut fx.game, |g, v| {
+            AiActs::wisp_buff(v, g, p, 50, expire);
+        });
+        assert_eq!(fx.sim.sys.stats.unit_total(p, 80, 0), before + 50);
+    }
+
+    #[test]
+    fn f2a_clear_room_portal_flag_clears_drlg_flag() {
+        use crate::drlg::room_flags;
+        use crate::monsters::ai::AiActs;
+
+        let mut fx = Fx::new();
+        let a = fx.a;
+        fx.sim.hooks().drlg.refresh_room(&fx.game, a, false);
+        let before = {
+            let (d, r) = fx.sim.hooks().drlg.drlg_room(&fx.game, a).unwrap();
+            d.room(r).flags & room_flags::PORTAL != 0
+        };
+        assert!(before);
+        fx.sim.with(&mut fx.game, |g, v| {
+            AiActs::clear_room_portal_flag(v, g, Some(a));
+        });
+        let after = {
+            let (d, r) = fx.sim.hooks().drlg.drlg_room(&fx.game, a).unwrap();
+            d.room(r).flags & room_flags::PORTAL != 0
+        };
+        assert!(
+            !after,
+            "clear_room_portal_flag must clear room_flags::PORTAL"
+        );
+    }
+
+    #[test]
+    fn f2a_drehya_portal_wait_and_update() {
+        use crate::items::ItemTables;
+        use crate::monsters::ai::{AiQuests, PortalNpc};
+        use crate::rng::Seed;
+        use crate::wiring::economy::QuestLoan;
+        use crate::wiring::interaction::tests::Rest;
+        use crate::world::quests::{QuestControl, QuestTables};
+        use d2_data::tables::Levels;
+        use std::collections::BTreeMap;
+
+        let mut fx = Fx::new();
+        fx.sim.hooks().enable_paths().unwrap();
+        let mut objects = vec![blank::<Objects>(); 200];
+        objects[189].initfn = 61;
+        fx.sim.create_objects(Arc::new(ObjectTables {
+            objects,
+            shrines: Vec::new(),
+            levels: vec![blank::<Levels>(); 150],
+            objgroup: Vec::new(),
+            leveldefs: Vec::new(),
+        }));
+        let qtables = QuestTables::load().expect("quest tables");
+        let mut quests = QuestControl::new(&qtables, &mut Seed::init_low(1)).expect("quests");
+        let qi = quests.find(33).expect("a5q3 chain");
+        quests.records[qi].not_intro = true;
+        quests.records[qi].status = 0;
+        fx.sim.hooks().quest_host = Some(Box::new(QuestLoan::<Rest> {
+            quests,
+            rest: Rest::default(),
+            tables: ItemTables::default(),
+            inv: None,
+            chats: BTreeMap::new(),
+        }));
+        let a = fx.a;
+        let anya = fx.spawn(UnitType::Monster, 0, a, 12, 14);
+
+        let setup_ok = fx.sim.with(&mut fx.game, |g, v| {
+            AiQuests::portal_setup(v, g, anya, PortalNpc::Drehya)
+        });
+        assert!(setup_ok);
+        let waiting = fx
+            .sim
+            .with(&mut fx.game, |g, v| AiQuests::drehya_wait(v, g));
+        assert!(waiting, "drehya_wait must be true while anya == 0");
+
+        fx.sim
+            .with(&mut fx.game, |g, v| AiQuests::drehya_update(v, g));
+        let mut loan = fx
+            .sim
+            .hooks()
+            .quest_host
+            .take()
+            .unwrap()
+            .into_any()
+            .downcast::<QuestLoan<Rest>>()
+            .unwrap();
+        assert_eq!(loan.quests.records[qi].status, 2);
+        assert_eq!(loan.quests.records[qi].extra.a5.q3.outside_pos, (12, 14));
+        loan.quests.records[qi].extra.a5.q3.anya = 1;
+        fx.sim.hooks().quest_host = Some(loan);
+
+        let waiting_after = fx
+            .sim
+            .with(&mut fx.game, |g, v| AiQuests::drehya_wait(v, g));
+        assert!(!waiting_after);
+        let spawned = fx.sim.with(&mut fx.game, |g, v| {
+            AiQuests::spawn_outside_portal(v, g, anya, PortalNpc::Drehya)
+        });
+        assert!(spawned, "spawn_outside_portal must spawn Anya's portal");
+        let coords = fx.sim.with(&mut fx.game, |g, v| {
+            AiQuests::portal_coords(v, g, anya, PortalNpc::Drehya)
+        });
+        assert_eq!(coords, Some((12, 14)));
+        fx.sim.with(&mut fx.game, |g, v| {
+            AiQuests::spawn_town_portal(v, g, anya, PortalNpc::Drehya);
+        });
+        let loan = fx
+            .sim
+            .hooks()
+            .quest_host
+            .take()
+            .unwrap()
+            .into_any()
+            .downcast::<QuestLoan<Rest>>()
+            .unwrap();
+        assert_eq!(loan.quests.records[qi].extra.a5.q3.anya, 2);
+        assert!(loan.quests.records[qi].extra.a5.q3.outside_may_close);
+    }
+
+    #[test]
+    fn f2a_gap_31_udead_state_excludes_used_corpses() {
+        use crate::stats::{StatLists, StateTable};
+        let mut fx = Fx::new();
+        let mut data = (*crate::stats::tests::data()).clone();
+        data.states = StateTable::synthetic(185, &[(104, 33)]);
+        fx.sim.sys.stats = StatLists::new(Arc::new(data));
+        let a = fx.a;
+        let mut t = (*fx.sim.hooks().tables).clone();
+        t.combat.monstats2[0].corpsesel = true;
+        t.combat.monstats2[0].deadcol = false;
+        fx.sim.hooks().tables = Arc::new(t);
+        let corpse = fx.spawn(UnitType::Monster, 0, a, 12, 12);
+        fx.sim.sys.units.get_mut(corpse).unwrap().mode = 12;
+        let ok_before = fx.sim.with(&mut fx.game, |_, v| {
+            v.corpse_eatable(corpse) && v.corpse_any(corpse)
+        });
+        assert!(ok_before);
+        fx.sim.sys.stats.toggle_state(corpse, 104, true);
+        let ok_after = fx.sim.with(&mut fx.game, |_, v| {
+            v.corpse_eatable(corpse) || v.corpse_any(corpse)
+        });
+        assert!(
+            !ok_after,
+            "corpse with udead state must not be reusable by monsters"
+        );
+    }
+
+    #[test]
+    fn f2a_gap_61_nearest_evil_monster() {
+        let mut fx = Fx::new();
+        let a = fx.a;
+        let raider = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        let good_close = fx.spawn(UnitType::Monster, 0, a, 11, 10);
+        let dead_close = fx.spawn(UnitType::Monster, 0, a, 10, 11);
+        let evil_near = fx.spawn(UnitType::Monster, 0, a, 13, 10);
+        let _evil_far = fx.spawn(UnitType::Monster, 0, a, 18, 10);
+        fx.sim
+            .with(&mut fx.game, |g, v| v.set_alignment(g, good_close, 2));
+        fx.sim.sys.units.get_mut(dead_close).unwrap().mode = 12;
+        let got = fx.sim.with(&mut fx.game, |g, v| {
+            AiTargets::nearest_evil_monster(v, g, raider)
+        });
+        assert_eq!(got, Some(evil_near));
+    }
+
+    #[test]
+    fn f2a_gap_62_start_overlay() {
+        use crate::monsters::ai::AiModes;
+        use crate::stats::lists::flag;
+        let mut fx = Fx::new();
+        let mut t = (*fx.sim.hooks().tables).clone();
+        t.overlay_count = 200;
+        fx.sim.hooks().tables = Arc::new(t);
+        let a = fx.a;
+        let m = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        fx.sim.with(&mut fx.game, |g, v| {
+            AiModes::start_overlay(v, g, m, 150);
+        });
+        let root = fx.sim.sys.stats.unit_list(m).unwrap();
+        let ov = fx
+            .sim
+            .sys
+            .stats
+            .list_by_flags(root, flag::OVERLAY)
+            .expect("start_overlay must attach an overlay stat list");
+        assert_eq!(fx.sim.sys.stats.base(ov, 178, 0), 150);
+    }
+
+    #[test]
+    fn f2a_gap_65_set_facing() {
+        use crate::monsters::ai::AiModes;
+        let mut fx = Fx::new();
+        fx.sim.hooks().enable_paths().unwrap();
+        let a = fx.a;
+        let npc = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        fx.sim.with(&mut fx.game, |_, v| {
+            AiModes::set_facing(v, npc, 0x34);
+        });
+        let d = fx.sim.hooks().paths.as_ref().unwrap().dynamic(npc).unwrap();
+        assert_eq!(d.new_direction, 0x34);
+    }
+
+    #[test]
+    fn f2a_monsters_11_life_percent_shifts_fixed_point() {
+        use crate::monsters::ai::AiUnits;
+        let mut fx = Fx::new();
+        let a = fx.a;
+        let m = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        // 1.5/2.9 HP in 8.8 fixed point: shifted gives 1*100/2 = 50 (unshifted gives 51).
+        fx.sim.with(&mut fx.game, |_, v| {
+            v.set_base(m, crate::stats::stat::MAXHP, (2 << 8) + 230);
+            v.set_base(m, crate::stats::stat::HITPOINTS, (1 << 8) + 128);
+        });
+        let pct = fx
+            .sim
+            .with(&mut fx.game, |_, v| AiUnits::life_percent(v, m));
+        assert_eq!(pct, 50);
+    }
+}
+
+#[cfg(test)]
+mod f2b_tests {
+    use crate::drlg::TileRect;
+    use crate::monsters::ai::AiSummons;
+    use crate::units::inactive::{mrec, MonsterRecord};
+    use crate::units::UnitType;
+    use crate::wiring::action::tests::{Fx, LEVEL};
+
+    #[test]
+    fn f2b_path_has_points_no_target_uses_stored_point() {
+        let mut fx = Fx::new();
+        fx.sim.hooks().enable_paths().unwrap();
+        let a = fx.a;
+        let boss = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        let dummy = fx.spawn(UnitType::Player, 0, a, 11, 10);
+        fx.sim.with(&mut fx.game, |_, v| {
+            v.path_set_target_unit(boss, dummy);
+            v.h.paths
+                .as_mut()
+                .unwrap()
+                .dynamic_mut(boss)
+                .unwrap()
+                .set_target_point(14, 10);
+        });
+        let ok = fx.sim.with(&mut fx.game, |g, v| {
+            AiSummons::path_has_points_no_target(v, g, boss)
+        });
+        assert!(ok, "reachable stored target point must produce path points");
+        let tu = fx
+            .sim
+            .hooks()
+            .paths
+            .as_ref()
+            .unwrap()
+            .dynamic(boss)
+            .unwrap()
+            .target_unit;
+        assert!(tu.is_none(), "target_unit must be cleared");
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                if (dx, dy) != (0, 0) {
+                    if let Some(c) =
+                        fx.sim
+                            .hooks()
+                            .drlg
+                            .collision_mut(&fx.game, a, 10 + dx, 10 + dy)
+                    {
+                        *c |= 0xFFFF;
+                    }
+                }
+            }
+        }
+        fx.sim
+            .hooks()
+            .paths
+            .as_mut()
+            .unwrap()
+            .dynamic_mut(boss)
+            .unwrap()
+            .set_target_point(14, 10);
+        let blocked = fx.sim.with(&mut fx.game, |g, v| {
+            AiSummons::path_has_points_no_target(v, g, boss)
+        });
+        assert!(
+            !blocked,
+            "walled-in unit must have no path points to target"
+        );
+    }
+
+    #[test]
+    fn f2b_free_point_masked_finds_clear_spot_with_step() {
+        let mut fx = Fx::new();
+        let a = fx.a;
+        if let Some(c) = fx.sim.hooks().drlg.collision_mut(&fx.game, a, 10, 10) {
+            *c |= 0x805;
+        }
+        let pt = fx.sim.with(&mut fx.game, |g, v| {
+            AiSummons::free_point_masked(v, g, Some(a), 10, 10, 2, 0x805, 3)
+        });
+        let (px, py) = pt.expect("free_point_masked must find a clear spot");
+        assert_ne!((px, py), (10, 10));
+        assert_eq!(
+            fx.sim
+                .hooks()
+                .drlg
+                .collision(&fx.game, a, px, py)
+                .unwrap_or(0)
+                & 0x805,
+            0
+        );
+    }
+
+    #[test]
+    fn f2b_room_box_and_class_dead_at_active_and_inactive() {
+        let mut fx = Fx::with_rooms(&[
+            (LEVEL, TileRect::new(0, 0, 8, 8)),
+            (LEVEL, TileRect::new(8, 0, 8, 8)),
+            (LEVEL, TileRect::new(16, 0, 8, 8)),
+        ]);
+        fx.sim.hooks().enable_inactive_store();
+        let a = fx.a;
+        let far = fx
+            .game
+            .lists
+            .active_rooms(0)
+            .into_iter()
+            .find(|&r| {
+                fx.sim
+                    .hooks()
+                    .drlg
+                    .subtiles(&fx.game, r)
+                    .is_some_and(|t| t.x == 80)
+            })
+            .expect("third room at subtile x=80");
+        let rbox = fx
+            .sim
+            .with(&mut fx.game, |g, v| AiSummons::room_box(v, g, a));
+        assert_eq!(rbox, Some((0, 0, 40, 40)));
+
+        let dead_cat = fx.spawn(UnitType::Monster, 0, far, 85, 10);
+        fx.sim.sys.units.get_mut(dead_cat).unwrap().mode = 12;
+        let live_cat = fx.spawn(UnitType::Monster, 0, far, 86, 10);
+        let lr = fx.sim.sys.units.get_mut(live_cat).unwrap();
+        lr.class = 1;
+        lr.mode = 1;
+
+        fx.sim.hooks().inactive.as_mut().unwrap().push_monster(
+            0,
+            (120, 0),
+            MonsterRecord {
+                class: 77,
+                bits: mrec::DEAD,
+                ..MonsterRecord::default()
+            },
+        );
+        fx.sim.hooks().inactive.as_mut().unwrap().push_monster(
+            0,
+            (120, 0),
+            MonsterRecord {
+                class: 78,
+                bits: 0,
+                ..MonsterRecord::default()
+            },
+        );
+
+        let checks = fx.sim.with(&mut fx.game, |g, v| {
+            (
+                AiSummons::class_dead_at(v, g, a, 80, 0, 0),
+                AiSummons::class_dead_at(v, g, a, 80, 0, 1),
+                AiSummons::class_dead_at(v, g, a, 120, 0, 77),
+                AiSummons::class_dead_at(v, g, a, 120, 0, 78),
+            )
+        });
+        assert_eq!(checks, (true, false, true, false));
+    }
+
+    #[test]
+    fn f2b_spot_class_reads_room_coord_index() {
+        let mut fx = Fx::new();
+        let a = fx.a;
+        let cl = fx.sim.with(&mut fx.game, |g, v| {
+            AiSummons::spot_class(v, g, Some(a), 10, 10)
+        });
+        assert!(
+            cl > 0,
+            "spot_class must return room coord record index, got {cl}"
+        );
+    }
+
+    #[test]
+    fn f2b_pets_count_and_pet_type_of() {
+        use crate::player::pets::{PetLists, PetNode, NODE_SKIP};
+        use crate::skills::use_::bodies::BodyTables;
+        use std::sync::Arc;
+        let mut fx = Fx::new();
+        let a = fx.a;
+        let owner = fx.spawn(UnitType::Player, 0, a, 10, 10);
+        let p1 = fx.spawn(UnitType::Monster, 0, a, 11, 10);
+        let p2_dead = fx.spawn(UnitType::Monster, 0, a, 12, 10);
+        let p3_skip = fx.spawn(UnitType::Monster, 0, a, 13, 10);
+        let merc = fx.spawn(UnitType::Monster, 0, a, 14, 10);
+        let other = fx.spawn(UnitType::Monster, 0, a, 15, 10);
+        fx.sim.sys.units.get_mut(p2_dead).unwrap().mode = 12;
+
+        let g = |u| fx.game.lists.unit(u).unwrap().guid as i32;
+        let mut pl = PetLists::new(8);
+        pl.entries[3].nodes.push(PetNode {
+            flags: 0,
+            guid: g(p1),
+            extra: [0; 3],
+        });
+        pl.entries[3].nodes.push(PetNode {
+            flags: 0,
+            guid: g(p2_dead),
+            extra: [0; 3],
+        });
+        pl.entries[3].nodes.push(PetNode {
+            flags: NODE_SKIP,
+            guid: g(p3_skip),
+            extra: [0; 3],
+        });
+        pl.entries[3].count = 2;
+        pl.entries[7].nodes.push(PetNode {
+            flags: 0,
+            guid: g(merc),
+            extra: [0; 3],
+        });
+        pl.entries[7].count = 1;
+        fx.sim.hooks().pet_lists.insert(owner, pl);
+        fx.sim.hooks().bodies = Some(Arc::new(BodyTables {
+            pettype_count: 8,
+            ..BodyTables::default()
+        }));
+
+        let (pets, count, pt_count, pt_p1, pt_merc, pt_other) =
+            fx.sim.with(&mut fx.game, |g, v| {
+                (
+                    AiSummons::pets(v, g, owner),
+                    AiSummons::pet_count(v, owner),
+                    AiSummons::pettype_count(v),
+                    AiSummons::pet_type_of(v, g, owner, p1),
+                    AiSummons::pet_type_of(v, g, owner, merc),
+                    AiSummons::pet_type_of(v, g, owner, other),
+                )
+            });
+        assert_eq!(pets, vec![p1, merc]);
+        assert_eq!(count, 3);
+        assert_eq!(pt_count, 8);
+        assert_eq!(pt_p1, 3);
+        assert_eq!(pt_merc, 7);
+        assert_eq!(pt_other, 0);
+    }
+
+    #[test]
+    fn ai_summons_sees_hireling_registered_only_in_hireling_ai_ids() {
+        let mut fx = Fx::new();
+        let a = fx.a;
+        let owner = fx.spawn(UnitType::Player, 0, a, 10, 10);
+        let merc = fx.spawn(UnitType::Monster, 0, a, 11, 10);
+        let other = fx.spawn(UnitType::Monster, 0, a, 12, 10);
+        fx.sim.hooks().hireling_ai.ids.insert(merc, (owner, 1));
+        assert!(fx.sim.hooks().pet_lists.is_empty());
+
+        let (pets, count, pt_merc, pt_other) = fx.sim.with(&mut fx.game, |g, v| {
+            (
+                AiSummons::pets(v, g, owner),
+                AiSummons::pet_count(v, owner),
+                AiSummons::pet_type_of(v, g, owner, merc),
+                AiSummons::pet_type_of(v, g, owner, other),
+            )
+        });
+        assert_eq!(pets, vec![merc]);
+        assert_eq!(count, 1);
+        assert_eq!(pt_merc, 7);
+        assert_eq!(pt_other, 0);
+    }
+
+    #[test]
+    fn f2b_last_placed_point_set_on_place_and_cleared_on_cooldown() {
+        let mut fx = Fx::new();
+        fx.sim.hooks().enable_paths().unwrap();
+        let a = fx.a;
+        let player = fx.spawn(UnitType::Player, 0, a, 10, 10);
+        let placed = fx.sim.with(&mut fx.game, |g, v| {
+            crate::wiring::path::place::place_unit(
+                crate::wiring::path::PathCtx::of(v, g),
+                player,
+                Some(a),
+                14,
+                12,
+                false,
+                false,
+            )
+        });
+        assert!(placed);
+        let pt = fx
+            .sim
+            .with(&mut fx.game, |_, v| AiSummons::last_placed_point(v, player));
+        assert_eq!(pt, (14, 12));
+        for _ in 0..60 {
+            fx.tick();
+        }
+        let after = fx
+            .sim
+            .with(&mut fx.game, |_, v| AiSummons::last_placed_point(v, player));
+        assert_eq!(after, (0, 0), "cooldown_end must clear last_placed_point");
+    }
+
+    #[test]
+    fn f2b_make_right_skill_triggers_monster_right_aura() {
+        use crate::wiring::action::{ActionHooks, ActionSim, Pending};
+        use std::sync::Arc;
+        #[derive(Default)]
+        struct AuraLog {
+            calls: Vec<(crate::units::UnitId, i32, i32)>,
+        }
+        impl Pending for AuraLog {
+            fn monster_right_aura(
+                h: &mut ActionHooks<Self>,
+                _sim: &mut crate::units::hooks::Sim<'_>,
+                unit: crate::units::UnitId,
+                skill: i32,
+                level: i32,
+            ) {
+                h.x.calls.push((unit, skill, level));
+            }
+        }
+        let fx = Fx::new();
+        let mut tables = (*fx.sim.sys.hooks.tables).clone();
+        let mut aura_row: d2_data::tables::Skills = crate::skills::fake::blank();
+        aura_row.aura = true;
+        tables
+            .skills
+            .skills
+            .resize_with(105, crate::skills::fake::blank);
+        tables.skills.skills[104] = aura_row;
+        let hooks = ActionHooks::new(
+            Arc::new(tables),
+            fx.sim.sys.hooks.drlg,
+            crate::rng::Seed::init_low(1),
+            AuraLog::default(),
+        );
+        let mut sim = ActionSim::new(crate::stats::tests::data(), fx.sim.sys.data.clone(), hooks);
+        let mut game = fx.game;
+        let merc = sim
+            .with(&mut game, |g, v| {
+                v.allocate(
+                    g,
+                    &crate::units::lifecycle::AllocRequest {
+                        ty: UnitType::Monster,
+                        class: 0,
+                        room: Some(fx.a),
+                        add: true,
+                        fixed_guid: None,
+                        mode: 1,
+                        allied: true,
+                    },
+                    10,
+                    10,
+                )
+            })
+            .unwrap();
+        sim.with(&mut game, |g, v| {
+            crate::monsters::ai::AiActs::assign_skill(v, g, merc, 104, 7);
+            AiSummons::make_right_skill(v, g, merc, 104);
+        });
+        assert_eq!(sim.hooks().x.calls, vec![(merc, 104, 7)]);
+    }
+
+    #[test]
+    fn f2b_attack_rating_and_mastery_tohit() {
+        use crate::stats::ids::{DEXTERITY, TOHIT};
+        use std::sync::Arc;
+        const PASSIVE_MASTERY_MELEE_TH: u16 = 342;
+        let mut fx = Fx::new();
+        let mut tables = (*fx.sim.hooks().tables).clone();
+        let mut cs: d2_data::tables::Charstats = crate::skills::fake::blank();
+        cs.tohitfactor = 15;
+        tables.combat.charstats = vec![cs];
+        fx.sim.hooks().tables = Arc::new(tables);
+        let a = fx.a;
+        let player = fx.spawn(UnitType::Player, 0, a, 10, 10);
+        let claw = fx.spawn(UnitType::Item, 0, a, 10, 10);
+        fx.stats(player, &[(TOHIT, 120), (DEXTERITY, 27)]);
+        fx.sim.with(&mut fx.game, |_, v| {
+            let root = v.stats.unit_list(player).unwrap();
+            v.stats
+                .set(v.h, root, PASSIVE_MASTERY_MELEE_TH, 45, 67, Some(player));
+            v.stats
+                .set(v.h, root, PASSIVE_MASTERY_MELEE_TH, 80, 99, Some(player));
+        });
+        fx.sim.hooks().x.weapons.insert(player, claw);
+        fx.sim.hooks().x.item_types.insert(claw, 67);
+
+        let (ar, mth) = fx.sim.with(&mut fx.game, |_, v| {
+            (
+                AiSummons::attack_rating(v, player),
+                AiSummons::mastery_tohit(v, player),
+            )
+        });
+        assert_eq!(ar, 235);
+        assert_eq!(mth, Some(45));
+    }
+
+    #[test]
+    fn f2b_shadow_states_and_type_flags() {
+        use crate::monsters::init::MonsterData;
+        use crate::skills::use_::bodies::BodyTables;
+        use crate::stats::{StatLists, StateTable};
+        use crate::wiring::action::MonsterWorld;
+        use std::sync::Arc;
+        struct FlagWorld(crate::units::UnitId, MonsterData);
+        impl<X> MonsterWorld<X> for FlagWorld {
+            fn type_init(
+                &mut self,
+                _: &mut crate::units::hooks::Sim<'_>,
+                _: &mut crate::wiring::action::ActionHooks<X>,
+                _: crate::units::UnitId,
+            ) {
+            }
+            fn umods(
+                &mut self,
+                _: &mut crate::units::hooks::Sim<'_>,
+                _: &mut crate::wiring::action::ActionHooks<X>,
+                _: crate::units::UnitId,
+                _: Option<crate::units::UnitId>,
+                _: u8,
+            ) {
+            }
+            fn assign_umod(
+                &mut self,
+                _: &mut crate::units::hooks::Sim<'_>,
+                _: &mut crate::wiring::action::ActionHooks<X>,
+                _: crate::units::UnitId,
+                _: u8,
+            ) {
+            }
+            fn forget(&mut self, _: crate::units::UnitId) {}
+            fn monster(&self, u: crate::units::UnitId) -> Option<&MonsterData> {
+                (u == self.0).then_some(&self.1)
+            }
+            fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+                self
+            }
+        }
+        let mut fx = Fx::new();
+        let mut data = (*crate::stats::tests::data()).clone();
+        data.states = StateTable::synthetic(185, &[(154, 4)]);
+        fx.sim.sys.stats = StatLists::new(Arc::new(data));
+        let mut groups = vec![0i32; 185];
+        groups[157] = 5;
+        groups[159] = 5;
+        fx.sim.hooks().bodies = Some(Arc::new(BodyTables {
+            state_group: groups,
+            ..BodyTables::default()
+        }));
+        let a = fx.a;
+        let shadow = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        let uniq = fx.spawn(UnitType::Monster, 0, a, 12, 10);
+        let md = MonsterData {
+            type_flags: 0x08,
+            ..MonsterData::default()
+        };
+        fx.sim.hooks().monster_world = Some(Box::new(FlagWorld(uniq, md)));
+
+        fx.sim.with(&mut fx.game, |_, v| {
+            let l = v.create_state_list(shadow, 154, None, 0).unwrap();
+            v.stats.set(v.h, l, 318, 2, 0, Some(shadow));
+            v.set_state(shadow, 154, true);
+            v.set_state(shadow, 157, true);
+        });
+
+        let (pgsv, charges, grp_other, grp_same, flags) = fx.sim.with(&mut fx.game, |_, v| {
+            (
+                AiSummons::has_pgsv_state(v, shadow),
+                AiSummons::state_stat(v, shadow, 154, 318),
+                AiSummons::state_group_active(v, shadow, 159),
+                AiSummons::state_group_active(v, shadow, 157),
+                AiSummons::monster_type_flags(v, uniq),
+            )
+        });
+        assert!(pgsv, "state 154 with flag bit 4 must report has_pgsv_state");
+        assert_eq!(charges, Some(2));
+        assert!(
+            grp_other,
+            "state 157 active must conflict with group-5 state 159"
+        );
+        assert!(!grp_same, "state 157 must not conflict with itself");
+        assert_eq!(flags, 0x08);
+    }
+
+    #[test]
+    fn f2b_set_hand_skill_and_ranged_both() {
+        use crate::monsters::ai::AiActs;
+        use std::sync::Arc;
+        let mut fx = Fx::new();
+        let mut tables = (*fx.sim.hooks().tables).clone();
+        tables
+            .skills
+            .skills
+            .resize_with(10, crate::skills::fake::blank);
+        tables.combat.monstats2[0].basew = *b"bow ";
+        fx.sim.hooks().tables = Arc::new(tables);
+        let a = fx.a;
+        let m = fx.spawn(UnitType::Monster, 0, a, 10, 10);
+        let (left, right, ranged) = fx.sim.with(&mut fx.game, |g, v| {
+            AiActs::assign_skill(v, g, m, 0, 1);
+            AiActs::assign_skill(v, g, m, 5, 3);
+            AiSummons::set_hand_skill(v, m, 5, false);
+            AiSummons::set_hand_skill(v, m, 0, true);
+            (
+                AiActs::hand_skill(v, m, false),
+                AiActs::hand_skill(v, m, true),
+                AiSummons::ranged_both(v, m),
+            )
+        });
+        assert_eq!(left, Some((5, 3)));
+        assert_eq!(right, Some((0, 1)));
+        assert!(ranged, "monster with basew 'bow ' must report ranged_both");
     }
 }

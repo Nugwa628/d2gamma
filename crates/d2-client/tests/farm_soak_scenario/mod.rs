@@ -19,7 +19,8 @@ fn exported_failure_reproduces_its_signature() {
     // An invalid class is a deterministic setup failure, not a fabricated
     // invariant. No actions are needed, so this is already a minimal log.
     // A separate healthy replay below checks the normal join path.
-    let text = "soak-log 1 tick_rate=60 new=invalid-class difficulty=0 kit=0\n";
+    let hz = d2_sim::tick::TickRate::GAME.hz();
+    let text = &format!("soak-log 1 tick_rate={hz} new=invalid-class difficulty=0 kit=0\n");
     let log = SoakLog::parse(text).unwrap();
     let direct = soak::soak(
         &data,

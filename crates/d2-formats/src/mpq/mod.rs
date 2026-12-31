@@ -3,7 +3,7 @@
 //! The game's data lives in `.mpq` archives. [`Archive`] opens one, reads its hash and
 //! block tables, and returns a file's bytes by name (decrypting and decompressing sectors
 //! as needed). [`ArchiveSet`] stacks the game's archives in search order, and the
-//! asset loaders elsewhere in `d2-formats` and D2RUST read through it. Input is a path to
+//! asset loaders elsewhere in `d2-formats` and D2Gamma read through it. Input is a path to
 //! an archive on disk; output is the file's bytes or an [`MpqError`].
 //!
 //! This module holds the on-disk records (header, hash and block entries, flag bits).

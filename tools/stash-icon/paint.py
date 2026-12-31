@@ -1,4 +1,4 @@
-"""The painter of the inventory's "Send stackables to stash" icon (D2RUST's
+"""The painter of the inventory's "Send stackables to stash" icon (D2Gamma's
 own art; `send_stash_icon.py` drives it).
 
 Shapes are rendered 8x supersampled with light from the top left,

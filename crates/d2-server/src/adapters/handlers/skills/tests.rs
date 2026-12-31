@@ -126,7 +126,7 @@ const MIGHT: i32 = 2;
 /// A learnable skill: max level 3.
 const LEARN: i32 = 3;
 /// A learnable skill whose `skpoints` is formula 3: parameter
-/// [`COST_PARAM`], a row only a mod game answers (0 in D2RUST's).
+/// [`COST_PARAM`], a row only a mod game answers (0 in D2Gamma's).
 const COSTED: i32 = 4;
 /// The `skillcalc` row [`COSTED`]'s point cost reads.
 const COST_PARAM: u8 = 0x60;

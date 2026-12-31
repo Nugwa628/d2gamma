@@ -1,0 +1,17 @@
+scenario 2
+tick_rate 25
+# BUG-360 (new-L): a town portal tome cast from a skill button opens a portal
+name bug-360-tome
+seed 1234
+end 200
+char class 1
+char level 30
+char area 0 2
+at 0 dev god on
+at 1 dev item tbk
+at 10 input skill R 220
+at 30 msg RightSkill x=@x+3 y=@y+3
+at 33 check player.mode == cast
+at 100 check count(object, 59) >= 1
+at 110 msg UseGridItem item=@4:518 x=@x y=@y
+at 190 check count(object, 59) >= 1

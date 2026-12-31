@@ -1,6 +1,6 @@
 //! The character folder: online characters, stored on the server.
 //!
-//! Each character is one file, `<name>.d2rc`, in D2RUST's own versioned
+//! Each character is one file, `<name>.d2rc`, in D2Gamma's own versioned
 //! character format. The file is an envelope around the character record
 //! that the game's save step writes:
 //!
@@ -164,7 +164,7 @@ pub fn decode(name: &str, file: &[u8]) -> Result<Vec<u8>, CharacterError> {
         reason,
     };
     if file.len() < HEADER + TRAILER || &file[..4] != MAGIC {
-        return Err(damaged("not a D2RUST character file"));
+        return Err(damaged("not a D2Gamma character file"));
     }
     let (body, sum) = file.split_at(file.len() - TRAILER);
     if fnv1a(body).to_le_bytes() != sum {

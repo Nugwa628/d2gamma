@@ -1,0 +1,31 @@
+scenario 2
+tick_rate 25
+# BUG-224: Larzuk offers to add sockets as the reward of his quest.
+name bug-224-larzuk-sockets
+seed 1234
+end 180
+char class 1
+char level 80
+char area 4 109
+at 0 dev god on
+at 1 dev quest 35 1 on
+at 2 poke goto unit 1:511
+at 70 msg InteractWithEntity type=1 id=@1:511
+at 74 key-if 32 client.dialog_lines != null
+at 78 key-if 32 client.dialog_lines != null
+at 82 key-if 32 client.dialog_lines != null
+at 86 key-if 32 client.dialog_lines != null
+at 90 key-if 32 client.dialog_lines != null
+at 94 key-if 32 client.dialog_lines != null
+at 98 key-if 32 client.dialog_lines != null
+at 102 key-if 32 client.dialog_lines != null
+at 106 key-if 32 client.dialog_lines != null
+at 110 key-if 32 client.dialog_lines != null
+at 114 key-if 32 client.dialog_lines != null
+at 118 key-if 32 client.dialog_lines != null
+at 134 check client.npc_menu.class == 511
+at 135 check client.npc_menu.rows.2.string == 22748
+at 135 check client.npc_menu.rows.3.string == 4142
+at 140 input click ui:npc.menu(2)
+at 150 check ui.open(socket) == true
+at 150 check ui.open(npc_menu) == false

@@ -22,7 +22,7 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use bevy::platform::collections::HashMap;
 
 use super::{Atlas, FrameSet, FrameSetKey, IndexFrame};
 use crate::gpu_compositor::{AtlasFrames, GpuError};
@@ -60,7 +60,7 @@ struct Range {
 /// Resident frame sets and their scene ids.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FrameStore {
-    sets: BTreeMap<FrameSetKey, Range>,
+    sets: HashMap<FrameSetKey, Range>,
     /// `frames[n]` is `FrameId(n)`; `owners[n]` its set and index.
     frames: Vec<IndexFrame>,
     /// `owners[n]` is the set and index `FrameId(n)` was given for.
@@ -95,20 +95,26 @@ impl FrameStore {
         Ok(FrameId(first))
     }
 
-    /// The scene id of frame `index` of the resident set `key`.
-    pub fn id(&self, key: &FrameSetKey, index: usize) -> Result<FrameId, StoreError> {
+    /// The starting scene id and frame count of the resident set `key`.
+    pub fn range(&self, key: &FrameSetKey) -> Result<(FrameId, usize), StoreError> {
         let range = self
             .sets
             .get(key)
             .ok_or_else(|| StoreError::NotResident(key.clone()))?;
-        if index >= range.len as usize {
+        Ok((FrameId(range.first), range.len as usize))
+    }
+
+    /// The scene id of frame `index` of the resident set `key`.
+    pub fn id(&self, key: &FrameSetKey, index: usize) -> Result<FrameId, StoreError> {
+        let (first, len) = self.range(key)?;
+        if index >= len {
             return Err(StoreError::Index {
                 key: key.clone(),
                 index,
-                len: range.len as usize,
+                len,
             });
         }
-        Ok(FrameId(range.first + index as u32))
+        Ok(FrameId(first.0 + index as u32))
     }
 
     /// The frame with scene id `id`.
@@ -160,5 +166,37 @@ impl scene::FrameSource for FrameStore {
             .get(id.0 as usize)
             .ok_or(SceneError::FrameMissing(id))?;
         FrameView::new(f.width, f.height, &f.pixels)
+    }
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::*;
+    use crate::frames::FramePart;
+
+    #[test]
+    fn range_returns_start_id_and_count_or_not_resident() {
+        let mut store = FrameStore::new();
+        let k0 = FrameSetKey::new("a.dcc", FramePart::Dir(0)).unwrap();
+        let k1 = FrameSetKey::new("b.dcc", FramePart::Dir(0)).unwrap();
+        let k_empty = FrameSetKey::new("c.dt1", FramePart::Tile(0)).unwrap();
+        let k_missing = FrameSetKey::new("missing.dcc", FramePart::Dir(0)).unwrap();
+
+        let mk = |n| FrameSet {
+            frames: (0..n)
+                .map(|_| IndexFrame::new(1, 1, 0, 0, vec![1]).unwrap())
+                .collect(),
+        };
+        store.insert(k0.clone(), mk(3)).unwrap();
+        store.insert(k_empty.clone(), mk(0)).unwrap();
+        store.insert(k1.clone(), mk(2)).unwrap();
+
+        assert_eq!(store.range(&k0), Ok((FrameId(0), 3)));
+        assert_eq!(store.range(&k_empty), Ok((FrameId(3), 0)));
+        assert_eq!(store.range(&k1), Ok((FrameId(3), 2)));
+        assert_eq!(
+            store.range(&k_missing),
+            Err(StoreError::NotResident(k_missing))
+        );
     }
 }

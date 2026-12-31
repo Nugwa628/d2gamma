@@ -108,9 +108,7 @@ use d2_sim::world::cube::{
     input_flags, kind as cube_kind, CraftMod, CubeData, InputSlot, ItemRecord, OutputSlot, Recipe,
 };
 use d2_sim::world::npc::{self, class, ImbueMods, InvEntry, ItemFacts, NpcControl};
-use d2_sim::world::quests::{
-    PlayerQuests, QuestChain, QuestControl, QuestTables, TextList, UnitKind,
-};
+use d2_sim::world::quests::{PlayerQuests, QuestControl, QuestTables, TextList, UnitKind};
 use d2_sim::world::vendors::price::Bonus;
 use d2_sim::world::vendors::{
     NpcPrices, Transaction, TypeRec, VendorItem, VendorTables, NO_CODE, XXX,
@@ -715,8 +713,6 @@ impl HirelingRest for Rest {
         None
     }
     fn free_unit(&mut self, _: UnitId) {}
-    fn queue_room_removal(&mut self, _: UnitId) {}
-    fn death_event(&mut self, _: UnitId) {}
     fn dismiss(&mut self, _: UnitId) {}
     fn warp_to(&mut self, _: UnitId, _: UnitId) {}
     fn level_events(&mut self, _: UnitId, _: UnitId) {}
@@ -846,9 +842,6 @@ impl QuestRest for Rest {
         0
     }
     fn set_player_byte_4c(&mut self, _: UnitId, _: u8) {}
-    fn quest_chain(&mut self, _: UnitId) -> Option<&mut QuestChain> {
-        None
-    }
     fn unit_act(&self, _: UnitId) -> Option<u8> {
         Some(0)
     }
@@ -2215,7 +2208,7 @@ fn host_reaches_every_system() {
 /// target first (unlinked, the cursor, mode 4, command flag 0x40000), then
 /// the cursor item's grid placement fails → out 1 → result 3: the buckler
 /// is left in mode 4, in no grid and not the cursor item, and no owner
-/// refresh sends the cap's move. Pinned as D2RUST behaves today until the
+/// refresh sends the cap's move. Pinned as D2Gamma behaves today until the
 /// question in the handoff file is answered.
 #[test]
 fn swap_with_a_failed_placement_leaves_the_cursor_item_nowhere() {
@@ -2261,7 +2254,7 @@ fn swap_with_a_failed_placement_leaves_the_cursor_item_nowhere() {
 /// buckler lifted to the cursor (0x19), then a transmute. The
 /// transmute places the amulet with the store placement, which sets the
 /// cursor to none: the buckler the player held is left in mode 4, in no
-/// grid and not the cursor item. Pinned as D2RUST behaves today until the
+/// grid and not the cursor item. Pinned as D2Gamma behaves today until the
 /// question in the handoff file is answered.
 #[test]
 fn transmute_with_an_item_on_the_cursor_clears_the_cursor() {

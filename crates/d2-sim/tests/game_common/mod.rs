@@ -1,7 +1,7 @@
 //! Loads the player's extracted tables for the `#[ignore]` game-file tests,
 //! as the in-crate game tests do (`skills::tests::game_loader`): the
 //! `.bin` files of `D2_GAME_DIR/extracted/patch_d2/data/global/excel/`
-//! (`mpq-tool extract`). Tests may read game files (`CONTRIBUTING.md`
+//! (`mpq-tool extract`). Tests may read game files (`CLAUDE.md`
 //! conventions); the sim never does.
 #![allow(dead_code)]
 

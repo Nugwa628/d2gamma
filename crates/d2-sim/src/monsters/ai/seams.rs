@@ -4,7 +4,7 @@
 //!
 //! [`AiHost`] is the whole set. It is object-safe, so a mod game's AI
 //! bodies (`docs/plans/mods/seams.md` MS5) run on `dyn AiHost` with the
-//! same helpers D2RUST's bodies use.
+//! same helpers D2Gamma's bodies use.
 
 use crate::game::Game;
 use crate::rng::Seed;
@@ -41,7 +41,7 @@ pub trait AiUnits {
         u16::from(self.has_state(unit, state))
     }
     /// The rules the game runs under: a mod game's AI table rows and
-    /// bodies come from them. Default: D2RUST's own.
+    /// bodies come from them. Default: D2Gamma's own.
     fn rules(&self) -> &crate::rules::Ruleset {
         &crate::rules::ORIGINAL
     }
@@ -195,7 +195,7 @@ pub trait AiModes {
     fn operate_door(&mut self, game: &mut Game, unit: UnitId, door: UnitId);
     /// Starts an overlay (stat 178
     /// `unit_dooverlay`).
-    fn start_overlay(&mut self, unit: UnitId, overlay: i32);
+    fn start_overlay(&mut self, game: &mut Game, unit: UnitId, overlay: i32);
     /// Sets the path facing.
     fn set_facing(&mut self, unit: UnitId, dir: i32);
 }
@@ -276,7 +276,13 @@ pub trait AiTargets {
     /// objects.txt `MonsterOK` of the door.
     fn door_monster_ok(&self, door: UnitId) -> bool;
     /// Scan 11: alternative target for the special walk, with distance.
-    fn special_walk_target(&mut self, game: &mut Game, unit: UnitId) -> Option<(UnitId, i32)>;
+    fn special_walk_target(
+        &mut self,
+        game: &mut Game,
+        unit: UnitId,
+        exclude: UnitId,
+        ai: &super::AiStore,
+    ) -> Option<(UnitId, i32)>;
     /// SandRaider's help search: scan 1 for the nearest
     /// other monster with alignment 0 not in mode 0 or 12, by squared
     /// distance (strictly smaller wins).
@@ -398,7 +404,7 @@ pub trait AiActs {
     fn owner_record(&self, unit: UnitId) -> Option<(i32, u32)>;
     /// The quest flag test on the player's quest record of
     /// `difficulty` (player data +0x10 + 4 × difficulty).
-    fn quest_flag(&self, player: UnitId, difficulty: u8, quest: i32, flag: i32) -> bool;
+    fn quest_flag(&mut self, player: UnitId, difficulty: u8, quest: i32, flag: i32) -> bool;
     /// The player's portal GUID.
     fn portal_guid(&self, player: UnitId) -> Option<u32>;
     /// Monster component byte at index `i`.

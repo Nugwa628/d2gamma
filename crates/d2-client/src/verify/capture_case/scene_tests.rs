@@ -38,7 +38,7 @@ const PLAYER: u32 = 1;
 const OBJECT: u32 = 2;
 
 fn tmp(test: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("d2rust-scene-{}-{test}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("d2gamma-scene-{}-{test}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -189,17 +189,18 @@ impl ViewSource for Positions {
         Ok((0, 0))
     }
     fn map_tiles(&self, _: &ClientWorld, _: &ViewAssets) -> Result<Vec<MapTile>, ViewError> {
-        let tile = |list, name: &str, blocks| MapTile {
+        let tile = |list, name: &str, blocks: Vec<_>| MapTile {
             cell: (26, 18),
             list,
             frame: ComponentFrame {
                 set: tile_key(name),
                 index: 0,
             },
-            blocks,
+            blocks: blocks.into(),
             shade: ShadeChain::EMPTY,
             blend: BlendOp::Opaque,
             key: DrawKey::default(),
+            look: crate::rules::TileLook::default(),
         };
         let wall = BlockRect {
             x: 64,
@@ -273,7 +274,7 @@ fn paint(buf: &mut [u8], x: i32, y: i32, w: i32, h: i32, v: u8) {
     }
 }
 
-/// The frame D2RUST must show with the player at client (1000 + dx,
+/// The frame D2Gamma must show with the player at client (1000 + dx,
 /// 2000), from the camera and sprite placement rules,
 /// written out by hand: floor handed (40, 40), wall image at (24, 56),
 /// player DCC box at (396, 272), object DC6 bottom row 350.

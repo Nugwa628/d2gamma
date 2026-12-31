@@ -1,0 +1,55 @@
+scenario 2
+tick_rate 25
+# BUG-321 (gap-13): healer NPCs heal the player, mercenary, and summoned pets
+name bug-321-healer-merc-and-pet
+seed 1234
+end 400
+char class 2
+char level 30
+char area 1 40
+char stat 14 200000
+char skill 75 1
+char hand right 75
+at 0 dev god on
+at 0 spawn 198 @x+3 @y normal
+at 2 poke goto unit 1:198
+at 4 msg InteractWithEntity type=1 id=@1:198
+at 12 key-if 32 client.dialog_lines != null
+at 16 key-if 32 client.dialog_lines != null
+at 20 key-if 32 client.dialog_lines != null
+at 24 key-if 32 client.dialog_lines != null
+at 28 key-if 32 client.dialog_lines != null
+at 32 key-if 32 client.dialog_lines != null
+at 36 key-if 32 client.dialog_lines != null
+at 40 key-if 32 client.dialog_lines != null
+at 44 key-if 32 client.dialog_lines != null
+at 48 key-if 32 client.dialog_lines != null
+at 52 key-if 32 client.dialog_lines != null
+at 92 input click ui:npc.menu(1)
+at 100 input click ui:hire.offer(0)
+by 108 check count(monster, 338) >= 1
+at 114 input key ESC
+at 120 poke warp 41
+at 140 msg RightSkill x=@x+4 y=@y
+by 175 check count(monster, 289) >= 1
+at 180 poke warp 40
+at 195 poke goto unit 1:178
+at 260 poke stat @1:338 6 0 2560
+at 260 poke stat @1:289 6 0 2560
+at 268 poke goto unit 1:178
+at 270 msg InteractWithEntity type=1 id=@1:178
+at 274 key-if 32 client.dialog_lines != null
+at 278 key-if 32 client.dialog_lines != null
+at 282 key-if 32 client.dialog_lines != null
+at 286 key-if 32 client.dialog_lines != null
+at 290 key-if 32 client.dialog_lines != null
+at 294 key-if 32 client.dialog_lines != null
+at 298 key-if 32 client.dialog_lines != null
+at 302 key-if 32 client.dialog_lines != null
+at 306 key-if 32 client.dialog_lines != null
+at 310 key-if 32 client.dialog_lines != null
+at 314 key-if 32 client.dialog_lines != null
+at 318 key-if 32 client.dialog_lines != null
+at 360 check client.npc_menu.class == 178
+at 380 check unit(monster, 338).life > 30
+at 380 check unit(monster, 289).life > 30

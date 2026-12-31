@@ -1,7 +1,7 @@
 # Goal checkpoints (`repro::checkpoint`)
 
 A checkpoint is a goal-boundary state that the game explorer's T-jump goal
-runner (G3, `plans/tools/game-explorer.md`)
+runner (G3, [`plans/tools/game-explorer.md`](../plans/tools/game-explorer.md))
 saves after a passed goal and starts the next goal from. It lives in
 `crates/d2-client/src/app/repro/checkpoint.rs`.
 

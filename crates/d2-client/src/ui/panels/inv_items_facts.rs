@@ -4,7 +4,7 @@
 //! over the stream the model holds of each item. The server decides the
 //! outcome.
 //!
-//! D2RUST's own, unverified: a compact record (potion, scroll, gem, key) has
+//! D2Gamma's own, unverified: a compact record (potion, scroll, gem, key) has
 //! no quality on the wire; it reads as quality 2 (normal), file index 0,
 //! no sockets and no damage stats, which is what the server's own units
 //! hold for them.
@@ -30,7 +30,7 @@ pub trait GridInfo {
     fn is_type(&self, code: [u8; 4], ty: u16) -> bool;
     /// The sell test as far as the client knows it: the items
     /// `quest` column is 0 and the type is not 39. The item flag 0x1000 is not
-    /// in the stream; the server refuses such a sale (D2RUST's own).
+    /// in the stream; the server refuses such a sale (D2Gamma's own).
     fn sellable(&self, code: [u8; 4]) -> bool;
     /// The `books` table: (scroll code, book code) per spell row.
     fn books(&self) -> &[([u8; 4], [u8; 4])];

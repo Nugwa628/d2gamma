@@ -26,7 +26,7 @@ use crate::ui::front_end::screens::loading::{placement, Presented};
 
 /// `play --dump-loading FILE`: every loading-screen present, one row each
 /// (`index<TAB>kind<TAB>frame<TAB>x<TAB>y`, kind `loading`, `black` or
-/// `world`), rewritten whenever a present is added. `// D2RUST's own`: the
+/// `world`), rewritten whenever a present is added. `// D2Gamma's own`: the
 /// presents come from [`LoadingScreen::presented`], the same list the
 /// overlay shows; x, y are the cel position on the 800x600 display (L4 r3).
 #[derive(Resource)]
@@ -175,7 +175,7 @@ pub fn add_loading(app: &mut impl crate::app::session::Setup, files: Option<Arc<
     w.insert_resource(PendingFrames(frames));
     w.insert_resource(LoadingFrames::default());
     w.insert_resource(LoadingPass {
-        shown: crate::launch::env_os("D2RUST_SHOWN_FILE").map(std::path::PathBuf::from),
+        shown: crate::launch::env_os("D2GAMMA_SHOWN_FILE").map(std::path::PathBuf::from),
         ..default()
     });
     // The window's clear before the cover is drawn is black.
@@ -196,7 +196,7 @@ pub fn remove_loading(world: &mut World) {
     world.remove_resource::<LoadingPass>();
 }
 
-/// Which client pass the window last presented. `// D2RUST's own`:
+/// Which client pass the window last presented. `// D2Gamma's own`:
 /// the game's loading draw ends with a synchronous `EndScene` present,
 /// so each loading frame is on screen before the next pass runs; Bevy
 /// renders a pass later, on its render world, and this count lets the
@@ -221,7 +221,7 @@ struct LoadingPass {
     wait_for: u32,
     /// Presents shown so far (the index of the next one to show).
     seen: usize,
-    /// Launcher hand-off (`D2RUST_SHOWN_FILE`): the file the launcher writes
+    /// Launcher hand-off (`D2GAMMA_SHOWN_FILE`): the file the launcher writes
     /// once the menu window, which covers this one until then, is gone.
     /// Taken when it exists.
     shown: Option<std::path::PathBuf>,

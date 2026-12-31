@@ -25,6 +25,10 @@ impl Strs {
             (3381, w("Talk")),
             (3396, w("Trade")),
             (3397, w("Hire")),
+            (3382, w("Go East")),
+            (3400, w("cancel")),
+            (3401, w("ok")),
+            (11168, w("Reset")),
             (4142, w("cancel")),
             (4021, w("Identify Items: ")),
             (22696, w("Resurrect %s: %d")),
@@ -107,6 +111,7 @@ fn bytes(i: &ClientIntent) -> Vec<u8> {
 // selectable), the options, then `lowercasecancel`.
 #[test]
 fn kashyas_menu_is_ui_8_with_the_hire_request_and_the_box_above_her() {
+    let _guard = crate::ui::ui_space::test_lock();
     let (mut ui, mut root) = setup();
     let w = world(KASHYA, 10);
     open(&mut ui, &mut root, &w, KASHYA, 10);
@@ -151,7 +156,8 @@ fn kashyas_menu_is_ui_8_with_the_hire_request_and_the_box_above_her() {
 #[test]
 fn the_npc_box_anchor_follows_the_npc_under_ui_scale() {
     use crate::rules::camera::FrameSize;
-    use crate::ui::ui_space::{current, set_native, set_ui_scale, UI_SCALE_DEFAULT};
+    use crate::ui::ui_space::{current, set_native, set_ui_scale, test_lock, UI_SCALE_DEFAULT};
+    let _guard = test_lock();
     let w = world(AKARA, 1);
     for mode in [0, 1] {
         let frame = npc_anchor(&w, NPC, mode).unwrap();
@@ -161,7 +167,7 @@ fn the_npc_box_anchor_follows_the_npc_under_ui_scale() {
         let scaled = npc_anchor(&w, NPC, mode);
         set_ui_scale(UI_SCALE_DEFAULT);
         set_native(false);
-        assert_eq!(space.frame, FrameSize::D2RUST);
+        assert_eq!(space.frame, FrameSize::D2GAMMA);
         assert_eq!(space.ui.ui_left(), 133);
         let b = space.frame_to_box(Point::new(frame.0, frame.1));
         assert_eq!(scaled, Some((b.x, b.y)), "mode {mode}");
@@ -418,7 +424,7 @@ fn hire_opens_the_list_and_back_rebuilds_the_menu() {
     assert!(ui.npc_menu_box().is_some(), "Back built the menu again");
 }
 
-// A press outside the box ends the interaction (D2RUST's own until the
+// A press outside the box ends the interaction (D2Gamma's own until the
 // window handlers are specified) and the selection follows the pointer.
 #[test]
 fn the_pointer_selects_and_an_outside_press_ends_the_chat() {
@@ -840,7 +846,10 @@ fn an_open_interaction_includes_the_b2_greeting() {
     {
         let mut st = ui.npcm.borrow_mut();
         st.talk.menu_after = Some((NPC, AKARA, 1, 0));
-        st.talk.pending_open = Some((NPC, 900));
+        st.talk.pending_open = Some(crate::ui::messages::dialog::DialogOpen::Npc {
+            unit: Some(NPC),
+            id: 900,
+        });
     }
     assert!(!ui.npc_menu_up(), "the greeting is not the built menu");
     assert!(ui.npc_interaction_up(), "the interaction is still open");
@@ -1019,4 +1028,126 @@ fn a_press_that_reaches_the_hidden_box_ends_the_chat() {
     assert_eq!(root.take_intents()[0].0[0], 0x30);
     assert!(!ui.is_open(8));
     assert!(ui.npc_menu().is_none(), "Talk did not run");
+}
+
+fn live_world(class: u32) -> ClientWorld {
+    let mut w = world(class, 20);
+    w.units.get_mut(&ME).unwrap().mode = 1;
+    w
+}
+
+fn quest_flags(bits: &[(usize, usize)]) -> Output {
+    let mut record = [0; 96];
+    for (quest, bit) in bits {
+        let n = 16 * quest + bit;
+        record[n / 8] |= 1 << (n % 8);
+    }
+    Output::QuestFlags { record }
+}
+
+fn message(id: u8, a: u32, b: u32, c: Option<u32>) -> Vec<u8> {
+    let mut v = vec![id];
+    for n in [Some(a), Some(b), c].into_iter().flatten() {
+        v.extend_from_slice(&n.to_le_bytes());
+    }
+    v
+}
+
+#[test]
+fn travel_ends_the_talk_and_then_asks_for_the_level() {
+    const WARRIV: u32 = 155;
+    let (mut ui, mut root) = setup();
+    let w = live_world(WARRIV);
+    ui.apply_output(&quest_flags(&[(6, 0)]), &w).unwrap();
+    open(&mut ui, &mut root, &w, WARRIV, 20);
+    let rows = ui.npc_menu().unwrap().rows;
+    assert_eq!(rows[1].kind, Some(OptionKind::Travel(40)));
+    let at = ui.npc_menu_row_point(1).unwrap();
+    click(&mut ui, &mut root, &w, at);
+    assert_eq!(
+        root.take_intents().iter().map(bytes).collect::<Vec<_>>(),
+        [message(0x30, 1, NPC, None), message(0x38, 0, NPC, Some(40))]
+    );
+    assert!(!ui.is_open(8));
+}
+
+#[test]
+fn the_respec_asks_first_and_its_cancel_brings_the_menu_back() {
+    let (mut ui, mut root) = setup();
+    let w = live_world(AKARA);
+    let open_confirm = |ui: &mut OriginalUi, root: &mut UiRoot| {
+        let at = ui.npc_menu_row_point(2).unwrap();
+        click(ui, root, &w, at);
+        ui.npc_menu_poll(&w, root, &Strs::new());
+        let strings: Vec<u16> = ui
+            .npc_menu()
+            .unwrap()
+            .rows
+            .iter()
+            .map(|r| r.string)
+            .collect();
+        assert_eq!(strings, [STR_OK, STR_BACK]);
+        assert!(root.take_intents().is_empty());
+    };
+    ui.apply_output(&quest_flags(&[(1, 0), (41, 1)]), &w)
+        .unwrap();
+    open(&mut ui, &mut root, &w, AKARA, 20);
+    open_confirm(&mut ui, &mut root);
+    let at = ui.npc_menu_row_point(1).unwrap();
+    click(&mut ui, &mut root, &w, at);
+    ui.npc_menu_poll(&w, &mut root, &Strs::new());
+    assert_eq!(ui.npc_menu().unwrap().rows.len(), 4);
+    open_confirm(&mut ui, &mut root);
+    let esc = UiEvent::Action(ActionId(Action::GameMenu.index() as u16));
+    send(&mut ui, &mut root, &w, esc);
+    ui.npc_menu_poll(&w, &mut root, &Strs::new());
+    assert_eq!(ui.npc_menu().unwrap().rows.len(), 4);
+    open_confirm(&mut ui, &mut root);
+    let at = ui.npc_menu_row_point(0).unwrap();
+    click(&mut ui, &mut root, &w, at);
+    assert_eq!(
+        root.take_intents().iter().map(bytes).collect::<Vec<_>>(),
+        [message(0x30, 1, NPC, None), message(0x38, 0, NPC, Some(0))]
+    );
+}
+
+#[test]
+fn the_respec_row_needs_a_reset_to_use() {
+    for (bits, difficulty, shown) in [
+        (&[(1, 0)][..], 0, false),
+        (&[(1, 0), (41, 1)], 0, true),
+        (&[(1, 0), (41, 1), (41, 0)], 0, false),
+        (&[(1, 0)], 2, true),
+        (&[(1, 0), (41, 0)], 2, false),
+        (&[(41, 1)], 0, false),
+    ] {
+        let (mut ui, mut root) = setup();
+        let mut w = live_world(AKARA);
+        w.difficulty = difficulty;
+        ui.apply_output(&quest_flags(bits), &w).unwrap();
+        open(&mut ui, &mut root, &w, AKARA, 20);
+        let rows = ui.npc_menu().unwrap().rows;
+        assert_eq!(
+            rows.iter().any(|r| r.kind == Some(OptionKind::Respec)),
+            shown,
+            "{bits:?} in difficulty {difficulty}"
+        );
+    }
+}
+
+#[test]
+fn the_resurrect_row_is_hidden_in_classic_games() {
+    for (expansion, shown) in [(0, false), (1, true)] {
+        let (mut ui, mut root) = setup();
+        let mut w = live_world(KASHYA);
+        w.expansion = expansion;
+        ui.npcm.borrow_mut().resurrect = Some(500);
+        open(&mut ui, &mut root, &w, KASHYA, 20);
+        let rows = ui.npc_menu().unwrap().rows;
+        assert_eq!(
+            rows.iter().any(|r| r.kind == Some(OptionKind::Resurrect)),
+            shown,
+            "expansion={expansion}"
+        );
+    }
 }

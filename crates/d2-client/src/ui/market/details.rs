@@ -1,4 +1,4 @@
-// D2RUST's own: the market browser's details column and boxes.
+// D2Gamma's own: the market browser's details column and boxes.
 //! The right column of the browser: the picked listing's tip (the game's
 //! from its record, [`super::tip`]), its comparison with the item the
 //! player wears in its slot, the seller and the price, exactly, Price

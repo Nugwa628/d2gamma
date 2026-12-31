@@ -112,7 +112,7 @@ pub fn item_parts(archives: &dyn TableFiles) -> Result<ItemParts, String> {
     let table = set.table("inventory").ok_or("inventory not loaded")?;
     let inventory: Vec<Inventory> = decode_all(table).map_err(|e| e.to_string())?;
     let mut belts = belt_parts(&set).unwrap_or_else(|e| {
-        warn!("belt (D2RUST's own, unverified): {e}; no belt row");
+        warn!("belt (D2Gamma's own, unverified): {e}; no belt row");
         BeltParts::default()
     });
     belts.beltable = rows
@@ -132,7 +132,7 @@ pub fn item_parts(archives: &dyn TableFiles) -> Result<ItemParts, String> {
 
 /// The item tool tips of the user's tables: the game's item tables for
 /// the stream reader, the name and description columns, and the string
-/// tables (`ui::item_tip`). D2RUST's own, unverified: a load error is
+/// tables (`ui::item_tip`). D2Gamma's own, unverified: a load error is
 /// logged by the caller and leaves the preview without tips.
 pub fn item_tips(
     archives: &dyn TableFiles,

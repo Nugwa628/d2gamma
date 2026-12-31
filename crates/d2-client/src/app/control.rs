@@ -40,6 +40,7 @@
 //! The channel runs in `First`, before the bridge frame, so the hold, the
 //! input and the reads all fall between two bridge frames.
 
+pub mod player;
 pub mod protocol;
 pub mod transport;
 
@@ -58,7 +59,7 @@ pub use self::transport::Transport;
 use self::transport::{Channel, Incoming};
 use super::play::ServerClock;
 use super::server_thread::ThreadLink;
-use super::single_player::Link;
+use super::single_player::{Link, LiveData};
 use crate::bridge::link::{LinkError, Pumped, SendQueue, Sent, ServerLink};
 use crate::bridge::mirror::DynLink;
 use crate::bridge::BridgeResource;
@@ -221,6 +222,11 @@ enum Pending {
         seen: u64,
         since: Instant,
     },
+    /// A player command on its worker; the tick it waits for, if any.
+    Player {
+        asks: Mutex<std::sync::mpsc::Receiver<player::remote::Ask>>,
+        wait: Option<PlayerWait>,
+    },
     /// `shot PATH`: the PNG's result once the capture has written it;
     /// `None` while it waits for the picture ([`shot_ready`]), with the
     /// passes waited.
@@ -230,6 +236,14 @@ enum Pending {
         done: Option<ShotResult>,
         waited: u32,
     },
+}
+
+/// The ticks a player command waits for.
+struct PlayerWait {
+    target: u64,
+    seen: u64,
+    since: Instant,
+    done: std::sync::mpsc::Sender<Result<(), String>>,
 }
 
 /// The open channel of a `play --control` game.
@@ -242,6 +256,8 @@ pub struct Control {
     /// Lines received and not yet run.
     lines: VecDeque<String>,
     pending: Option<Pending>,
+    live: Arc<LiveData>,
+    player: player::Player,
     /// The game is held (`pause`, `step-ticks`, and from the start).
     paused: bool,
     /// A driver is there and has no `hello` yet.
@@ -268,6 +284,7 @@ pub fn open(
     inner: DynLink,
     server: Server,
     transport: Transport,
+    live: Arc<LiveData>,
 ) -> anyhow::Result<(DynLink, Control)> {
     let channel =
         transport::open(transport).map_err(|e| anyhow::anyhow!("--control {transport:?}: {e}"))?;
@@ -288,6 +305,8 @@ pub fn open(
             received,
             lines: VecDeque::new(),
             pending: None,
+            live,
+            player: player::Player::default(),
             paused: true,
             hello_due: false,
             passes: 0,
@@ -400,7 +419,10 @@ fn control_frame(world: &mut World) {
                 }
             }
         }
-        let stepping = matches!(c.pending, Some(Pending::Ticks { .. }));
+        let stepping = matches!(
+            c.pending,
+            Some(Pending::Ticks { .. } | Pending::Player { wait: Some(_), .. })
+        );
         let held = c.paused && !stepping;
         let mut bridge = world.resource_mut::<BridgeResource>();
         bridge.0.set_held(held);
@@ -419,10 +441,69 @@ impl Control {
         let _ = self.channel.replies.send(v.to_string());
     }
 
+    /// Serves the running player command until it waits for a tick or ends.
+    fn serve_player(&mut self, world: &mut World, tick: u64) {
+        use player::remote::Ask;
+        let Some(Pending::Player { mut asks, mut wait }) = self.pending.take() else {
+            return;
+        };
+        if let Some(w) = &mut wait {
+            if tick < w.target {
+                if tick != w.seen {
+                    w.seen = tick;
+                    w.since = Instant::now();
+                }
+                let failed = if world.resource::<BridgeResource>().0.menu_paused() {
+                    Some("a game menu pauses the game")
+                } else {
+                    (w.since.elapsed() > TICK_WAIT).then_some("no server tick came")
+                };
+                match failed {
+                    None => {
+                        self.pending = Some(Pending::Player { asks, wait });
+                        return;
+                    }
+                    Some(e) => drop(w.done.send(Err(e.into()))),
+                }
+            } else {
+                let _ = w.done.send(Ok(()));
+            }
+        }
+        loop {
+            match asks.get_mut().unwrap_or_else(|e| e.into_inner()).recv() {
+                Ok(Ask::Do(job)) => job(&mut Live {
+                    world,
+                    control: self,
+                }),
+                Ok(Ask::Tick(n, done)) => {
+                    let wait = Some(PlayerWait {
+                        target: tick + u64::from(n),
+                        seen: tick,
+                        since: Instant::now(),
+                        done,
+                    });
+                    self.pending = Some(Pending::Player { asks, wait });
+                    return;
+                }
+                Ok(Ask::Done(end)) => {
+                    let (player, reply) = *end;
+                    self.player = player;
+                    self.reply(reply);
+                    return;
+                }
+                Err(_) => {
+                    self.reply(json!({"k": "error", "error": "the player command failed"}));
+                    return;
+                }
+            }
+        }
+    }
+
     /// Answers the pending command once its frames have run.
     fn finish_pending(&mut self, world: &mut World, tick: u64) {
         let reply = match &mut self.pending {
             None => return,
+            Some(Pending::Player { .. }) => return self.serve_player(world, tick),
             Some(Pending::Frames(left)) => {
                 *left = left.saturating_sub(1);
                 if *left > 0 {
@@ -589,6 +670,26 @@ impl Control {
                 self.hold_keys(world, protocol::key_codes(vk));
                 ok("rawkey")
             }
+            Command::Player(line) => {
+                self.paused = true;
+                let started = player::live::load_names(world, &self.live).and_then(|()| {
+                    let player = std::mem::take(&mut self.player);
+                    let hz = d2_sim::tick::TickRate::GAME.hz();
+                    player::remote::start(player, line, hz).map_err(|e| e.to_string())
+                });
+                match started {
+                    Ok(asks) => {
+                        let asks = Mutex::new(asks);
+                        self.pending = Some(Pending::Player { asks, wait: None });
+                        self.serve_player(world, tick);
+                        None
+                    }
+                    Err(e) => Some(json!({"k": "error", "error": e})),
+                }
+            }
+            Command::Restart(_) | Command::Load(..) | Command::Save(_) => {
+                Some(json!({"k": "error", "error": protocol::NO_RESTART}))
+            }
             Command::ClickUnit(_)
             | Command::InteractUnit(_)
             | Command::UseUnit(_)
@@ -686,6 +787,66 @@ impl Control {
             waited: 0,
         });
         Ok(())
+    }
+}
+
+/// The windowed game as a player command reads and drives it; it ticks
+/// between two frames ([`Control::serve_player`]), never from here.
+struct Live<'a> {
+    world: &'a mut World,
+    control: &'a mut Control,
+}
+
+impl player::Game for Live<'_> {
+    fn hz(&self) -> u32 {
+        d2_sim::tick::TickRate::GAME.hz()
+    }
+    fn view(&mut self) -> Result<player::View, String> {
+        player::live::view(self.world)
+    }
+    fn items(&mut self) -> Result<Vec<player::Item>, String> {
+        player::live::items_of(self.world)
+    }
+    fn map(&mut self, levels: &[u32]) -> Result<Vec<player::LevelMap>, String> {
+        player::live::map(self.world, &self.control.server, levels)
+    }
+    fn links(&mut self) -> Result<Vec<player::Link>, String> {
+        player::live::links(self.world, &self.control.server)
+    }
+    fn elements(&mut self) -> Result<Vec<crate::ui::ui_ids::UiElement>, String> {
+        Ok(player::live::elements(self.world))
+    }
+    fn input(&mut self, input: player::Input) -> Result<(), String> {
+        let keys = player::live::input(self.world, input);
+        self.control.hold_keys(self.world, keys);
+        self.world.non_send_mut::<WorldViewUi>().redraw();
+        Ok(())
+    }
+    fn tick(&mut self, _: u32) -> Result<(), String> {
+        Err("a windowed game ticks between frames".into())
+    }
+    fn sent(&mut self, id: u8) -> Result<u32, String> {
+        Ok(player::live::count(&self.control.sent, id))
+    }
+    fn received(&mut self, id: u8) -> Result<u32, String> {
+        Ok(player::live::count(&self.control.received, id))
+    }
+    fn state(&mut self) -> Result<Value, String> {
+        self.control
+            .state_of(self.world)
+            .map_err(|e| format!("{e:#}"))
+    }
+    fn skill_id(&mut self, name: &str) -> Result<Option<u16>, String> {
+        player::live::skill_id(self.world, name)
+    }
+    fn level_id(&mut self, name: &str) -> Result<Option<u32>, String> {
+        player::live::level_id(self.world, name)
+    }
+    fn classes(&mut self, target: &player::Spec) -> Result<Vec<(u8, u32)>, String> {
+        Ok(player::live::classes(self.world, target))
+    }
+    fn help(&mut self, command: &d2_proto::dev::DevCommand) -> Result<String, String> {
+        player::live::help(self.world, &self.control.server, command)
     }
 }
 

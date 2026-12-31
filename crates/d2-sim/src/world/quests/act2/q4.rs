@@ -26,6 +26,8 @@ const DROGNAN: u16 = 177;
 const JERHYN: u16 = 201;
 /// Arcane Sanctuary.
 const SANCTUARY: u32 = 74;
+/// The arrival tile in the Arcane Sanctuary: its portal platform.
+const SANCTUARY_ARRIVAL: u32 = 11;
 /// Harem Level 1.
 const HAREM1: u32 = 50;
 /// Palace Cellar 3.
@@ -464,17 +466,35 @@ pub fn portal_init<W: QuestWorld>(ctl: &mut QuestControl, w: &mut W, object: Uni
     }
 }
 
-/// `0x0059BAF0(level)` (§6.9): called by the portal's operate 34
-/// (`0x005846B0`) with the level it is in.
-pub fn portal_operate<W: QuestWorld>(ctl: &mut QuestControl, _w: &mut W, level: u32) {
+/// Operate 34: the portal between the palace cellar and the Arcane
+/// Sanctuary. A closed one opens; an open one takes the player to the other
+/// side, and the portal there stands open from then on.
+pub fn portal_operate<W: QuestWorld>(
+    ctl: &mut QuestControl,
+    w: &mut W,
+    object: UnitId,
+    player: UnitId,
+) {
+    if w.object_mode(object) == 0 {
+        w.set_object_mode(object, 1);
+        let at = w.frame() + (w.object_anim_length(object) >> 8) + 1;
+        w.schedule_object_event(object, 1, at);
+        return;
+    }
+    let from = w.unit_level(object);
+    match from {
+        Some(SANCTUARY) => w.warp_to_level(player, CELLAR3, 0),
+        Some(CELLAR3) => w.warp_to_level(player, SANCTUARY, SANCTUARY_ARRIVAL),
+        _ => return,
+    }
     let Some(i) = ctl.find(CHAIN) else { return };
     let x = x4(ctl, i);
-    match level {
-        SANCTUARY if x.portal_mode_cellar == 0 => {
+    match from {
+        Some(SANCTUARY) if x.portal_mode_cellar == 0 => {
             x.portal_mode_cellar = 1;
             x.portal_mode_sanctuary = 2;
         }
-        CELLAR3 if x.portal_mode_sanctuary == 0 => {
+        Some(CELLAR3) if x.portal_mode_sanctuary == 0 => {
             x.portal_mode_sanctuary = 1;
             x.portal_mode_cellar = 2;
         }

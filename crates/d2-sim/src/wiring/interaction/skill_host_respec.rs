@@ -1,7 +1,7 @@
 //! A mod game's skill reset and resurrection hooks on the skill view:
 //! [`SkillRespec`] on [`UseView`], and the two calls that hand the view to
 //! the mod's [`crate::rules::SkillProvider`] ([`respec`] in place of
-//! D2RUST's own skill reset, [`resurrected`] after a player's
+//! D2Gamma's own skill reset, [`resurrected`] after a player's
 //! resurrection). A host whose [`Pending`] value also implements
 //! [`UseRest`] routes [`Pending::mod_respec`] and
 //! [`Pending::mod_resurrected`] here.
@@ -70,9 +70,9 @@ fn on_view<X: Pending + UseRest, T>(
     f(&mut w)
 }
 
-/// The mod game's skill reset of `player`, asked before D2RUST's own (the
+/// The mod game's skill reset of `player`, asked before D2Gamma's own (the
 /// NPC respec and the reset item): true when the mod did it. False under
-/// D2RUST's own rules.
+/// D2Gamma's own rules.
 pub fn respec<X: Pending + UseRest>(
     h: &mut ActionHooks<X>,
     sim: &mut Sim<'_>,
@@ -85,9 +85,9 @@ pub fn respec<X: Pending + UseRest>(
     on_view(h, sim, |w| p.respec(w, player))
 }
 
-/// Tells the mod game `player` was resurrected (after D2RUST's own
+/// Tells the mod game `player` was resurrected (after D2Gamma's own
 /// resurrection: passive states back on, life, mana and stamina full, in
-/// town). Nothing under D2RUST's own rules.
+/// town). Nothing under D2Gamma's own rules.
 pub fn resurrected<X: Pending + UseRest>(
     h: &mut ActionHooks<X>,
     sim: &mut Sim<'_>,

@@ -1,4 +1,4 @@
-// D2RUST's own: the market window over the lobby.
+// D2Gamma's own: the market window over the lobby.
 //! The market window ([`crate::ui::market`], plan `market-ui.md` K2)
 //! hosted by the lobby (plan `lobby-ui.md` L18): the lobby's MARKET button
 //! and the market key (Ctrl+I) open it over the lobby, on the selected
@@ -7,7 +7,7 @@
 //! - **The market** is the link's ([`OnlineLink::market`]): on a realm the
 //!   realm's own (`market::realm::RealmSource` on the lobby link's
 //!   queues: the link stays the one reader of the session); the fake
-//!   market ([`MarketParts::fake`], `D2RUST_MARKET=fake`) for tests and
+//!   market ([`MarketParts::fake`], `D2GAMMA_MARKET=fake`) for tests and
 //!   shots. Each fresh lobby entry starts it over and asks the realm's
 //!   state; the button is greyed with the reason until the market is open.
 //! - **Browse and buy only:** selling and claiming stay at the stash in a

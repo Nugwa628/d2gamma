@@ -697,16 +697,10 @@ pub fn quad_material(
     let (frame, exponent) = scene.unwrap_or_else(|| (images.background.clone(), 0.0));
     NativeUiMaterial {
         frame,
-        world: images.background.clone(),
-        screen: images.background.clone(),
         cover: targets.cover.clone(),
         add: targets.add.clone(),
         scale,
-        world_uv: Vec4::new(0.0, 0.0, 1.0, 1.0),
         flags: Vec4::new(0.0, 0.0, exponent, 0.0),
-        // No world layer here, so no edge fill from a tick before.
-        prev: images.background.clone(),
-        prev_uv: crate::world_view::smooth::NO_PREV,
     }
 }
 

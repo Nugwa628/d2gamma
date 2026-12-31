@@ -152,7 +152,7 @@ fn each_game_runs_its_own_rules_object() {
 }
 
 #[test]
-fn d2rusts_own_games_stay_original() {
+fn d2gammas_own_games_stay_original() {
     let mut host = joined(Ruleset::Original, 11);
     assert!(host.game.rules.is_original());
     assert!(host.game.events.action.hooks().rules.is_original());

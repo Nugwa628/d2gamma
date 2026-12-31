@@ -811,3 +811,27 @@ fn khalims_will_completes_by_the_durance_warp() {
         assert!(f.log.contains(&format!("delete {c}")), "{c}: {:?}", f.log);
     }
 }
+
+/// Whoever smashed the orb and left the game finds the stairs open in the
+/// next one, though the temple itself is not done.
+#[test]
+fn the_stairs_stay_open_after_save_and_exit() {
+    let (mut ctl, mut f, _) = setup();
+    f.f.objects.insert(ORB_U, (0x50, 404, 0));
+    f.weapons.insert(P1, *b"qf2 ");
+    act3::orb_operate(&mut ctl, &mut f, ORB_U, P1);
+    act3::orb_operate(&mut ctl, &mut f, ORB_U, P1);
+    let saved = f.flags(P1);
+    let (mut ctl, mut f, _) = setup();
+    f.p(P1).quests.flags[0] = saved;
+    call(
+        &mut ctl,
+        &mut f,
+        CH,
+        ev(event::PLAYER_STARTED_GAME, Some(P1), Some(P1), 0, 0),
+    );
+    f.f.log.clear();
+    act3::stairs_r_init(&mut ctl, &mut f, STAIRS_U);
+    assert_eq!(f.log(), ["mode 81 2"]);
+    assert!(act3::durance_open(&ctl, 83));
+}

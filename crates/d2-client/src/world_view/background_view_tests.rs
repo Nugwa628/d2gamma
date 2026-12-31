@@ -76,7 +76,7 @@ fn world(level: u16) -> ClientWorld {
 fn framed() -> WorldFrame {
     WorldFrame {
         camera: Some(Camera::new(
-            FrameSize::D2RUST,
+            FrameSize::D2GAMMA,
             OpenMode::NONE,
             crate::rules::camera::ClientPos { x: 0, y: 0 },
             (0, 0),
@@ -216,7 +216,7 @@ fn a_mod_backdrop_scales_to_cover_the_frame() {
     }
     for (size, cell, top) in [
         (FrameSize::PLAY, (640, 480), -120),
-        (FrameSize::D2RUST, (400, 300), 0),
+        (FrameSize::D2GAMMA, (400, 300), 0),
     ] {
         let mut src = MemorySource::default();
         src.insert("mod\\peak.dc6", dc6(4, 4, 3));

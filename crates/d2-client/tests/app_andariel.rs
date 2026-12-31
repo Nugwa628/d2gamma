@@ -7,7 +7,7 @@
 //!
 //! Andariel's link to chain 6 is her creation-time boss mods'. The quest
 //! events run within the tick of their cause (checked against a
-//! reference run of the game on 2026-10-15: in the game and in D2RUST
+//! reference run of the game on 2026-10-15: in the game and in D2Gamma
 //! slot 6 goes 4 → 20 (ENTERAREA) in the frame of the
 //! warp to Catacombs Level 4 and → 0x2016 (REWARDPENDING, PRIMARYGOALDONE)
 //! in the frame Andariel dies, state and packets equal over 240 frames);

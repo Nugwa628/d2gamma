@@ -104,7 +104,7 @@ pub struct DumpArgs {
     pub difficulty: u8,
     /// `--ticks T`: server ticks to run.
     pub ticks: u32,
-    /// Simulation rate for this headless run (60 Hz by default).
+    /// Simulation rate for this headless run (the game's by default).
     pub tick_rate: d2_sim::tick::TickRate,
     /// `--every n`: snapshot the frames that are multiples of n (default 1).
     pub every: u32,
@@ -772,7 +772,7 @@ pub fn dump<W: Write>(
     fields.extend(state::HOST_FIELDS.iter().map(|k| (*k).to_owned()));
     gaps.extend(RUN_GAPS.iter().map(|g| (*g).to_owned()));
     let header = state::Header {
-        side: "d2rust".into(),
+        side: "d2gamma".into(),
         tool: info.tool.clone(),
         date: info.date.clone(),
         command: info.command.clone(),
@@ -1293,7 +1293,7 @@ pub(super) fn snapshot_host<C: Clock>(h: &pokes::ServerHost<C>) -> state::StateS
     }
     // A player corpse (mode 17) holds an all-zero quest record: the death
     // corpse's spawn runs the
-    // player-data init, which allocates three zeroed records. D2RUST keeps no
+    // player-data init, which allocates three zeroed records. D2Gamma keeps no
     // record for it, so the export writes the empty one.
     for u in &mut s.units {
         if u.ut == d2_sim::units::lists::UnitType::Player as u8 && u.m == Some(17) && u.q.is_none()
@@ -1307,7 +1307,7 @@ pub(super) fn snapshot_host<C: Clock>(h: &pokes::ServerHost<C>) -> state::StateS
 /// An item in an inventory has a static path whose x, y are its place
 /// (the cell of a page, the belt slot, the body location) and whose direction
 /// is 0 (the state snapshot format).
-/// D2RUST keeps the place in the inventory model, not in a path record, so the
+/// D2Gamma keeps the place in the inventory model, not in a path record, so the
 /// export reads it there, also for an item that just left the ground (its
 /// ground path is stale).
 fn overlay_item_places(snap: &mut state::StateSnapshot, inv: &d2_sim::wiring::inventory::InvState) {
@@ -1357,7 +1357,7 @@ fn overlay_item_places(snap: &mut state::StateSnapshot, inv: &d2_sim::wiring::in
 
 /// `own` of an item: the holder of the inventory
 /// the item is linked into (item data +0x5C -> inventory +0x08 owner
-/// unit); absent on the ground (no inventory) or with a 0 GUID. D2RUST
+/// unit); absent on the ground (no inventory) or with a 0 GUID. D2Gamma
 /// keeps the link in the inventory model.
 ///
 /// A store item (vendor flag, unit +0xC8 bit 2)
@@ -1635,9 +1635,8 @@ mod tests {
         assert_eq!(
             parse_args(&args(&["--ticks", "60", "--out", "o"]))
                 .unwrap()
-                .tick_rate
-                .hz(),
-            60
+                .tick_rate,
+            d2_sim::tick::TickRate::GAME
         );
         for hz in ["25", "60", "1000"] {
             let a = parse_args(&args(&["--ticks", "60", "--out", "o", "--tick-rate", hz])).unwrap();
@@ -1665,20 +1664,25 @@ mod tests {
         );
     }
 
+    /// A recording made at the game's rate: `GAME` stands for it.
+    fn recorded(text: &str) -> String {
+        text.replace("GAME", &d2_sim::tick::TickRate::GAME.hz().to_string())
+    }
+
     #[test]
     fn gfx_ready_from_a_client_recording() {
-        let text = "{\"k\":\"header\",\"format\":\"state-1\",\"tick_rate\":60}\n\
+        let text = "{\"k\":\"header\",\"format\":\"state-1\",\"tick_rate\":GAME}\n\
                     {\"k\":\"snap\",\"f\":3,\"units\":[],\"gfx_ready\":[[19,1],[147,6]]}\n\
                     {\"k\":\"snap\",\"f\":4,\"units\":[],\"gfx_ready\":[]}\n\
                     {\"k\":\"snap\",\"f\":5,\"units\":[],\"gfx_ready\":null}\n\
                     {\"k\":\"snap\",\"f\":6,\"units\":[]}\n";
-        let m = parse_gfx_ready(text, d2_sim::tick::TickRate::GAME).unwrap();
+        let m = parse_gfx_ready(&recorded(text), d2_sim::tick::TickRate::GAME).unwrap();
         assert_eq!(m.keys().copied().collect::<Vec<_>>(), vec![3, 4]);
         assert!(m[&3].ready(19, 0) && !m[&3].ready(19, 1));
         assert!(m[&3].ready(147, 1) && m[&3].ready(147, 2));
         assert!(m[&4].masks.is_empty());
         assert!(parse_gfx_ready(
-            "{\"k\":\"header\",\"tick_rate\":60}\n{\"k\":\"snap\",\"f\":1,\"gfx_ready\":[[1]]}",
+            &recorded("{\"k\":\"header\",\"tick_rate\":GAME}\n{\"k\":\"snap\",\"f\":1,\"gfx_ready\":[[1]]}"),
             d2_sim::tick::TickRate::GAME
         )
         .is_err());
@@ -1687,19 +1691,19 @@ mod tests {
     #[test]
     fn send_clock_file() {
         let m = parse_send_clock(
-            "# send-clock 1\n# tick_rate 60\n0\t1000\n# note\n\n128\t96094\n",
+            &recorded("# send-clock 1\n# tick_rate GAME\n0\t1000\n# note\n\n128\t96094\n"),
             d2_sim::tick::TickRate::GAME,
         )
         .unwrap();
         assert_eq!(m.into_iter().collect::<Vec<_>>(), [(0, 1000), (128, 96094)]);
         assert!(parse_send_clock("0\t1000\n", d2_sim::tick::TickRate::GAME).is_err());
         assert!(parse_send_clock(
-            "# send-clock 1\n# tick_rate 60\n5 x\n",
+            &recorded("# send-clock 1\n# tick_rate GAME\n5 x\n"),
             d2_sim::tick::TickRate::GAME
         )
         .is_err());
         assert!(parse_send_clock(
-            "# send-clock 1\n# tick_rate 60\n5\t-1\n",
+            &recorded("# send-clock 1\n# tick_rate GAME\n5\t-1\n"),
             d2_sim::tick::TickRate::GAME
         )
         .is_err());
@@ -1708,7 +1712,9 @@ mod tests {
     #[test]
     fn player_seed_file() {
         let m = parse_player_seed(
-            "# player-seed 1\n# tick_rate 60\n30\t1047242942\t1330563431\n# n\n\n31\t1\t2\n",
+            &recorded(
+                "# player-seed 1\n# tick_rate GAME\n30\t1047242942\t1330563431\n# n\n\n31\t1\t2\n",
+            ),
             d2_sim::tick::TickRate::GAME,
         )
         .unwrap();
@@ -1718,17 +1724,17 @@ mod tests {
         );
         assert!(parse_player_seed("30\t1\t2\n", d2_sim::tick::TickRate::GAME).is_err());
         assert!(parse_player_seed(
-            "# player-seed 1\n# tick_rate 60\n30\t1\n",
+            &recorded("# player-seed 1\n# tick_rate GAME\n30\t1\n"),
             d2_sim::tick::TickRate::GAME
         )
         .is_err());
         assert!(parse_player_seed(
-            "# player-seed 1\n# tick_rate 60\n30\t1\t2\t3\n",
+            &recorded("# player-seed 1\n# tick_rate GAME\n30\t1\t2\t3\n"),
             d2_sim::tick::TickRate::GAME
         )
         .is_err());
         assert!(parse_player_seed(
-            "# player-seed 1\n# tick_rate 60\n30\t-1\t2\n",
+            &recorded("# player-seed 1\n# tick_rate GAME\n30\t-1\t2\n"),
             d2_sim::tick::TickRate::GAME
         )
         .is_err());

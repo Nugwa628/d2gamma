@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.1.1.3178
+
+25 Hz simulation switch, smooth high-refresh camera and motion, full five-act campaign parity, and over 100 gameplay,
+combat, quest, monster, item, UI and server fixes.
+
+> **Upgrade note (online realms):** This release switches the simulation to 25 ticks per second and completes the
+> rename of the server programs (`d2gamma-realm`, `d2gamma-node`, `game = "d2gamma"`, wire ALPN `d2gamma/5`). Update
+> client, realm and node together.
+
+### Engine, tick rate & smoothness
+
+- **25 Hz simulation:** the server simulation now runs at Diablo II's original 25 ticks per second so attack-speed
+  breakpoints, cast frames, hit recovery, block frames, poison durations and missile lifetimes match the original
+  tables without rounding drift.
+- **Smooth high-refresh camera & motion:** the renderer interpolates camera and unit positions smoothly between
+  25 Hz simulation ticks at 60–144+ FPS.
+- **Step-frame & GPU performance:** replaced per-tick thread spawning with a persistent render worker thread,
+  switched atlas uploads to incremental GPU patches, eliminated per-step 4 MiB atlas clones and 921 KB GPU
+  readback/re-upload cycles via live GPU base chaining, and moved scene binning and tile/unit prep to flat
+  zero-allocation paths—cutting heavy-scene step-frame CPU/GPU cost by 2.6×–4.6× and worst-1% spikes by 14×–37×.
+
+### Five-act campaign & quests
+
+- **End-to-end 5-act completion:** a single character can now play continuously from Act 1 Rogue Encampment through
+  Andariel, Duriel, Mephisto, Diablo and Baal to the Worldstone Chamber ending and back into Harrogath.
+- **Quest & boss fixes:** fixed Blood Raven, Countess, Malus/Charsi imbue, Radament, Horadric Staff & Summoner,
+  Duriel, Khalim's Will & Compelling Orb, Travincal Council & Mephisto moat bridge, Izual spirit & quest credit,
+  Hellforge hammer/gem drops, Chaos Sanctuary seals & Diablo spawn (including recycled unit IDs and seal placement),
+  Shenk, Anya rescue & Malah scroll, Nihlathak, Arreat Summit Ancients altar & Keep entrance, Baal's five waves
+  (including Shaman-revived Warped Ones), and Tyrael's portal.
+- **Quest-item & save persistence:** quest chains and corpse flags now restore cleanly across room unstreaming and
+  save/reload.
+
+### Combat, skills & items
+
+- **Combat & controls:** melee reach checks line of sight across walls and closed doors; monsters behind closed
+  visibility-blocking doors no longer steal mouse hover from the door; holding mouse buttons during hit recovery or
+  blocking no longer drops input; client block/hit-recovery animation end ticks match the server.
+- **Skills & character services:** wired Akara's Act 1 respec and the Token of Absolution; fixed skill-bar updates,
+  charge/leap/teleport edge cases, multi-projectile/client missile overlays, curses, auras, summons and transformations.
+- **Items, inventory & town services:** fixed full-inventory ground-item clicks (items no longer vanish from client
+  view when pickup is refused), worn-item requirements and stat/resistance recalculation, durability/repair,
+  recharging, socketing/runewords, Horadric Cube recipes, gambling, vendor tabs and quest reward items.
+
+### Monsters, UI, audio & servers
+
+- **Monsters & AI:** fixed ghost/dead-with-life states, shaman resurrection hostility, fetishes/dismounted riders,
+  summoner/spawner AIs, boss immunities, elemental enchant triggers and monster sound/overlay cues.
+- **UI & visuals:** fixed ground-item and monster tint/palette transforms, NPC dialogue menus, quest log updates,
+  character stat/skill displays and HUD indicators.
+- **Rename to `d2gamma`:** completed renaming server crates, binaries, configs, service units and environment
+  variables (`d2gamma-realm`, `d2gamma-node`, `d2gamma-audit`, `D2GAMMA_*`, `game = "d2gamma"`, ALPN `d2gamma/5`).
+  Hard-coded fallback server addresses have been removed; online clients read `servers.toml` or user input.
+
 ## 0.1.1.3177
 
 A hireling fix release.

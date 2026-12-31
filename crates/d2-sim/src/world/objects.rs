@@ -46,9 +46,9 @@ pub use shrines::{ShrineWorld, StateList, StateRequest};
 
 /// `objects.txt` rows the dispatchers accept.
 pub const CLASS_BOUND: u16 = 573;
-/// Init function numbers D2RUST has (0-79).
+/// Init function numbers D2Gamma has (0-79).
 pub const INIT_FN_BOUND: u8 = 80;
-/// Operate function numbers D2RUST has (0-100). A mod game's operate
+/// Operate function numbers D2Gamma has (0-100). A mod game's operate
 /// functions may use numbers past it (MS8b).
 pub const OPERATE_FN_BOUND: u8 = 101;
 /// Object mode bound.
@@ -495,7 +495,7 @@ pub trait ObjectWorld {
         false
     }
     /// The game's rules; a mod game's operate functions come from them
-    /// ([`ObjectProvider`]). Default: D2RUST's.
+    /// ([`ObjectProvider`]). Default: D2Gamma's.
     fn rules(&self) -> &Ruleset {
         &crate::rules::ORIGINAL
     }
@@ -606,7 +606,7 @@ pub fn init_route(n: u8) -> Route {
 pub fn operate_route(n: u8) -> Route {
     match n {
         0 | 35..=38 | 60 | 74..=100 => Route::Null,
-        1 | 2 | 3 | 4 | 5 | 7 | 8 | 11 | 14 | 15 | 22 | 68 => Route::Here,
+        1 | 2 | 3 | 4 | 5 | 7 | 8 | 11 | 14 | 15 | 22 | 43 | 68 => Route::Here,
         // Mechanisms ([`mech`]).
         13 | 16 | 17 | 18 | 19 | 20 | 26 | 27 | 29 | 30 | 32 | 47 | 48 | 50 | 51 | 61 => {
             Route::Here
@@ -1244,7 +1244,7 @@ pub fn dispatch<W: ObjectHost>(
         }
     }
     let n = t.object(class)?.operatefn;
-    // A mod game's functions may use numbers past D2RUST's bound.
+    // A mod game's functions may use numbers past D2Gamma's bound.
     let rules = w.rules().clone();
     let provider = rules.objects().filter(|p| p.has_operate(n));
     if n >= OPERATE_FN_BOUND && provider.is_none() {
@@ -1260,7 +1260,7 @@ pub fn dispatch<W: ObjectHost>(
         class,
         operate_fn: n,
     };
-    // The mod's function first; `None` falls through to D2RUST's.
+    // The mod's function first; `None` falls through to D2Gamma's.
     if let Some(p) = provider {
         if let Some(r) = p.operate(ctl, t, w, &op) {
             return r.map(Dispatch::Done);
@@ -1294,6 +1294,7 @@ fn run_operate<W: ObjectHost>(
         11 => misc::torch(ctl, t, w, op).map(Some),
         15 => misc::portal(ctl, t, w, op),
         22 => misc::well(ctl, t, w, op).map(Some),
+        43 => misc::one_way_portal(ctl, w, op).map(Some),
         13 | 16..=20 | 26 | 27 | 29 | 30 | 32 | 47 | 48 | 50 | 51 | 61 => {
             mech::operate(ctl, t, w, op).map(Some)
         }
@@ -1321,7 +1322,7 @@ pub fn object_event<W: ObjectHost>(
     obj: UnitId,
     ev: u8,
 ) -> Result<EventRun, ObjectError> {
-    // A mod game's handler first; `None` falls through to D2RUST's.
+    // A mod game's handler first; `None` falls through to D2Gamma's.
     let rules = w.rules().clone();
     if let Some(p) = rules.objects().filter(|p| p.has_event(ev)) {
         if let Some(r) = p.event(ctl, t, w, obj, ev) {
@@ -1363,11 +1364,8 @@ fn end_anim<W: ObjectWorld>(
     Ok(())
 }
 
-/// Event 11: a portal object by the object's level: 111 → 125, 112 →
-/// 126, else 127.
-///
-/// TODO: the portal creator's placement and mode are not known yet; the
-/// matching portal is requested from the seam.
+/// Event 11: creates the linked red portal by the object's level (111 → 125,
+/// 112 → 126, else 127).
 fn delayed_portal<W: ObjectHost>(
     _ctl: &mut ObjectControl,
     _t: &ObjectTables,

@@ -130,7 +130,7 @@ pub fn roll_value(seed: &mut Seed, min: i32, max: i32) -> i32 {
 /// runewords the legacy table, otherwise each slot of the record's
 /// `properties` row in order. A slot runs a mod game's property function
 /// when the game's rules have one for its id (asked first, also for ids
-/// past D2RUST's), else D2RUST's; the first slot with a function neither
+/// past D2Gamma's), else D2Gamma's; the first slot with a function neither
 /// knows ends the row. Slot 0's result is the `prev` the later slots see.
 /// A legacy fatal is kept in [`Item::fatal`] and stops every later
 /// record.

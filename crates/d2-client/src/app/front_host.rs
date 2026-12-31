@@ -398,7 +398,7 @@ impl IndexFrame {
     }
 }
 
-/// The palette index nearest to `rgb` (D2RUST's own boxes).
+/// The palette index nearest to `rgb` (D2Gamma's own boxes).
 fn nearest(pal: &Palette, rgb: [u8; 3]) -> u8 {
     let dist = |i: u8| {
         let c = pal.colors[usize::from(i)];
@@ -553,7 +553,7 @@ fn fact_path(file: &str) -> String {
 /// The `draws.tsv` rows of one front-end
 /// frame: `StartDraw`, `ClearScreen`, then a `CelDraw` per art / blend cel
 /// and a `CelDrawColor` per text glyph, in draw order. Dolls and boxes
-/// (D2RUST's own) are not rows. Measured cells come from the DC6 frames.
+/// (D2Gamma's own) are not rows. Measured cells come from the DC6 frames.
 /// A cel's width, height and offsets.
 type Dims = (u32, u32, i32, i32);
 
@@ -849,7 +849,7 @@ pub(crate) fn item_cels(
                 }
             }
         }
-        // D2RUST's own boxes: a dark box and (`Border`) a 1 px outline.
+        // D2Gamma's own boxes: a dark box and (`Border`) a 1 px outline.
         DrawItem::Rect { at, w, h } => {
             let c = nearest(&pal, [8, 8, 12]);
             solid(emit, (at.x, at.y, *w, *h), c, 5, false);
@@ -1132,9 +1132,9 @@ pub struct FrontHost {
     /// The front-end music: serviced every
     /// tick, left when the flow ends.
     music: Option<std::sync::Arc<std::sync::Mutex<FrontMusic>>>,
-    /// D2RUST's own, tooling only: the pinned front-end clock ([`FePin`]).
+    /// D2Gamma's own, tooling only: the pinned front-end clock ([`FePin`]).
     pin: Option<FePin>,
-    /// D2RUST's own: the window hand-off to the game process ([`Handoff`]).
+    /// D2Gamma's own: the window hand-off to the game process ([`Handoff`]).
     handoff: Option<Handoff>,
     /// The native UI pass's atlas of this front end's cels
     /// (`super::front_ui`).
@@ -1143,9 +1143,9 @@ pub struct FrontHost {
     native_seq: u64,
 }
 
-/// The pinned front-end clock of the side-by-side harness (D2RUST's own; it
+/// The pinned front-end clock of the side-by-side harness (D2Gamma's own; it
 /// pins `GetTickCount` for the front end).
-/// `D2RUST_FE_PIN=<dir>` makes the front end
+/// `D2GAMMA_FE_PIN=<dir>` makes the front end
 /// tick only when `<dir>/target` (decimal) is above the ticks run so far, and
 /// publish `<dir>/ack` (the tick number) once that tick has been drawn and
 /// presented. Wall-clock time then plays no part in what the screen shows.
@@ -1159,7 +1159,7 @@ struct FePin {
 
 impl FePin {
     fn from_env() -> Option<Self> {
-        let dir = PathBuf::from(crate::launch::env_os("D2RUST_FE_PIN").filter(|v| !v.is_empty())?);
+        let dir = PathBuf::from(crate::launch::env_os("D2GAMMA_FE_PIN").filter(|v| !v.is_empty())?);
         Some(Self {
             dir,
             drawn: 0,
@@ -1176,7 +1176,7 @@ impl FePin {
     }
 }
 
-/// D2RUST's own: the front
+/// D2Gamma's own: the front
 /// end and the game run in two processes, so the window would be empty while
 /// the game process starts and builds. On a game load the front-end window
 /// stays up showing loading frame 0 (the init draw) until the game process
@@ -1247,7 +1247,7 @@ pub fn register_credits(reg: &mut Registry, art: &FrontArt) {
             } else {
                 "Credits.txt"
             };
-            // D2RUST's own, unverified: loose file first, then the archives.
+            // D2Gamma's own, unverified: loose file first, then the archives.
             credits::loose_file(expansion)
                 .or_else(|| src.read_file(&format!(r"data\local\ui\eng\{name}"))?.ok())
         }),
@@ -1835,7 +1835,7 @@ fn front_frame() -> crate::rules::camera::FrameSize {
     } else if WIDE.load(std::sync::atomic::Ordering::Relaxed) {
         crate::rules::camera::FrameSize::WIDE
     } else {
-        crate::rules::camera::FrameSize::D2RUST
+        crate::rules::camera::FrameSize::D2GAMMA
     }
 }
 

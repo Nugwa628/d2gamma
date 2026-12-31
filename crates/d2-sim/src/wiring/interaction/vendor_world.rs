@@ -49,8 +49,8 @@ pub trait VendorRest {
     fn send_transaction(&mut self, player: UnitId, t: Transaction);
     /// The buy price of a store item the player was just shown (S→C 0x9C
     /// action 11). A full client computes it from its own tables;
-    /// D2RUST's preview client has no price tables, so the host publishes it
-    /// here (D2RUST's own, unverified). Default: not published.
+    /// D2Gamma's preview client has no price tables, so the host publishes it
+    /// here (D2Gamma's own, unverified). Default: not published.
     fn store_price(&mut self, _player: UnitId, _item_guid: u32, _price: u32) {}
     // ---- NPC inventories
     fn new_store_inventory(&mut self, npc_class: u16, npc: Option<UnitId>);

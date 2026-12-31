@@ -85,6 +85,15 @@ pub trait MonsterWorld<X> {
         let _ = level;
         None
     }
+    /// The monster region's AI field (+0x2D4, trap kind; -1 unset).
+    fn region_ai_field(&self, level: u32) -> Option<i32> {
+        let _ = level;
+        None
+    }
+    /// Sets the monster region's AI field (+0x2D4, trap kind).
+    fn set_region_ai_field(&mut self, level: u32, value: i32) {
+        let _ = (level, value);
+    }
     /// The `mon1…` list of the levels record of `level`. `None`: no such
     /// record. Default: none.
     fn level_mon_list(&self, level: u32) -> Option<Vec<i32>> {
@@ -185,6 +194,21 @@ pub trait MonsterWorld<X> {
         let _ = (sim, h, room, class);
         None
     }
+    /// Spawn point for `class` in `room` constrained to `cl` when given.
+    fn spawn_point_coord(
+        &mut self,
+        sim: &mut Sim<'_>,
+        h: &mut ActionHooks<X>,
+        room: RoomId,
+        cl: Option<crate::monsters::population::CoordRect>,
+        class: i32,
+    ) -> Option<Option<(i32, i32)>> {
+        if cl.is_none() {
+            return self.spawn_point(sim, h, room, class);
+        }
+        let _ = (sim, h, room, cl, class);
+        None
+    }
     /// Creates a monster near a unit, around the unit's position in its room,
     /// on the lent world. `None`: the world cannot run it; `Some(None)`:
     /// nothing placed.
@@ -258,6 +282,11 @@ pub trait MonsterWorld<X> {
         unique: bool,
     ) -> bool {
         let _ = (sim, h, unit, unique);
+        false
+    }
+    /// Promotes `unit` to a unique monster (Monster Shrine, code 20).
+    fn make_unique(&mut self, sim: &mut Sim<'_>, h: &mut ActionHooks<X>, unit: UnitId) -> bool {
+        let _ = (sim, h, unit);
         false
     }
     /// The concrete state back (the lender downcasts it).

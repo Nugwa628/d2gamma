@@ -4,7 +4,7 @@
 //! stops ("talk on arrival"). The client sends no second 0x13. Part of
 //! `handlers::world`; the item and object approaches have the same shape.
 //!
-//! D2RUST's own, unverified: the arrival is read from the player's mode
+//! D2Gamma's own, unverified: the arrival is read from the player's mode
 //! leaving walk / run / town walk at the end of tick step 4 (after the
 //! timer queue moved the player, `WiredWorld::timer_step_work`), not from
 //! the step result of the player's step event; the queue is dropped by

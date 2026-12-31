@@ -63,23 +63,6 @@ pub struct SharpMaterial {
     /// ([`scale`]).
     #[uniform(2)]
     pub scale: PresentScale,
-    /// The part of the image the quad shows, in uv units: xy its origin,
-    /// zw its size. [`FULL_IMAGE`] shows the whole frame; a layer that
-    /// slides by a fraction of a pixel moves the origin instead.
-    #[uniform(3)]
-    pub uv_rect: Vec4,
-    /// The smooth camera's world layer only: the tick before's world
-    /// layer, read where the shifted image has no picture (its uv is
-    /// outside the image), at [`Self::prev_uv`] (`super::smooth::prev_uv`;
-    /// zero-sized: no fill). `None`: the image's clamped edge.
-    #[texture(4)]
-    pub prev: Option<Handle<Image>>,
-    #[uniform(5)]
-    pub prev_uv: Vec4,
-    /// Opaque for the game frame; [`AlphaMode2d::Blend`] for a layer with
-    /// transparent parts drawn over another (the smooth camera's screen
-    /// layer, `super::smooth`).
-    pub alpha_mode: AlphaMode2d,
 }
 
 /// How the presenting shaders scale the frame (WGSL `Present`; `filter`
@@ -93,19 +76,12 @@ pub struct PresentScale {
     pub filter: Vec4,
 }
 
-/// The whole image: origin (0, 0), size (1, 1).
-pub const FULL_IMAGE: Vec4 = Vec4::new(0.0, 0.0, 1.0, 1.0);
-
 impl SharpMaterial {
     /// The whole of `frame`, at scale 1 until the first placement.
     pub fn new(frame: Handle<Image>) -> Self {
         SharpMaterial {
             frame,
             scale: scale(1.0, 1.0),
-            uv_rect: FULL_IMAGE,
-            prev: None,
-            prev_uv: Vec4::ZERO,
-            alpha_mode: AlphaMode2d::Opaque,
         }
     }
 }
@@ -116,7 +92,7 @@ impl Material2d for SharpMaterial {
     }
 
     fn alpha_mode(&self) -> AlphaMode2d {
-        self.alpha_mode
+        AlphaMode2d::Opaque
     }
 }
 

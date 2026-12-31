@@ -1,25 +1,25 @@
 //! A mod game's Horadric Cube overrides (`docs/plans/mods/seams.md` MS8a):
 //! its recipe op codes and its output kinds.
 //!
-//! The mod answers first and D2RUST's own code runs when it doesn't:
+//! The mod answers first and D2Gamma's own code runs when it doesn't:
 //! - **Ops.** A recipe's `op` picks a test. [`CubeProvider::op_scope`] says
 //!   where the mod tests an op code (the recipe on the player, the slot-0
 //!   candidate, or every candidate); [`CubeProvider::op_test`] is that test.
-//!   Codes it gives no scope run D2RUST's tests ([`super::op_info`]; codes
-//!   D2RUST doesn't know always pass). A mod may take over one of D2RUST's
-//!   codes too: then D2RUST's test for that code doesn't run.
+//!   Codes it gives no scope run D2Gamma's tests ([`super::op_info`]; codes
+//!   D2Gamma doesn't know always pass). A mod may take over one of D2Gamma's
+//!   codes too: then D2Gamma's test for that code doesn't run.
 //! - **Outputs.** [`CubeProvider::output`] makes an output slot before
-//!   D2RUST looks at its kind: a portal-like event, nothing, or an item.
-//!   A mod item goes through D2RUST's finishing (removals, craft mods,
+//!   D2Gamma looks at its kind: a portal-like event, nothing, or an item.
+//!   A mod item goes through D2Gamma's finishing (removals, craft mods,
 //!   quantity, repair, recharge, sockets) and is placed on commit, like
-//!   D2RUST's own outputs. `None` keeps D2RUST's output for the slot.
+//!   D2Gamma's own outputs. `None` keeps D2Gamma's output for the slot.
 //!
 //! - **Recipes.** The cube hands every call the recipe's row in `cubemain`
 //!   (`row`), so a mod's side tables keyed by row (a gold cost, a second
 //!   condition) line up: [`CubeProvider::op_test_at`] and
 //!   [`CubeProvider::output_at`] are what the cube calls, and default to
 //!   the row-less [`CubeProvider::op_test`] / [`CubeProvider::output`].
-//!   [`CubeProvider::eligible`] may refuse a recipe after D2RUST's own
+//!   [`CubeProvider::eligible`] may refuse a recipe after D2Gamma's own
 //!   tests (the next recipe is tried), and [`CubeProvider::committed`]
 //!   runs once a transmute commits, after its outputs are placed (a cost
 //!   paid only on success).
@@ -39,18 +39,18 @@ use crate::units::UnitId;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CubeOutput {
     /// No item; the transmute succeeds when this is `true` (later slots may
-    /// still change it), as D2RUST's portal kinds do.
+    /// still change it), as D2Gamma's portal kinds do.
     Event(bool),
     /// Nothing for this slot; the transmute's success is unchanged.
     Nothing,
-    /// An item the mod made: D2RUST finishes it and places it on commit.
+    /// An item the mod made: D2Gamma finishes it and places it on commit.
     Item(UnitId),
 }
 
 /// A mod game's cube ops and outputs (MS8a). Every method's default
-/// leaves D2RUST's behaviour.
+/// leaves D2Gamma's behaviour.
 pub trait CubeProvider: Send + Sync + Debug {
-    /// Where the mod tests op code `op`; `None`: D2RUST's test for the code.
+    /// Where the mod tests op code `op`; `None`: D2Gamma's test for the code.
     fn op_scope(&self, op: u8) -> Option<OpScope> {
         let _ = op;
         None
@@ -70,7 +70,7 @@ pub trait CubeProvider: Send + Sync + Debug {
         self.op_test(w, recipe, unit)
     }
     /// Whether the recipe at `row` may run for `player`, asked after
-    /// D2RUST's own tests (enabled, version, ladder, difficulty, class,
+    /// D2Gamma's own tests (enabled, version, ladder, difficulty, class,
     /// input count) pass and before its op and inputs are tested. `false`
     /// skips the recipe: the cube tries the next one. Default: `true`.
     fn eligible(&self, w: &dyn CubeWorld, row: usize, recipe: &Recipe, player: UnitId) -> bool {
@@ -92,7 +92,7 @@ pub trait CubeProvider: Send + Sync + Debug {
     }
     /// Makes output slot `slot` (0-2) of `recipe` for `player`. `capture` is
     /// what the input match captured for the slot and `level` the output
-    /// level D2RUST computed. `None`: D2RUST's output for the slot's kind.
+    /// level D2Gamma computed. `None`: D2Gamma's output for the slot's kind.
     fn output(
         &self,
         w: &mut dyn CubeWorld,

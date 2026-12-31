@@ -27,9 +27,9 @@ pub const SOUNDENV_RECORD_SIZE: usize = 0x58;
 pub const FILE_NAME_LEN: u32 = 59;
 
 /// The `sounds.txt` rows that have no audio file in the game files and cannot be
-/// obtained: D2RUST never requests them and the data check does not report them.
+/// obtained: D2Gamma never requests them and the data check does not report them.
 /// Rows that come from the game's tables are cleared of these ids at load
-/// ([`has_no_audio`]); D2RUST's own tables simply do not name them.
+/// ([`has_no_audio`]); D2Gamma's own tables simply do not name them.
 ///
 /// - 1595..=1598: `regurgitator_neutral_1..4` (the regurgitator idle voice)
 /// - 4255: `ormus_act3_gossip_1`
@@ -124,7 +124,7 @@ pub fn sound_fields() -> Vec<FieldDef> {
 }
 
 /// The 22 `soundenviron.txt` columns, in record order: 9 named columns, then the 13
-/// `EAX …` columns at 0x24 … 0x54 (D2RUST does not use the EAX columns).
+/// `EAX …` columns at 0x24 … 0x54 (D2Gamma does not use the EAX columns).
 pub fn soundenviron_fields() -> Vec<FieldDef> {
     use FieldType::{Byte, Dword};
     let f = |c: &str, t: FieldType, off: u32| FieldDef::new(c, t, 0, off, Link::None);

@@ -85,7 +85,7 @@ impl GameData {
 
 /// A game's character save format: the bytes of its save files, read
 /// into and written from the character the game plays ([`D2s`]). A mod
-/// game whose characters hold more than D2RUST's keeps its own data in
+/// game whose characters hold more than D2Gamma's keeps its own data in
 /// its own format through its own codec.
 pub trait CharacterCodec: Send + Sync + Debug {
     /// The save files' extension, without the dot (`d2s`).
@@ -99,7 +99,7 @@ pub trait CharacterCodec: Send + Sync + Debug {
     fn write(&self, save: &D2s, tables: &dyn SaveTables) -> Result<Vec<u8>, String>;
 }
 
-/// D2RUST's own character format: the `.d2s` reader with the app game's
+/// D2Gamma's own character format: the `.d2s` reader with the app game's
 /// header checks ([`LiveData::read_save`]) and the `.d2s` writer.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct D2sCodec;

@@ -1,6 +1,6 @@
 //! G7: panel actions, ticks and key-downs; mod messages; automap
 //! markers; the world in label filters; skill levels with bonuses. Each
-//! with a synthetic mod hook, and the check that D2RUST's own UI is left
+//! with a synthetic mod hook, and the check that D2Gamma's own UI is left
 //! as it is.
 
 use std::sync::{Arc, Mutex};
@@ -209,7 +209,7 @@ fn original(mods: Option<ClientMods>) -> (OriginalUi, UiRoot) {
     (ui, root)
 }
 
-// D2RUST's own panels ignore the tick and key-downs: nothing is queued
+// D2Gamma's own panels ignore the tick and key-downs: nothing is queued
 // and no panel opens or closes.
 #[test]
 fn the_games_panels_ignore_ticks_and_key_downs() {
@@ -389,7 +389,7 @@ fn game_wire(mods: Option<ClientMods>) -> Wire {
 }
 
 // The mod game's hook makes the game's bridge speak the mod wire; each
-// game gets its own hook. Without one the bridge stays on D2RUST's wire.
+// game gets its own hook. Without one the bridge stays on D2Gamma's wire.
 #[test]
 fn mod_messages_put_the_games_bridge_on_the_mod_wire() {
     assert!(ClientMods::new().mod_messages().is_none());

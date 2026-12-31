@@ -27,7 +27,7 @@ use super::{kind, ResumeToken, Welcome, MAGIC, MAX_BUILD, NET_VERSION};
 use crate::msg::{ErrorCode, Reader, Writer, MAX_ERROR_TEXT};
 use crate::NetError;
 
-/// Longest game id (`d2rust`, or a mod game's id).
+/// Longest game id (`d2gamma`, or a mod game's id).
 pub const MAX_GAME_ID: usize = 40;
 
 /// Longest server name in a [`SessionWelcome`].
@@ -43,7 +43,7 @@ pub struct ClientHello {
     pub mod_identity: Option<crate::mod_identity::ModIdentity>,
     /// `d2_proto::PROTOCOL_VERSION` of the client.
     pub protocol: u32,
-    /// The game the client plays: `d2rust`, or a mod game's id.
+    /// The game the client plays: `d2gamma`, or a mod game's id.
     pub game: String,
     /// The client's four-part game version (for example "0.1.2.0").
     pub build: String,
@@ -172,7 +172,7 @@ impl ClientHello {
 
     /// Reads a hello. Anything that isn't a whole hello of this wire
     /// version is [`ErrorCode::WIRE_VERSION`]: an older client, or not a
-    /// D2RUST client at all.
+    /// D2Gamma client at all.
     pub fn parse(body: &[u8]) -> Result<Self, Refused> {
         let wire = |_| Refused::new(ErrorCode::WIRE_VERSION);
         let (k, mut r) = Reader::new(body).map_err(wire)?;
@@ -369,7 +369,7 @@ mod tests {
         ClientHello {
             mod_identity: None,
             protocol: 2,
-            game: "d2rust".into(),
+            game: "d2gamma".into(),
             build: "0.1.2.0".into(),
             tick_rate: 60,
             resume: None,
@@ -380,7 +380,7 @@ mod tests {
         ServerInfo {
             mod_identity: None,
             protocol: 2,
-            game: "d2rust".into(),
+            game: "d2gamma".into(),
             build: "0.1.2.0".into(),
             tick_rate: 60,
         }
@@ -391,7 +391,7 @@ mod tests {
         let plain = hello();
         assert_eq!(
             plain.body(),
-            b"\x01D2RN\x06\x00\x02\x00\x00\x00\x06d2rust\x070.1.2.0\x3c\x00\x00\x00\x00"
+            b"\x01D2RN\x06\x00\x02\x00\x00\x00\x07d2gamma\x070.1.2.0\x3c\x00\x00\x00\x00"
         );
         let identity = crate::mod_identity::ModIdentity {
             id: "graph-mod".into(),
@@ -453,7 +453,7 @@ mod tests {
         assert_eq!(ClientHello::parse(&v2), wire);
         // Control characters in a string are not a hello.
         let bad = ClientHello {
-            game: "d2\nrust".into(),
+            game: "d2\ngamma".into(),
             ..hello()
         };
         assert_eq!(ClientHello::parse(&bad.body()), wire);
@@ -480,9 +480,9 @@ mod tests {
         };
         let r = game.check(&server()).unwrap_err();
         assert_eq!(r.code, ErrorCode::WRONG_GAME);
-        assert_eq!(r.text, "This server runs d2rust, not mod-x.");
+        assert_eq!(r.text, "This server runs d2gamma, not mod-x.");
         let build = ClientHello {
-            game: "d2rust".into(),
+            game: "d2gamma".into(),
             ..game
         };
         let r = build.check(&server()).unwrap_err();
@@ -507,7 +507,7 @@ mod tests {
             tick_rate: 60,
             max_players: 8,
             session: ResumeToken([0xA5; 16]),
-            server_name: "D2RUST Europe".into(),
+            server_name: "D2Gamma Europe".into(),
             registration_open: true,
             resume: None,
         };

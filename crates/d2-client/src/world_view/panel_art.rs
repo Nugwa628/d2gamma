@@ -52,10 +52,10 @@ pub fn archive_name(name: &str) -> String {
     if let Some(label) = name.strip_prefix(crate::ui::original::esc_art::LOCAL_PREFIX) {
         return format!("data\\local\\ui\\eng\\{label}.dc6"); // frontend-options.md §O2 r3
     }
-    // D2RUST's own cels are in no archive (`ui::own_art`): a name for their
+    // D2Gamma's own cels are in no archive (`ui::own_art`): a name for their
     // frame set only.
     if let Some(own) = name.strip_prefix(crate::ui::own_art::OWN_PREFIX) {
-        return format!("d2rust\\ui\\{own}.png");
+        return format!("d2gamma\\ui\\{own}.png");
     }
     if is_full_path(name) {
         return format!("{name}.dc6");
@@ -458,12 +458,12 @@ impl PanelArtLoader {
                 assets.frames.insert(set, FrameSet { frames })?;
                 continue;
             }
-            // D2RUST's own cels come with the client, not the archives.
+            // D2Gamma's own cels come with the client, not the archives.
             if let Some(own) = crate::ui::own_art::frame_set(name) {
                 assets.frames.insert(set, own.map_err(fail)?)?;
                 continue;
             }
-            // D2RUST's own, unverified (the preview): the HUD's fill cels are made
+            // D2Gamma's own, unverified (the preview): the HUD's fill cels are made
             // here; a HUD file no archive holds draws nothing (logged).
             if let Some(frames) = crate::ui::original::hud::preview_set(
                 name,

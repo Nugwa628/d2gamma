@@ -1,5 +1,5 @@
 //! A mod game's recipe hooks (row-aware ops and outputs, the eligibility
-//! veto, the commit step) on the fake world, and D2RUST's rules
+//! veto, the commit step) on the fake world, and D2Gamma's rules
 //! unchanged by them.
 
 use std::sync::{Arc, Mutex};
@@ -130,8 +130,8 @@ fn no_commit_when_nothing_is_eligible() {
 }
 
 #[test]
-fn d2rust_rules_ignore_the_hooks() {
-    // Under D2RUST's rules the unknown op passes and the first row runs.
+fn d2gamma_rules_ignore_the_hooks() {
+    // Under D2Gamma's rules the unknown op passes and the first row runs.
     let mut f = Fake::new();
     for _ in 0..3 {
         f.add(GCV, 2);

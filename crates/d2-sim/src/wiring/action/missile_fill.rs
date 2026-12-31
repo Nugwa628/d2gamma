@@ -1,6 +1,6 @@
 //! A mod game's missile creation fill reads
 //! ([`crate::missiles::fill::MissileFill`]) on the combat view: the same
-//! queries D2RUST's own fill ([`crate::missiles::damage::setup`]) makes.
+//! queries D2Gamma's own fill ([`crate::missiles::damage::setup`]) makes.
 
 use crate::combat::CombatWorld;
 use crate::game::Game;

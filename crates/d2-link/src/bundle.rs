@@ -1,15 +1,15 @@
 //! An official game server's bundle (contracts 11.2): the small file
-//! `d2rust-realm --add-node` writes for it, `node-ID.bundle`. It holds no
+//! `d2gamma-realm --add-node` writes for it, `node-ID.bundle`. It holds no
 //! secret: the game server's id, the main server's address and the
 //! fingerprint the game server pins, the mod realm, and the main server's
 //! public ticket keys (B1). It is read with the config reader:
 //!
 //! ```text
-//! # d2rust-node bundle, written by d2rust-realm --add-node
+//! # d2gamma-node bundle, written by d2gamma-realm --add-node
 //! id                = eu-1
 //! realm_addr        = 203.0.113.10:6112
 //! realm_cert_sha256 = <64 hex>
-//! game              = d2rust
+//! game              = d2gamma
 //! ticket_keys       = 1:<64 hex>,2:<64 hex>
 //! ```
 
@@ -84,7 +84,7 @@ impl Bundle {
         }
         let missing = |key| ConfigError::Missing {
             key,
-            why: "the bundle d2rust-realm --add-node wrote is incomplete",
+            why: "the bundle d2gamma-realm --add-node wrote is incomplete",
         };
         Ok(Bundle {
             id: id.ok_or_else(|| missing("id"))?,
@@ -98,7 +98,7 @@ impl Bundle {
     /// The file's text.
     pub fn text(&self) -> String {
         let mut t = format!(
-            "# d2rust-node bundle, written by d2rust-realm\n\
+            "# d2gamma-node bundle, written by d2gamma-realm\n\
              id = {}\nrealm_addr = {}\nrealm_cert_sha256 = {}\ngame = {}\n",
             self.id,
             self.realm_addr,
@@ -133,7 +133,7 @@ mod tests {
             id: "eu-1".into(),
             realm_addr: "203.0.113.10:6112".parse().unwrap(),
             realm_cert: [0xab; 32],
-            game: "d2rust".into(),
+            game: "d2gamma".into(),
             ticket_keys: vec![],
         }
     }

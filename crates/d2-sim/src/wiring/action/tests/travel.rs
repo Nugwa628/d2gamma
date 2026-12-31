@@ -504,7 +504,7 @@ fn a_mod_game_s_missile_bodies_open_portal_pairs() {
         });
         objects_of(fx, PORTAL).len()
     };
-    // D2RUST's rules: the bodies' portal call makes nothing.
+    // D2Gamma's rules: the bodies' portal call makes nothing.
     assert_eq!(open(&mut fx), 0);
     fx.sim.hooks().rules = crate::rules::Ruleset::Mod(std::sync::Arc::new(ModGame));
     assert_eq!(open(&mut fx), 2);

@@ -74,6 +74,22 @@ pub struct PortalLink {
     pub tile: Option<(i32, i32)>,
 }
 
+/// A portal creation requested while the object control is lent out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PendingPortal {
+    Shrine {
+        player: UnitId,
+        room: Option<RoomId>,
+        at: (i32, i32),
+        class: u32,
+        dest: u32,
+    },
+    Level {
+        object: UnitId,
+        dest: u32,
+    },
+}
+
 /// The portal links and the players' portal GUIDs.
 #[derive(Debug, Clone, Default)]
 pub struct PortalLinks {
@@ -84,6 +100,10 @@ pub struct PortalLinks {
     player_portal: BTreeMap<UnitId, u32>,
     /// Portals an object call removed, freed when it returns.
     doomed: Vec<UnitId>,
+    /// Portal creations deferred until the object control returns.
+    pending_creations: Vec<PendingPortal>,
+    /// Tile warps deferred until the object control returns.
+    pending_warps: Vec<(UnitId, UnitId)>,
 }
 
 impl PortalLinks {
@@ -101,6 +121,16 @@ impl PortalLinks {
     /// ([`View::flush_portal_removals`]).
     pub(super) fn doom(&mut self, object: UnitId) {
         self.doomed.push(object);
+    }
+
+    /// Queues a portal creation to run once the object control returns.
+    pub(super) fn queue_creation(&mut self, portal: PendingPortal) {
+        self.pending_creations.push(portal);
+    }
+
+    /// Queues a warp-tile travel to run once the object control returns.
+    pub(super) fn queue_warp(&mut self, player: UnitId, tile: UnitId) {
+        self.pending_warps.push((player, tile));
     }
 }
 
@@ -444,9 +474,9 @@ impl<X: Pending> View<'_, X> {
                     if let Some(d) = self.object_data_mut(o2) {
                         d.owner = Some(pg as i32);
                     }
-                    self.h.x.object_portal_opened(o2);
+                    self.notify_portal_opened(game, o2);
                 }
-                self.h.x.object_portal_opened(o1);
+                self.notify_portal_opened(game, o1);
             }
         }
         // The cast's own message is due.
@@ -467,11 +497,11 @@ impl<X: Pending> View<'_, X> {
         if self.units.get(o).map(|r| r.class) != Some(TOWN_PORTAL_CLASS) {
             return;
         }
-        self.h.x.object_portal_act5(o);
+        self.notify_portal_closed(game, o);
         let q = self.portal_partner(game, o);
         self.remove_portal_object(game, o);
         if let Some(q) = q {
-            self.h.x.object_portal_act5(q);
+            self.notify_portal_closed(game, q);
             self.remove_portal_object(game, q);
         }
     }
@@ -503,6 +533,91 @@ impl<X: Pending> View<'_, X> {
     pub fn flush_portal_removals(&mut self, game: &mut Game) {
         for u in std::mem::take(&mut self.h.portals.doomed) {
             self.remove_portal_object(game, u);
+        }
+    }
+
+    /// Runs deferred portal removals and creations once the object control returns.
+    pub fn flush_portal_ops(&mut self, game: &mut Game) {
+        self.flush_portal_removals(game);
+        for req in std::mem::take(&mut self.h.portals.pending_creations) {
+            match req {
+                PendingPortal::Shrine {
+                    player,
+                    room,
+                    at,
+                    class,
+                    dest,
+                } => {
+                    self.create_portal_pair(
+                        game,
+                        Some(player),
+                        room,
+                        at,
+                        dest,
+                        class,
+                        false,
+                        false,
+                    );
+                }
+                PendingPortal::Level { object, dest } => {
+                    let r1 = game.lists.unit(object).and_then(|e| e.room());
+                    let Some(src) = r1.and_then(|r| self.h.drlg.level_id(game, r)) else {
+                        continue;
+                    };
+                    if let Some(o2) = self.portal_far_end(game, object, dest, src, false) {
+                        self.or_portal_flags(o2, 3);
+                        if let Some(r1) = r1 {
+                            self.h.drlg.refresh_room(game, r1, false);
+                        }
+                        if let Some(r2) = game.lists.unit(o2).and_then(|e| e.room()) {
+                            self.h.drlg.refresh_room(game, r2, false);
+                        }
+                    }
+                }
+            }
+        }
+        for (player, tile) in std::mem::take(&mut self.h.portals.pending_warps) {
+            if self.h.paths.is_none() {
+                continue;
+            }
+            let room = game.lists.unit(tile).and_then(|e| e.room());
+            let class = self.units.get(tile).map(|r| r.class);
+            if let (Some(room), Some(class)) = (room, class) {
+                let _ = crate::wiring::path::place::warp_player(
+                    crate::wiring::path::PathCtx::of(self, game),
+                    player,
+                    room,
+                    class,
+                );
+            }
+        }
+    }
+
+    /// Runs the Act V Ancients portal-opened hook on the quest host, else `Pending`.
+    pub(super) fn notify_portal_opened(&mut self, game: &mut Game, portal: UnitId) {
+        let handled = if let Some(mut host) = self.h.quest_host.take() {
+            let r = host.portal_opened(game, self, portal);
+            self.h.quest_host = Some(host);
+            r
+        } else {
+            false
+        };
+        if !handled {
+            self.h.x.object_portal_opened(portal);
+        }
+    }
+
+    /// Runs the Act V Ancients portal-closed hook on the quest host, else `Pending`.
+    pub(super) fn notify_portal_closed(&mut self, game: &mut Game, portal: UnitId) {
+        let handled = if let Some(mut host) = self.h.quest_host.take() {
+            let r = host.portal_closed(game, self, portal);
+            self.h.quest_host = Some(host);
+            r
+        } else {
+            false
+        };
+        if !handled {
+            self.h.x.object_portal_act5(portal);
         }
     }
 

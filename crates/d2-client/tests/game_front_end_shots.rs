@@ -101,7 +101,7 @@ fn front_end_screens_on_the_install() {
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     std::fs::create_dir_all(&out).unwrap();
-    let saves = std::env::temp_dir().join(format!("d2rust-shots-saves-{}", std::process::id()));
+    let saves = std::env::temp_dir().join(format!("d2gamma-shots-saves-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&saves);
     std::fs::create_dir_all(&saves).unwrap();
     if let Some(src) = std::env::var_os("D2_SAVE_DIR") {

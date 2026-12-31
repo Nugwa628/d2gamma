@@ -597,7 +597,8 @@ fn the_unmodelled_hits_that_return_0_on_a_unit_let_the_missile_fly_on() {
         (4, true),
         (53, true),
     ] {
-        let r = rows(3, h, [-1; 4], [0; 3]);
+        let sub = if h == 57 { [2, -1, -1, -1] } else { [-1; 4] };
+        let r = rows(3, h, sub, [0; 3]);
         let (mut w, k) = owned(&r, 1);
         let env = Env {
             rows: &r,
@@ -660,4 +661,273 @@ fn hit_39_splats_on_an_even_seed_step() {
         assert!(c[0].keep_facing);
     }
     assert!(odd > 0 && even > 0);
+}
+
+#[test]
+fn hit_51_spawns_spiral_grid_and_optional_bolt_path() {
+    // Hit 51 (LightTrailJavelin): spawns cHitPar1 sub-missiles in the spiral grid.
+    let mut r = rows(3, 51, [2, -1, -1, -1], [5, 0, 0]);
+    r[2].vel = 12;
+    let (mut w, k) = owned(&r, 1);
+    end(&mut w, &r, k, true, true).unwrap();
+    let kids = made(&w, 2);
+    assert_eq!(kids.len(), 5, "hit 51 spawns cHitPar1=5 sub-missiles");
+    assert_eq!(
+        (kids[0].target_point.0 - 100, kids[0].target_point.1 - 100),
+        (14, -14),
+        "first spiral grid slot is (14, -14)"
+    );
+    assert!(kids.iter().all(|m| m.bolt.is_none()));
+
+    // With cHitPar2 != 0 each child initializes a bolt path (type 10).
+    let mut r2 = rows(3, 51, [2, -1, -1, -1], [3, 1, 0]);
+    r2[2].vel = 12;
+    let (mut w2, k2) = owned(&r2, 1);
+    end(&mut w2, &r2, k2, true, true).unwrap();
+    let kids2 = made(&w2, 2);
+    assert_eq!(kids2.len(), 3);
+    assert!(kids2.iter().all(|m| m.bolt.is_some()));
+}
+
+#[test]
+fn missing_and_partial_hit_functions_run_their_effects() {
+    // Hit 4: 64-step circle burst with stride cHitPar1=8 -> 8 sub-missiles.
+    let r = rows(3, 4, [2, -1, -1, -1], [8, 0, 0]);
+    let (mut w, k) = owned(&r, 1);
+    end(&mut w, &r, k, true, true).unwrap();
+    assert_eq!(made(&w, 2).len(), 8, "hit 4 stride 8 spawns 8");
+
+    // Hit 32 (FireHead): spawns H1 and disc of H2.
+    let r = rows(4, 32, [2, 3, -1, -1], [1, 100, 0]);
+    let (mut w, k) = owned(&r, 1);
+    end(&mut w, &r, k, true, true).unwrap();
+    assert_eq!(made(&w, 2).len(), 1, "hit 32 spawns H1");
+    assert!(!made(&w, 3).is_empty(), "hit 32 spawns H2 disc");
+
+    // Hit 33 (MephistoFlyingRocks): spawns d28 flying rock missiles.
+    let r = rows(3, 33, [2, -1, -1, -1], [4, 0, 0]);
+    let (mut w, k) = owned(&r, 1);
+    w.objclient.missiles.get_mut(&k).unwrap().d28 = 3;
+    end(&mut w, &r, k, true, true).unwrap();
+    assert_eq!(made(&w, 2).len(), 3, "hit 33 spawns d28 rocks");
+
+    // Hit 34 (MephistoDoNotDraw): sets FLAG_EX_NOT_DRAWN on owner.
+    let r = rows(3, 34, [-1; 4], [0; 3]);
+    let (mut w, k) = owned(&r, 1);
+    let p = UnitKey::new(PLAYER, 1);
+    end(&mut w, &r, k, true, true).unwrap();
+    assert_ne!(
+        w.units[&p].flag_ex & FLAG_EX_NOT_DRAWN,
+        0,
+        "hit 34 hides owner"
+    );
+
+    // Hit 36 (HellMeteorDown): spawns fire patch of 69/104/105 when u is None.
+    let mut r = rows(106, 36, [-1; 4], [0; 3]);
+    r[1].param = [1, 0];
+    let (mut w, k) = owned(&r, 1);
+    end(&mut w, &r, k, true, true).unwrap();
+    let fire_count = made(&w, 69).len() + made(&w, 104).len() + made(&w, 105).len();
+    assert!(fire_count > 0, "hit 36 spawns fire patch");
+
+    // Hit 37 (RadamentHandOfGod): spawns d28 bolts of class 349 with bolt paths.
+    let mut r = rows(350, 37, [-1; 4], [0; 3]);
+    r[349].vel = 8;
+    let (mut w, k) = owned(&r, 1);
+    {
+        let m = w.objclient.missiles.get_mut(&k).unwrap();
+        m.d28 = 4;
+        m.d2c = 77;
+    }
+    end(&mut w, &r, k, true, true).unwrap();
+    let bolts = made(&w, 349);
+    assert_eq!(bolts.len(), 4, "hit 37 spawns d28 bolts");
+    assert!(bolts.iter().all(|m| m.bolt.is_some()));
+
+    // Hit 38 (TaintedSunFlash): spawns class 352 aimed at sun missile guid in d28.
+    let r = rows(353, 38, [-1; 4], [0; 3]);
+    let (mut w, k) = owned(&r, 1);
+    let sun_rec = CreateRecord {
+        flags: flag::POSITION,
+        owner: Some(UnitKey::new(PLAYER, 1)),
+        class: 2,
+        x: 112,
+        y: 108,
+        level: 1,
+        ..CreateRecord::default()
+    };
+    let sun = create(&mut w, &r, &sun_rec, false).unwrap().unwrap();
+    w.objclient.missiles.get_mut(&k).unwrap().d28 = sun.guid as i32;
+    end(&mut w, &r, k, true, true).unwrap();
+    let balls = made(&w, 352);
+    assert_eq!(balls.len(), 1, "hit 38 spawns tainted sun ball");
+    assert_eq!(balls[0].target_point, (112, 108));
+    assert_eq!(balls[0].d28, sun.guid as i32);
+
+    // Hit 40 (HealingBolt): returns true only for a pet owned by the missile owner.
+    let r = rows(3, 40, [-1; 4], [0; 3]);
+    let (mut w, k) = owned(&r, 1);
+    let pet = UnitKey::new(MONSTER, 55);
+    let other = UnitKey::new(MONSTER, 56);
+    w.units.insert(pet, ClientUnit::new(pet));
+    w.units.insert(other, ClientUnit::new(other));
+    w.pets.push(crate::bridge::world::PetRecord {
+        pet: pet.guid,
+        owner: 1,
+        pet_type: 0,
+        class: 0,
+        f1c: 100,
+        gone: false,
+        extra: None,
+    });
+    let env = Env {
+        rows: &r,
+        lights: false,
+        skills: None,
+        monsters: &[],
+        model: None,
+    };
+    assert!(!hits::call(&mut w, &env, k, Some(other), 40).unwrap());
+    assert!(hits::call(&mut w, &env, k, Some(pet), 40).unwrap());
+
+    // Hit 41 (DurielDeathRock): spawns 365 debris and 366 smoke.
+    let mut r = rows(367, 41, [-1; 4], [0; 3]);
+    r[365].vel = 8;
+    let (mut w, k) = owned(&r, 1);
+    end(&mut w, &r, k, true, true).unwrap();
+    assert_eq!(made(&w, 366).len(), 1, "hit 41 spawns smoke 366");
+
+    // Hit 42 (HfFragment1) -> 375 copying d28.
+    let r = rows(377, 42, [-1; 4], [0; 3]);
+    let (mut w, k) = owned(&r, 1);
+    w.objclient.missiles.get_mut(&k).unwrap().d28 = 99;
+    end(&mut w, &r, k, true, true).unwrap();
+    let f2 = made(&w, 375);
+    assert_eq!(f2.len(), 1);
+    assert_eq!(f2[0].d28, 99);
+
+    // Hit 43 (HfFragment2) -> 376 with range from row 373, copying d28 and rolling d2c.
+    let mut r = rows(377, 43, [-1; 4], [0; 3]);
+    r[373].range = 75;
+    let (mut w, k) = owned(&r, 1);
+    w.objclient.missiles.get_mut(&k).unwrap().d28 = 42;
+    end(&mut w, &r, k, true, true).unwrap();
+    let f3 = made(&w, 376);
+    assert_eq!(f3.len(), 1);
+    assert_eq!(f3[0].d28, 42);
+    assert!((10..45).contains(&f3[0].d2c));
+
+    // Hit 46 (CatapultChargedBall): uses hit_sub1_server and spiral grid.
+    let mut r = rows(3, 46, [-1; 4], [3, 1, 0]);
+    r[1].hit_sub1_server = 2;
+    r[2].vel = 8;
+    let (mut w, k) = owned(&r, 2);
+    end(&mut w, &r, k, true, true).unwrap();
+    let cb = made(&w, 2);
+    assert_eq!(cb.len(), 4, "hit 46 spawns (2-1)*1 + 3 = 4 charged bolts");
+    assert!(cb.iter().all(|m| m.bolt.is_some()));
+
+    // Hit 47 (CatapultSpikeBall): spawns H1 area missiles and H2 at origin.
+    let mut r = rows(4, 47, [2, 3, -1, -1], [8, 0, 0]);
+    r[2].vel = 8;
+    let (mut w, k) = owned(&r, 1);
+    end(&mut w, &r, k, true, true).unwrap();
+    assert_eq!(made(&w, 3).len(), 1, "hit 47 spawns H2");
+
+    // Hit 48 (CatapultColdBall): spawns 1x88, 8x89, 8x417.
+    let mut r = rows(418, 48, [-1; 4], [0; 3]);
+    r[417].vel = 12;
+    r[417].range = 20;
+    let (mut w, k) = owned(&r, 1);
+    end(&mut w, &r, k, true, true).unwrap();
+    assert_eq!(made(&w, 88).len(), 1);
+    assert_eq!(made(&w, 89).len(), 8);
+    assert_eq!(made(&w, 417).len(), 8);
+
+    // Hit 50 (CatapultMeteorBall): spawns flying rocks (456) and 18 debris (H2).
+    let mut r = rows(457, 50, [2, 3, -1, -1], [4, 10, 0]);
+    r[456].vel = 10;
+    let (mut w, k) = owned(&r, 1);
+    end(&mut w, &r, k, true, true).unwrap();
+    assert_eq!(made(&w, 3).len(), 18, "hit 50 spawns 18 debris");
+
+    // Hit 57 (BaalSpawnMonsters): spawns disc of H1 when u is None.
+    let r = rows(3, 57, [2, -1, -1, -1], [1, 100, 0]);
+    let (mut w, k) = owned(&r, 1);
+    end(&mut w, &r, k, true, true).unwrap();
+    assert!(!made(&w, 2).is_empty(), "hit 57 spawns H1 disc");
+
+    // Hit 60 (Nihlithak): spawns H1 and H2 with z-offset c1 << 11.
+    let r = rows(4, 60, [2, 3, -1, -1], [15, 0, 0]);
+    let (mut w, k) = owned(&r, 1);
+    end(&mut w, &r, k, true, true).unwrap();
+    assert_eq!(made(&w, 2).len(), 1);
+    let h2 = made(&w, 3);
+    assert_eq!(h2.len(), 1);
+    assert_eq!(h2[0].motion.pos[2], 15 << 11);
+
+    // Hit 61 (WorldStoneShake): clears active screen shake when u is None.
+    let r = rows(3, 61, [-1; 4], [0; 3]);
+    let (mut w, k) = owned(&r, 1);
+    w.start_shake(6, 2000, 3000, 2000);
+    assert!(w.shake.is_some());
+    end(&mut w, &r, k, true, true).unwrap();
+    assert!(w.shake.is_none(), "hit 61 resets camera shake");
+
+    // Hit 62 (BaalTauntLightning): spawns 1 sub-missile within +/- c1.
+    let r = rows(3, 62, [2, -1, -1, -1], [5, 0, 0]);
+    let (mut w, k) = owned(&r, 1);
+    end(&mut w, &r, k, true, true).unwrap();
+    let l = made(&w, 2);
+    assert_eq!(l.len(), 1);
+    assert!((l[0].target_point.0 - 100).abs() <= 5);
+    assert!((l[0].target_point.1 - 100).abs() <= 5);
+
+    // Hit 63 (BaalTauntPoison): spawns radial burst via ring(m, H1, c1.max(1), 2, 0).
+    let mut r = rows(3, 63, [2, -1, -1, -1], [2, 0, 0]);
+    r[2].param = [2, 4];
+    let (mut w, k) = owned(&r, 1);
+    end(&mut w, &r, k, true, true).unwrap();
+    assert_eq!(made(&w, 2).len(), 8 + 8, "hit 63 spawns radial burst");
+
+    // Hit 64 (SubMissileFan): spawns 8 / stride fan missiles with d28/d2c offsets.
+    let r = rows(3, 64, [2, -1, -1, -1], [2, 0, 0]);
+    let (mut w, k) = owned(&r, 1);
+    end(&mut w, &r, k, true, true).unwrap();
+    let fan = made(&w, 2);
+    assert_eq!(fan.len(), 4, "hit 64 stride 2 spawns 4");
+    assert_eq!((fan[0].d28, fan[0].d2c), (16, 0));
+}
+
+#[test]
+fn every_non_null_client_hit_func_id_is_handled() {
+    const NON_NULL_HITS: &[i16] = &[
+        1, 2, 3, 4, 9, 10, 12, 13, 14, 16, 18, 19, 24, 25, 26, 28, 29, 30, 31, 32, 33, 34, 36, 37,
+        38, 39, 40, 41, 42, 43, 44, 46, 47, 48, 50, 51, 52, 53, 54, 55, 56, 57, 60, 61, 62, 63, 64,
+    ];
+    for &id in NON_NULL_HITS {
+        assert!(hits::is_handled(id), "client hit func {id} is not handled");
+    }
+}
+
+#[test]
+#[ignore = "real data: needs D2_GAME_DIR"]
+fn every_hit_func_used_by_loaded_missiles_table_is_handled() {
+    let dir = std::env::var("D2_GAME_DIR").expect("D2_GAME_DIR");
+    let archives = d2_formats::mpq::ArchiveSet::open_dir(&dir).expect("open game dir");
+    let set = d2_data::bin::load_from(&archives, "eng").expect("load bin tables");
+    let tbl = set.table("missiles").expect("missiles table");
+    let rows: Vec<d2_data::tables::Missiles> = d2_data::tables::decode_all(tbl).expect("decode");
+    let mut unhandled = Vec::new();
+    for (i, r) in rows.iter().enumerate() {
+        let id = r.pclthitfunc as i16;
+        // Slot 11 is an empty entry in the dispatch table.
+        if id > 0 && id != 11 && !hits::is_handled(id) {
+            unhandled.push((i, id));
+        }
+    }
+    assert!(
+        unhandled.is_empty(),
+        "unhandled pCltHitFunc ids in missiles.bin: {unhandled:?}"
+    );
 }

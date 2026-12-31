@@ -1,0 +1,18 @@
+scenario 2
+tick_rate 25
+# BUG-240: the Arcane Sanctuary portal takes the player there and back.
+name bug-240-arcane-portal
+seed 1234
+end 700
+char class 4
+char level 80
+char area 1 54
+at 0 dev god on
+at 2 poke goto unit 2:298
+at 200 msg InteractWithEntity type=2 id=@2:298
+at 290 msg InteractWithEntity type=2 id=@2:298
+at 380 check player.area == 74
+# The portal on the other side already stands open.
+at 400 poke goto unit 2:298
+at 560 msg InteractWithEntity type=2 id=@2:298
+at 660 check player.area == 54

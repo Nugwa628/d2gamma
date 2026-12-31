@@ -669,7 +669,7 @@ mod tests {
         let spec = |trust| ServerSpec {
             id: "eu".into(),
             name: "D2Gamma Europe".into(),
-            game: "d2rust".into(),
+            game: "d2gamma".into(),
             address: "127.0.0.1:6112".into(),
             trust,
             version: String::new(),
@@ -734,7 +734,7 @@ mod tests {
         let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let node = NodeInfo {
             node: "hel-1".into(),
-            name: "D2RUST Helsinki".into(),
+            name: "D2Gamma Helsinki".into(),
             location: "Helsinki, Finland".into(),
             ping_addr: silent.local_addr().unwrap().to_string(),
             cert_sha256: [3; 32],

@@ -23,7 +23,7 @@
 //! ([`BackgroundView::with_replay_clock`]): the recorded the base game runs every
 //! call more than 40 ms after the last, so each call moves the stars once.
 //!
-//! `D2RUST's own, unverified`:
+//! `D2Gamma's own, unverified`:
 //! - the screen-shake start tick of the star seed is 0 until a caller
 //!   sets it ([`BackgroundView::set_shake_start`]); the feed keeps shake
 //!   starts as server ticks, not `GetTickCount` values;
@@ -263,7 +263,7 @@ impl BackgroundView {
         }
         let loaded = load(self.source.as_ref(), file, assets);
         if let Err(e) = &loaded {
-            log.push(format!("level background (D2RUST's own, unverified): {e}"));
+            log.push(format!("level background (D2Gamma's own, unverified): {e}"));
         }
         let key = loaded.ok();
         self.files.insert(file, key.clone());
@@ -457,7 +457,7 @@ pub const REPLAY_STEP_MS: u32 = 41;
 
 /// The frame-set path of the star pixels: frame `i` is one opaque pixel
 /// of palette index `i` ([`super::weather_view::is_sky_call_path`]).
-pub const STAR_PIXEL_PATH: &str = "d2rust/background/star-pixel";
+pub const STAR_PIXEL_PATH: &str = "d2gamma/background/star-pixel";
 
 fn star_pixel_item(
     assets: &mut ViewAssets,

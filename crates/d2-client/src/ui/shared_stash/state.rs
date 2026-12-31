@@ -1,4 +1,4 @@
-// D2RUST's own: what the shared stash panel shows and asks.
+// D2Gamma's own: what the shared stash panel shows and asks.
 //! The panel's state: the shown tab and category, what the store last
 //! said (the shown item page, the slots' counts, the gold, the search
 //! hits), and the asks the panel queues for the app, which runs them on

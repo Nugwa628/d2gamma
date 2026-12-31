@@ -1,5 +1,5 @@
 //! A mod game's NPC roles per player ([`NpcProvider::player_roles`]), with
-//! a synthetic provider: class 527 (an interact class with no D2RUST role)
+//! a synthetic provider: class 527 (an interact class with no D2Gamma role)
 //! trades and heals only for a player of level 10 or more, read from the
 //! world; every other class keeps its class roles.
 
@@ -9,7 +9,7 @@ use super::*;
 use crate::rules::{ModRules, NpcProvider, Ruleset};
 use crate::world::npc::NpcRoles;
 
-/// The mod's NPC class (an `interact` row with no D2RUST role).
+/// The mod's NPC class (an `interact` row with no D2Gamma role).
 const MOD_NPC: u16 = 527;
 /// The player level the mod's NPC serves from.
 const SERVES_FROM: u32 = 10;
@@ -51,7 +51,7 @@ fn modded() -> Ruleset {
     Ruleset::Mod(Arc::new(Game))
 }
 
-/// Trade opens for the level-10 player only; under D2RUST's rules never.
+/// Trade opens for the level-10 player only; under D2Gamma's rules never.
 #[test]
 fn the_trade_follows_the_player() {
     for (rules, level, trades) in [
@@ -96,7 +96,7 @@ fn the_heal_follows_the_player() {
 fn other_classes_keep_their_class_roles() {
     let w = world(modded(), SERVES_FROM);
     for c in [class::CHARSI, class::GHEED, class::KASHYA] {
-        assert_eq!(NpcRoles::for_player(&w, c, PLAYER), NpcRoles::d2rust(c));
+        assert_eq!(NpcRoles::for_player(&w, c, PLAYER), NpcRoles::d2gamma(c));
     }
     let o = world(Ruleset::Original, SERVES_FROM);
     assert_eq!(

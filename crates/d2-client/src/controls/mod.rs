@@ -38,7 +38,7 @@ pub const MAX_INPUTS: usize = 2;
 /// Base binding set a file starts from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preset {
-    /// D2RUST's development preset. It is a convenience set of bindings for development, not the
+    /// D2Gamma's development preset. It is a convenience set of bindings for development, not the
     /// classic default configuration.
     Dev,
     /// The classic default key configuration: the 57 commands' 114 default bindings, plus the
@@ -104,7 +104,7 @@ fn original_preset() -> Bindings {
     b
 }
 
-/// The `dev` preset table (D2RUST's own development bindings, not the classic defaults).
+/// The `dev` preset table (D2Gamma's own development bindings, not the classic defaults).
 const DEV_PRESET: &[(Action, &[Key])] = {
     use Action as A;
     use Key as K;

@@ -226,7 +226,7 @@ impl MessageSizes for TsvSizes {
         eval(rule, msg)
     }
     fn server_size(&self, msg: &[u8]) -> Result<usize, SizeError> {
-        // The wide state message is the mod wire's: invalid on D2RUST's own
+        // The wide state message is the mod wire's: invalid on D2Gamma's own
         // (its rule is checked by `d2_proto::wide_state`).
         if msg[0] == d2_proto::wide_state::ID {
             return Err(SizeError::Invalid);

@@ -329,7 +329,7 @@ impl<'e, 'a, X: Pending, R: QuestRest> HostQuests<'e, 'a, X, R> {
         };
         self.view(|g, v| {
             if ty == UnitType::Monster {
-                v.monster_set_mode(g, unit, MODE_DEAD);
+                v.monster_request_mode(g, unit, MODE_DEAD);
             }
             v.leave_room(g, unit, true)
         })
@@ -908,8 +908,13 @@ impl<X: Pending, R: QuestRest> QuestWorld for HostQuests<'_, '_, X, R> {
         }
         self.inner.spawn_monster(room, x, y, class, mode, r)
     }
+    /// Sets `flags` in the unit's record; a unit without a record: the
+    /// rest's.
     fn or_unit_flags(&mut self, unit: UnitId, flags: u32) {
-        self.inner.or_unit_flags(unit, flags)
+        match self.inner.econ.units.get_mut(unit) {
+            Some(r) => r.flags |= flags,
+            None => self.inner.or_unit_flags(unit, flags),
+        }
     }
     fn monsters(&self) -> Vec<UnitId> {
         self.inner.monsters()
@@ -1333,7 +1338,7 @@ impl<X: Pending, R: QuestRest> QuestWorld for HostQuests<'_, '_, X, R> {
         self.inner.open_insert_dialog(player, object)
     }
     /// `missiles.txt` `Range` (u16 +0x96) of the action tables' row
-    /// (the Arcane Sanctuary lair timer). D2RUST's own: a table
+    /// (the Arcane Sanctuary lair timer). D2Gamma's own: a table
     /// without row 338 (the synthetic game) answers the live value 440
     /// (lair timer period 18).
     fn missile_range(&mut self, row: u32) -> Option<i32> {
@@ -1678,8 +1683,21 @@ impl<X: Pending, R: QuestRest> QuestWorld for HostQuests<'_, '_, X, R> {
     }
     /// The Act III active room whose sub-tile rectangle holds (x, y).
     fn room_covering(&mut self, x: i32, y: i32) -> Option<RoomId> {
+        self.room_in_act_at(2, x, y)
+    }
+    /// The first player of the object's own room closer than `dist`.
+    fn player_near_object(&mut self, object: UnitId, dist: i32) -> Option<UnitId> {
+        let lists = &self.inner.econ.game.lists;
+        let mut units = lists.room_units(lists.unit(object)?.room()?);
+        units.retain(|&u| lists.unit(u).is_some_and(|e| e.ty == UnitType::Player));
+        units
+            .into_iter()
+            .find(|&p| self.distance_between(object, p).is_some_and(|d| d < dist))
+    }
+    /// The active room of `act` whose sub-tile rectangle holds (x, y).
+    fn room_in_act_at(&mut self, act: u8, x: i32, y: i32) -> Option<RoomId> {
         let e = &*self.inner.econ;
-        e.game.lists.active_rooms(2).into_iter().find(|&r| {
+        e.game.lists.active_rooms(act).into_iter().find(|&r| {
             e.hooks
                 .drlg
                 .subtiles(e.game, r)
@@ -1774,7 +1792,7 @@ impl<X: Pending, R: QuestRest> QuestWorld for HostQuests<'_, '_, X, R> {
             .cancel_unit_events(unit, event::AI_THINK, None);
         self.view(|g, v| {
             v.set_base(unit, STAT_HITPOINTS, 0);
-            v.monster_set_mode(g, unit, MODE_DEAD);
+            v.monster_request_mode(g, unit, MODE_DEAD);
         });
         self.refresh_room(unit);
         if let Some(r) = self.inner.econ.units.get_mut(unit) {

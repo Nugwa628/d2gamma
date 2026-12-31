@@ -1,4 +1,4 @@
-//! The market window's realm source on a real `d2rust-realm` with the
+//! The market window's realm source on a real `d2gamma-realm` with the
 //! market on (tools/mp-test/online-market.sh starts it on loopback and
 //! passes its address, certificate, console and log): two accounts, each
 //! with the window's [`RealmSource`] over its own main-server session,
@@ -218,20 +218,20 @@ impl Side {
 }
 
 #[test]
-#[ignore = "needs a running d2rust-realm with the market on: tools/mp-test/online-market.sh"]
+#[ignore = "needs a running d2gamma-realm with the market on: tools/mp-test/online-market.sh"]
 fn online_market_open_search_post_buy_offer_claim() {
     let t0 = Instant::now();
     let console = Console {
-        fifo: env("D2RUST_SMOKE_CONSOLE"),
-        log: env("D2RUST_SMOKE_LOG"),
+        fifo: env("D2GAMMA_SMOKE_CONSOLE"),
+        log: env("D2GAMMA_SMOKE_LOG"),
     };
     let spec = ServerSpec {
         id: "market".into(),
         name: "Market".into(),
-        game: "d2rust".into(),
-        address: env("D2RUST_SMOKE_ADDR"),
+        game: "d2gamma".into(),
+        address: env("D2GAMMA_SMOKE_ADDR"),
         trust: ServerTrust::Pinned(
-            parse_fingerprint(&env("D2RUST_SMOKE_CERT")).expect("the certificate"),
+            parse_fingerprint(&env("D2GAMMA_SMOKE_CERT")).expect("the certificate"),
         ),
         version: d2_client::launch::VERSION.into(),
     };

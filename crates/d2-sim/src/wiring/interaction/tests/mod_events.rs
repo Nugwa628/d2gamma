@@ -1,6 +1,6 @@
 //! A mod game's event functions (`docs/plans/mods/seams.md` MS7b): asked
-//! first for the functions its item provider answers, also past D2RUST's
-//! ids; `None` and the functions it doesn't answer run D2RUST's own.
+//! first for the functions its item provider answers, also past D2Gamma's
+//! ids; `None` and the functions it doesn't answer run D2Gamma's own.
 
 use std::sync::Arc;
 
@@ -14,10 +14,10 @@ use crate::units::{UnitId, UnitType};
 use super::skill_use::{skills, Fx};
 use super::stat_data;
 
-/// `restinpeace`, set on O by D2RUST's function 29.
+/// `restinpeace`, set on O by D2Gamma's function 29.
 const RESTINPEACE: u32 = 172;
 const FN_REST_IN_PEACE: i32 = 29;
-/// An event function id D2RUST has none for.
+/// An event function id D2Gamma has none for.
 const MOD_FN: i32 = 40;
 /// The stat the mod's functions mark on O: strength.
 const MARK: u16 = 0;
@@ -25,7 +25,7 @@ const EVENT: u8 = 9;
 
 /// Function 40 marks O with the handler's level and halves the event's
 /// physical damage; function 29 does the same when `rest` is set, and
-/// otherwise falls through to D2RUST's.
+/// otherwise falls through to D2Gamma's.
 #[derive(Debug)]
 struct Events {
     rest: bool,
@@ -116,7 +116,7 @@ fn mod_function_past_the_table_runs() {
 }
 
 #[test]
-fn mod_overrides_a_d2rust_function_or_falls_through() {
+fn mod_overrides_a_d2gamma_function_or_falls_through() {
     assert_eq!(run(mod_rules(true), FN_REST_IN_PEACE), (7, false, 50));
     let own = run(Ruleset::Original, FN_REST_IN_PEACE);
     assert_eq!(own, (0, true, 100));

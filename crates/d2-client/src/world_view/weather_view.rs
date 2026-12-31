@@ -4,7 +4,7 @@
 //! bubble cels (`UncompOverlays\Rain1–4`, `bubble1–4`), the particle
 //! lines and the lightning flash — turned into scene [`DrawItem`]s.
 //!
-//! Fills, each `D2RUST's own, unverified` (the model does not hold the input):
+//! Fills, each `D2Gamma's own, unverified` (the model does not hold the input):
 //! - the weather seed is the local player's client seed, shared with the
 //!   sound draws (the model's steps replayed
 //!   first); `Seed::init_low(local player guid)` only while the
@@ -60,7 +60,7 @@ const PASS_POOLS: u32 = crate::scene::order::pass::UNIDENTIFIED_4;
 const PASS_SKY: u32 = crate::scene::order::pass::UNIDENTIFIED_9;
 
 /// The frame set of the 1×1 pixel (index 1) every line pixel draws.
-const PIXEL_PATH: &str = "d2rust/weather/pixel";
+const PIXEL_PATH: &str = "d2gamma/weather/pixel";
 
 /// The act's day period:
 /// the client environment record's period type (+0x04), 0 without a
@@ -70,9 +70,9 @@ fn day_period(world: &ClientWorld) -> u8 {
         .environment
         .map_or(0, |e| u8::try_from(e.kind).unwrap_or(0))
 }
-/// `D2RUST's own, unverified`: the video mode.
+/// `D2Gamma's own, unverified`: the video mode.
 const VIDEO_MODE: u32 = 1;
-/// `D2RUST's own, unverified`: frames counted in the last second.
+/// `D2Gamma's own, unverified`: frames counted in the last second.
 const FRAME_RATE: u32 = 25;
 
 fn unresolved(what: &'static str, message: String) -> ViewError {
@@ -83,7 +83,7 @@ fn unresolved(what: &'static str, message: String) -> ViewError {
     }
 }
 
-fn pixel_key() -> FrameSetKey {
+pub(super) fn pixel_key() -> FrameSetKey {
     FrameSetKey::new(PIXEL_PATH, FramePart::Tile(0)).expect("canonical")
 }
 
@@ -97,18 +97,28 @@ pub fn flash_size(frame: FrameSize, mode: OpenMode) -> (u32, u32) {
     (w.max(0) as u32, h.max(0) as u32)
 }
 
+/// Whether `frame` is the pixel the rain and snow lines are drawn with.
+pub(super) fn is_line_pixel(
+    frames: &crate::frames::FrameStore,
+    frame: crate::scene::FrameId,
+) -> bool {
+    frames
+        .owner(frame)
+        .is_some_and(|(key, _)| key.path() == PIXEL_PATH)
+}
+
 /// Whether a frame-set path is one of pass 9's call drawings (a line
 /// pixel or the flash rectangle): the facts export writes the calls of
 /// [`super::WorldFrame::sky`] in their place.
 pub fn is_sky_call_path(path: &str) -> bool {
     path == PIXEL_PATH
         || path == super::background_view::STAR_PIXEL_PATH
-        || path.starts_with("d2rust/weather/flash/")
+        || path.starts_with("d2gamma/weather/flash/")
 }
 
 fn flash_key(frame: FrameSize, mode: OpenMode) -> FrameSetKey {
     let (w, h) = flash_size(frame, mode);
-    FrameSetKey::new(format!("d2rust/weather/flash/{w}x{h}"), FramePart::Tile(0))
+    FrameSetKey::new(format!("d2gamma/weather/flash/{w}x{h}"), FramePart::Tile(0))
         .expect("canonical")
 }
 
@@ -869,7 +879,7 @@ mod tests {
         let it = items[0];
         assert_eq!((it.x, it.y), (0, 0));
         assert_eq!(it.key.pass(), 9);
-        let (fw, fh) = flash_size(FrameSize::D2RUST, OpenMode::NONE);
+        let (fw, fh) = flash_size(FrameSize::D2GAMMA, OpenMode::NONE);
         assert_eq!((fw, fh), (799, 553));
         let frame = a.frames.frame(it.frame).unwrap();
         assert_eq!((frame.width, frame.height), (799, 553));

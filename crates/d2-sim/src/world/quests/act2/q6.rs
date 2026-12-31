@@ -393,7 +393,7 @@ pub(super) fn status<W: QuestWorld>(
 /// S→C 0x58 (`0x0053D8D0`, `quests-act2-2.md` §3.3): u8 0x58, u32 object
 /// GUID, u8 result, u8 "accepted with effect". Byte 6 is not written by
 /// the original for results 0, 1 and 4 (stale stack data, open question
-/// 1 there): D2RUST sends 0.
+/// 1 there): D2Gamma sends 0.
 fn send_insert<W: QuestWorld + ?Sized>(
     w: &mut W,
     player: UnitId,

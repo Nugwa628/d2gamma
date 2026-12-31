@@ -62,7 +62,7 @@ pub struct SoundEntry {
     pub size: u32,
     /// +0x8A.
     pub locks: u32,
-    /// The decoded sample once loaded (D2RUST: decoded up front by the
+    /// The decoded sample once loaded (D2Gamma: decoded up front by the
     /// bank; the state above decides availability).
     pub sample: Option<Arc<Sound>>,
 }

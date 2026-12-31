@@ -36,7 +36,7 @@ mod tests_fitems;
 
 /// File magic at the start of every save.
 pub const MAGIC: u32 = 0xAA55_AA55;
-/// The version D2RUST writes.
+/// The version D2Gamma writes.
 pub const VERSION: u32 = 0x60;
 /// Lowest version the current loader takes; older saves go to [`legacy`].
 pub const VERSION_MIN: u32 = 0x5C;
@@ -225,7 +225,7 @@ pub enum D2sError {
         /// The header had already created and announced the player unit.
         after_player: bool,
     },
-    /// A legacy part D2RUST does not read yet (item records, hireling).
+    /// A legacy part D2Gamma does not read yet (item records, hireling).
     #[error("legacy save part not implemented: {0}")]
     LegacyUnsupported(&'static str),
     /// A check or section reader failed with an internal failure code;
@@ -822,7 +822,7 @@ impl ItemEntry {
 /// Corpse.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Corpse {
-    /// Never assigned by the game; D2RUST writes 0.
+    /// Never assigned by the game; D2Gamma writes 0.
     pub unk: u32,
     pub x: u32,
     pub y: u32,
@@ -1267,7 +1267,7 @@ fn read_prefix(
         read_stats_mask(r, h)?
     };
     // Skills: the header's byte count follows the marker. The game does not
-    // check that +0x2A bytes remain; D2RUST rejects a short section with 19.
+    // check that +0x2A bytes remain; D2Gamma rejects a short section with 19.
     let at = r.pos;
     let n = usize::from(h.skill_count);
     if r.left() < 2 || u16_at(r.buf, at) != SKILLS_MAGIC || r.left() < 2 + n {
@@ -1322,7 +1322,7 @@ fn read_body(
             if r.u16() != GOLEM_MAGIC {
                 return Err(fail(23, "golem marker", at));
             }
-            // The game reads g past the end of a cut file; D2RUST rejects it
+            // The game reads g past the end of a cut file; D2Gamma rejects it
             // instead.
             if r.left() < 1 {
                 return Err(fail(23, "golem flag", r.pos));
@@ -1355,7 +1355,7 @@ fn read_stats_bits(r: &mut Reader<'_>, t: &dyn SaveTables) -> Result<Stats, D2sE
         if id == if t.wide_stats() { 65535 } else { STATS_END } {
             break;
         }
-        // Without a terminator the game would read on forever; D2RUST
+        // Without a terminator the game would read on forever; D2Gamma
         // rejects it with 18.
         if b.over {
             return Err(fail(18, "stats without terminator", start));
@@ -1459,7 +1459,7 @@ fn put_list(out: &mut Vec<u8>, items: &[ItemEntry]) -> Result<(), WriteError> {
     Ok(())
 }
 
-/// The model fields the loader would not frame (a save D2RUST writes must
+/// The model fields the loader would not frame (a save D2Gamma writes must
 /// load): the skills byte count must be the one the header names (the
 /// loader reads +0x2A bytes), the corpse list has at most one entry (two or
 /// more is error 21), `kf` holds its item exactly when g ≠ 0 and `jf`

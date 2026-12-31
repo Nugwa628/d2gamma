@@ -1,17 +1,17 @@
 //! A mod game's umods (`docs/plans/mods/seams.md` MS5): its init and
-//! callbacks run before D2RUST's, for umods past D2RUST's table and in
-//! place of D2RUST's own; without an answer D2RUST's run.
+//! callbacks run before D2Gamma's, for umods past D2Gamma's table and in
+//! place of D2Gamma's own; without an answer D2Gamma's run.
 
 use std::sync::Arc;
 
 use super::*;
 use crate::rules::{ModRules, MonsterProvider, Ruleset};
 
-/// A umod id past D2RUST's table.
+/// A umod id past D2Gamma's table.
 const NEW_UMOD: u8 = 50;
-/// D2RUST's "leveladd": level + 3, experience × 5.
+/// D2Gamma's "leveladd": level + 3, experience × 5.
 const LEVELADD: u8 = 4;
-/// D2RUST's umod with a type-7 callback (restarts the think).
+/// D2Gamma's umod with a type-7 callback (restarts the think).
 const EVENT7_UMOD: u8 = 41;
 
 /// The mod's umods: `NEW_UMOD`, and `LEVELADD` / `EVENT7_UMOD` replaced
@@ -110,7 +110,7 @@ fn a_mod_adds_umods_past_the_table() {
     run_umod_init(&cx, &mut f, u, NEW_UMOD, true);
     assert_eq!(f.s(u, stat::LEVEL), 12);
     // Its callback runs for each list slot holding it, for any mode,
-    // with D2RUST's callbacks for the other umods.
+    // with D2Gamma's callbacks for the other umods.
     f.store.entry(u).umods = [NEW_UMOD, EVENT7_UMOD, NEW_UMOD, 0, 0, 0, 0, 0, 0];
     handle_event7(&cx, &mut f, u);
     assert_eq!(f.s(u, MARK), 2);
@@ -121,7 +121,7 @@ fn a_mod_adds_umods_past_the_table() {
 }
 
 #[test]
-fn a_mod_umod_replaces_d2rusts() {
+fn a_mod_umod_replaces_d2gammas() {
     for (replace, level, exp) in [(false, 8, 50), (true, 12, 10)] {
         let mut f = fake(vec![velocity_mon(0, 1)]);
         install(&mut f, replace);
@@ -135,7 +135,7 @@ fn a_mod_umod_replaces_d2rusts() {
             (level, exp),
             "replace {replace}"
         );
-        // The type-7 callback: D2RUST's restarts the think and schedules
+        // The type-7 callback: D2Gamma's restarts the think and schedules
         // the next event; the mod's only marks.
         f.store.entry(u).umods = [EVENT7_UMOD, 0, 0, 0, 0, 0, 0, 0, 0];
         handle_event7(&cx, &mut f, u);

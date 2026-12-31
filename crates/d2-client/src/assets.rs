@@ -164,9 +164,8 @@ pub enum SourceChoice {
 }
 
 /// The default native root: `<platform data dir>/d2gamma/native`.
-/// A pack converted under an earlier name sits in `d2rust/native` or
-/// `d2rs/native` (legacy-name); the newest of those holding a pack is used
-/// while the new folder has none.
+/// A pack converted under an earlier name sits in `d2rs/native` (legacy-name),
+/// which is used while the new folder has none.
 pub fn default_native_dir() -> Option<std::path::PathBuf> {
     let var = |k: &str| std::env::var_os(k).map(std::path::PathBuf::from);
     let data = if cfg!(windows) {
@@ -180,15 +179,14 @@ pub fn default_native_dir() -> Option<std::path::PathBuf> {
 }
 
 /// The native root under the platform data dir `data`: `d2gamma/native`,
-/// else the newest older one (`d2rust/native`, then `d2rs/native`,
-/// legacy-name) when only that holds a pack.
+/// else the older `d2rs/native` (legacy-name) when only that holds a pack.
 pub fn native_dir_in(data: &std::path::Path) -> std::path::PathBuf {
     let has_pack = |d: &std::path::Path| d.join("manifest.toml").is_file();
     let new = data.join("d2gamma").join("native");
     if has_pack(&new) {
         return new;
     }
-    ["d2rust", "d2rs"]
+    ["d2rs"]
         .iter()
         .map(|old| data.join(old).join("native"))
         .find(|d| has_pack(d))
@@ -410,14 +408,14 @@ mod tests {
 
     #[test]
     fn a_pack_in_the_old_native_folder_is_still_found() {
-        let data = std::env::temp_dir().join(format!("d2rust-native-dir-{}", std::process::id()));
+        let data = std::env::temp_dir().join(format!("d2gamma-native-dir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         let new = data.join("d2gamma/native");
-        let (older, oldest) = (data.join("d2rust/native"), data.join("d2rs/native"));
+        let old = data.join("d2rs/native");
         assert_eq!(native_dir_in(&data), new);
-        for (old, found) in [(&oldest, &oldest), (&older, &older), (&new, &new)] {
-            std::fs::create_dir_all(old).unwrap();
-            std::fs::write(old.join("manifest.toml"), b"x").unwrap();
+        for (dir, found) in [(&old, &old), (&new, &new)] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("manifest.toml"), b"x").unwrap();
             assert_eq!(&native_dir_in(&data), found);
         }
         let _ = std::fs::remove_dir_all(&data);

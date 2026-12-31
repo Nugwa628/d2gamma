@@ -2,7 +2,7 @@
 
 use super::*;
 
-const F800: FrameSize = FrameSize::D2RUST;
+const F800: FrameSize = FrameSize::D2GAMMA;
 
 fn colors() -> ColorTables {
     ColorTables {

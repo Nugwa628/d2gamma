@@ -569,7 +569,7 @@ pub enum Status {
     GpuNotWired,
     /// The CPU half passed; the GPU half found no adapter. Not a pass.
     NoAdapter(String),
-    /// A scene case's capture checks ran; no source of the D2RUST scene is wired, so nothing was
+    /// A scene case's capture checks ran; no source of the D2Gamma scene is wired, so nothing was
     /// compared. Not a pass.
     SceneNotWired,
     /// A comparison or expectation failed.

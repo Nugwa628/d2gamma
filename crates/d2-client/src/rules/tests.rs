@@ -40,7 +40,7 @@ fn moving(px: i32, py: i32) -> UnitPosition {
 
 fn camera(mode: u8, player: ClientPos) -> Camera {
     Camera::new(
-        FrameSize::D2RUST,
+        FrameSize::D2GAMMA,
         OpenMode::new(mode).unwrap(),
         player,
         (0, 0),
@@ -78,7 +78,7 @@ fn origins_and_player_position_at_800x600() {
     assert_eq!(c.unit_draw(pos(1000, 2000), (0, 0)), (400, 292));
     assert_eq!(c.unit_draw(pos(1000, 2000), (3, -2)), (403, 290));
 
-    let v = ViewRect::new(FrameSize::D2RUST, OpenMode::new(0).unwrap());
+    let v = ViewRect::new(FrameSize::D2GAMMA, OpenMode::new(0).unwrap());
     assert_eq!(
         (v.left, v.top, v.right, v.bottom, v.shift_x),
         (0, 0, W, H - 40, 0)
@@ -107,7 +107,7 @@ fn origins_and_player_position_at_800x600() {
 
 #[test]
 fn shake_offsets_move_both_origins() {
-    let c = Camera::new(FrameSize::D2RUST, OpenMode::NONE, pos(1000, 2000), (3, -4));
+    let c = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, pos(1000, 2000), (3, -4));
     assert_eq!((c.tile, c.unit), (pos(603, 1716), pos(603, 1712)));
 }
 
@@ -233,7 +233,7 @@ fn shake_envelope_is_unsigned_32_bit() {
     let before = seed;
     let offsets = shake_offsets(0, &mut seed);
     assert_eq!((offsets, seed), ((0, 0), before));
-    let c = Camera::new(FrameSize::D2RUST, OpenMode::NONE, pos(0, 0), offsets);
+    let c = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, pos(0, 0), offsets);
     assert_eq!((c.tile, c.unit), (pos(-400, -280), pos(-400, -284)));
 
     // A = 0x10000, t = 0x10000 in the attack: product 2^32 keeps 0.
@@ -342,7 +342,7 @@ fn top_down_cels_clip_as_bottom_up() {
     // Above the top: nothing at all.
     assert_eq!(placement::place(&f, 0, -1, Rect::FRAME).clip, None);
     // First row at H − 2: rows H and H + 1 would fall past the surface;
-    // D2RUST keeps the two rows inside the frame.
+    // D2Gamma keeps the two rows inside the frame.
     let p = placement::place(&f, 0, H - 2, Rect::FRAME);
     assert_eq!((p.y, p.clip), (H - 2, Some(Rect::new(0, H - 2, 800, 2))));
 }
@@ -523,10 +523,11 @@ fn map_tile(cell: (i32, i32), list: TileList, name: &str, blocks: Vec<BlockRect>
             set: tile_key(name),
             index: 0,
         },
-        blocks,
+        blocks: blocks.into(),
         shade: ShadeChain::EMPTY,
         blend: BlendOp::Opaque,
         key: DrawKey::default(),
+        look: crate::rules::TileLook::default(),
     }
 }
 
@@ -785,14 +786,14 @@ fn the_world_reaches_the_frame_bottom_while_drawn_under_the_hud() {
         let view = OriginalView::new(c, &Fixture, &scene);
         let clip = view.tile(&wall, &image).unwrap().unwrap().clip;
         (
-            FrameSize::D2RUST.world_bottom(),
+            FrameSize::D2GAMMA.world_bottom(),
             c.floor_roof_visible((0, 553)),
             c.floor_roof_visible((0, 599)),
             c.floor_roof_visible((0, 600)),
             clip,
             cycle.plan(true).clear_rows,
             right.wall_block_visible(400, 0),
-            crate::rules::draw_order::weather::span(FrameSize::D2RUST, mode1),
+            crate::rules::draw_order::weather::span(FrameSize::D2GAMMA, mode1),
         )
     };
     assert_eq!(
@@ -909,7 +910,7 @@ fn a_cut_top_down_unit_cel_is_an_error() {
     assert!(matches!(err, ViewError::Unit { guid: OBJECT, .. }), "{err}");
 }
 
-// The play preview's edge clip (decision D1, D2RUST's own, unverified): the
+// The play preview's edge clip (decision D1, D2Gamma's own, unverified): the
 // same cut cel is placed and left to the frame clip; the strict view
 // above still fails.
 #[test]
@@ -1057,7 +1058,7 @@ fn an_off_frame_floor_inside_the_view_rectangle_is_a_call() {
     assert_eq!(draws[0].key, tile.key);
     // A block reaching into the frame: drawn, no call-only draw.
     let mut wide = tile.clone();
-    wide.blocks.push(block(160, 0));
+    wide.blocks = blocks.iter().copied().chain([block(160, 0)]).collect();
     let mut more = shades.clone();
     more.push(BlockShade {
         block: block(160, 0),

@@ -1,0 +1,24 @@
+scenario 2
+tick_rate 25
+# BUG-227: The window for the Horadric Staff opens, takes the staff and hands it in.
+name bug-227-staff-window
+seed 1234
+end 200
+char class 4
+char level 80
+char area 1 67
+at 0 dev god on
+at 1 dev item hst
+at 2 poke goto preset 67 2:152
+at 70 msg InteractWithEntity type=2 id=@2:152
+at 110 check received(0x58) == 1
+at 120 check ui.open(socket) == true
+at 122 input click ui:inventory.slot(0,0)
+at 130 check client.cursor.code == "hst"
+at 136 input click ui:socket.item
+at 150 input click ui:socket.ok
+at 170 check sent(0x44) == 1
+at 170 check received(0x58) == 2
+at 170 check ui.open(socket) == false
+at 170 check client.cursor == null
+at 170 check quest(10, 0) == true

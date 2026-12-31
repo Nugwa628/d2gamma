@@ -2,7 +2,7 @@
 //! equivalence matrices, state bitsets, skill lists, gamble and monster
 //! sequence indexes, hireling id tables and automap ranges. `apply`
 //! builds them from the fixed-up tables into `FixedSet`, which
-//! D2RUST's simulation and server read.
+//! D2Gamma's simulation and server read.
 
 use super::qsort::qsort;
 use super::{err, i16_at, i32_at, FixupError};
@@ -13,7 +13,7 @@ use crate::compile::CodeLinker;
 const WALK_LIMIT: usize = 124;
 /// Pops allowed per matrix cell, on average over the whole matrix. A link
 /// cycle that keeps the stack under [`WALK_LIMIT`] (a row whose `equiv1`
-/// leads back to itself) never ends the walk, so D2RUST
+/// leads back to itself) never ends the walk, so D2Gamma
 /// reports a load error once the matrix has used this budget.
 const WALK_STEPS_PER_CELL: usize = 128;
 /// Number of state flag bitsets.

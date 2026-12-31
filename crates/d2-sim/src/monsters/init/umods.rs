@@ -5,7 +5,7 @@
 //! `tables/monsters/umods.tsv` (columns `id`, `uniquemod`, `init_fn`,
 //! `unique_gate`, `cb_mode0`…`cb_mode5`) and checked against it by
 //! `tests::umods_match_tsv`. A mod game's umods
-//! (`docs/plans/mods/seams.md` MS5) run before D2RUST's: its init in
+//! (`docs/plans/mods/seams.md` MS5) run before D2Gamma's: its init in
 //! [`run_umod_init`], its callbacks in [`dispatch`].
 
 use crate::rng::Seed;
@@ -1193,7 +1193,7 @@ pub fn restore_minion<H: InitHost + ?Sized>(
 /// The umod dispatcher: runs mode `mode`'s callback of each umod in the
 /// unit's list, in list order. Mode 5 passes `arg` (the missile) to the
 /// callbacks instead of the unit. A mod game's callback for a umod runs
-/// instead of D2RUST's when it has one.
+/// instead of D2Gamma's when it has one.
 pub fn dispatch<H: InitHost + ?Sized>(
     cx: &Ctx<'_>,
     h: &mut H,

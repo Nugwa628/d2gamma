@@ -66,6 +66,7 @@ pub mod scene_view;
 pub mod script_skills;
 pub mod sharp;
 pub mod shots;
+pub mod shown_pick;
 pub mod skill_motion;
 pub mod smooth;
 pub mod state_tint;
@@ -88,6 +89,7 @@ pub mod weather_view;
 mod tests;
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use d2_formats::cof::Cof;
@@ -95,10 +97,12 @@ use d2_formats::font::FontTable;
 use d2_formats::palette::Palette;
 
 use crate::assets::path::CanonicalPath;
-use crate::bridge::world::ClientWorld;
+use crate::bridge::world::{
+    view_key, ClientWorld, UnitKey, MISSILE, MONSTER, OBJECT, VIEW_CLIENT_BIT,
+};
 use crate::bridge::ClientUnit;
 use crate::composite::{self, ComponentFrame, ComponentRequest, CompositeError, UnitParams};
-use crate::frames::atlas::AtlasPage;
+use crate::frames::atlas::{AtlasBatch, AtlasPage, AtlasPatch, AtlasSync};
 use crate::frames::{
     Atlas, AtlasError, AtlasSlot, FrameSetKey, FrameStore, IndexFrame, StoreError,
 };
@@ -301,9 +305,9 @@ pub struct TileDraw {
     /// Debug label (`ItemTag::Tile`).
     pub cell: (i32, i32),
     /// The tile's light digest for the rendering facts
-    /// (`ViewSource::tile_light`); `None`: not measured.
+    /// (`TileLook::light`); `None`: not measured.
     pub light: Option<String>,
-    /// The wall's alpha byte (`ViewSource::tile_alpha`); `None`: not
+    /// The wall's alpha byte (`TileLook::alpha`); `None`: not
     /// measured.
     pub alpha: Option<u8>,
 }
@@ -807,68 +811,134 @@ pub fn unit_body_rects<R: ViewRules + ?Sized>(
     crate::bridge::hover::UnitLayers,
     Vec<String>,
 ) {
+    unit_body_rects_where(world, rules, assets, |_| true)
+}
+
+pub(crate) fn unit_body_rects_world_where<R: ViewRules + ?Sized>(
+    world: &ClientWorld,
+    rules: &R,
+    assets: &ViewAssets,
+    include: impl Fn(&ClientUnit) -> bool,
+) -> (
+    crate::bridge::hover::UnitRects,
+    crate::bridge::hover::UnitLayers,
+    Vec<String>,
+) {
     let mut out = BTreeMap::new();
     let mut layers = BTreeMap::new();
     let mut log = Vec::new();
-    for unit in world.view_units() {
-        let unit = &*unit;
-        let pose = match rules.unit_pose(world, unit) {
-            Ok(Some(p)) => p,
-            Ok(None) => continue,
-            Err(e) => {
-                log.push(format!("unit {:?}: {e}", unit.key));
-                continue;
-            }
-        };
-        let Some(cof) = assets.cofs.get(&pose.cof) else {
-            continue;
-        };
-        let visible = rules.unit_box_visible(unit, &pose, cof);
-        if !rules.unit_draws_body(unit) || !matches!(visible, Ok(true)) {
-            continue;
+    for unit in world
+        .units
+        .values()
+        .filter(|u| !world.hides(u.key.unit_type))
+    {
+        if include(unit) {
+            add_unit_body_rect(world, unit, rules, assets, &mut out, &mut layers, &mut log);
         }
-        let params = match rules.unit_params(world, unit, &pose) {
-            Ok(p) => p,
-            Err(e) => {
-                log.push(format!("unit {:?}: {e}", unit.key));
-                continue;
-            }
-        };
-        let resolver = UnitResolver {
-            rules,
-            unit,
-            pose: &pose,
-            assets,
-        };
-        let draws = match composite::build_with(
-            cof,
-            pose.dir,
-            pose.frame,
-            &params,
-            &resolver,
-            &assets.frames,
-        ) {
-            Ok(d) => d,
-            Err(e) => {
-                log.push(format!("unit {:?}: {e}", unit.key));
-                continue;
-            }
-        };
-        for d in &draws {
-            let Some(f) = assets.frames.frame(d.item.frame) else {
-                continue;
-            };
-            let (l, t) = (d.item.x, d.item.y);
-            let (r, b) = (l + f.width as i32, t + f.height as i32);
-            out.entry(unit.key)
-                .and_modify(|e: &mut (i32, i32, i32, i32)| {
-                    *e = (e.0.min(l), e.1.min(t), e.2.max(r), e.3.max(b))
-                })
-                .or_insert((l, t, r, b));
-        }
-        layers.insert(unit.key, layer_rects(cof, &draws, &assets.frames));
     }
     (out, layers, log)
+}
+
+pub(crate) fn unit_body_rects_where<R: ViewRules + ?Sized>(
+    world: &ClientWorld,
+    rules: &R,
+    assets: &ViewAssets,
+    include: impl Fn(&ClientUnit) -> bool,
+) -> (
+    crate::bridge::hover::UnitRects,
+    crate::bridge::hover::UnitLayers,
+    Vec<String>,
+) {
+    let mut out = BTreeMap::new();
+    let mut layers = BTreeMap::new();
+    let mut log = Vec::new();
+    for unit in world
+        .units
+        .values()
+        .filter(|u| !world.hides(u.key.unit_type))
+    {
+        if include(unit) {
+            add_unit_body_rect(world, unit, rules, assets, &mut out, &mut layers, &mut log);
+        }
+    }
+    for &k in world.objclient.set_c.keys() {
+        if !matches!(k.unit_type, MONSTER | OBJECT | MISSILE) || world.hides(k.unit_type) {
+            continue;
+        }
+        let Some(unit) = world.view_unit(&view_key(k)) else {
+            continue;
+        };
+        if include(&unit) {
+            add_unit_body_rect(world, &unit, rules, assets, &mut out, &mut layers, &mut log);
+        }
+    }
+    (out, layers, log)
+}
+
+fn add_unit_body_rect<R: ViewRules + ?Sized>(
+    world: &ClientWorld,
+    unit: &ClientUnit,
+    rules: &R,
+    assets: &ViewAssets,
+    out: &mut crate::bridge::hover::UnitRects,
+    layers: &mut crate::bridge::hover::UnitLayers,
+    log: &mut Vec<String>,
+) {
+    let pose = match rules.unit_pose(world, unit) {
+        Ok(Some(p)) => p,
+        Ok(None) => return,
+        Err(e) => {
+            log.push(format!("unit {:?}: {e}", unit.key));
+            return;
+        }
+    };
+    let Some(cof) = assets.cofs.get(&pose.cof) else {
+        return;
+    };
+    let visible = rules.unit_box_visible(unit, &pose, cof);
+    if !rules.unit_draws_body(unit) || !matches!(visible, Ok(true)) {
+        return;
+    }
+    let params = match rules.unit_params(world, unit, &pose) {
+        Ok(p) => p,
+        Err(e) => {
+            log.push(format!("unit {:?}: {e}", unit.key));
+            return;
+        }
+    };
+    let resolver = UnitResolver {
+        rules,
+        unit,
+        pose: &pose,
+        assets,
+    };
+    let draws = match composite::build_with(
+        cof,
+        pose.dir,
+        pose.frame,
+        &params,
+        &resolver,
+        &assets.frames,
+    ) {
+        Ok(d) => d,
+        Err(e) => {
+            log.push(format!("unit {:?}: {e}", unit.key));
+            return;
+        }
+    };
+    for d in &draws {
+        let Some(f) = assets.frames.frame(d.item.frame) else {
+            continue;
+        };
+        let (l, t) = (d.item.x, d.item.y);
+        let (r, b) = (l + f.width as i32, t + f.height as i32);
+        out.entry(unit.key)
+            .and_modify(|e: &mut (i32, i32, i32, i32)| {
+                *e = (e.0.min(l), e.1.min(t), e.2.max(r), e.3.max(b))
+            })
+            .or_insert((l, t, r, b));
+    }
+    layers.insert(unit.key, layer_rects(cof, &draws, &assets.frames));
 }
 
 /// The hover layer of each drawn body cel of a unit: its COF layer and component, the layer's `Selectable` byte, the
@@ -893,71 +963,56 @@ fn layer_rects(
         .collect()
 }
 
-/// Builds and orders the frame's draw list: map tiles, then units in key
-/// order (each through the COF composite), then the UI requests in
-/// emission order; then the stable sort by key. Frame ids are the frame
-/// store's. Any error fails the frame.
-pub fn build<R: ViewRules + UiRules + ?Sized>(
-    world: &ClientWorld,
-    ui: &[crate::ui::UiDraw],
-    rules: &R,
-    assets: &ViewAssets,
-) -> Result<WorldFrame, ViewError> {
-    let mut items = Vec::new();
-    let mut calls = Vec::new();
-    let mut tile_lights = BTreeMap::new();
-    let mut tile_alphas = BTreeMap::new();
+struct UnitBuild {
+    items: Vec<DrawItem>,
+    units_drawn: usize,
+    units_hidden: usize,
+    unit_dirs: BTreeMap<u64, u8>,
+    movers: BTreeMap<u64, UnitKey>,
+    unit_rows: BTreeMap<u64, UnitRowArgs>,
+    unit_calls: Vec<UnitCall>,
+    body_culled: std::collections::BTreeSet<UnitKey>,
+    draw_zero: std::collections::BTreeSet<UnitKey>,
+    unit_layers: crate::bridge::hover::UnitLayers,
+    unit_draws: Vec<UnitKey>,
+    hit_flash: BTreeMap<u64, HitFlash>,
+    unit_frames: BTreeMap<UnitKey, anim_clock::DrawnFrame>,
+}
 
-    for (index, t) in rules.tiles(world, assets)?.into_iter().enumerate() {
-        let at = |error| ViewError::Tile {
-            index,
-            error: Box::new(error),
-        };
-        let id = assets.id(&t.frame.set, t.frame.index).map_err(at)?;
-        if let Some(l) = &t.light {
-            tile_lights.insert(t.key, l.clone());
-        }
-        if let Some(a) = t.alpha {
-            tile_alphas.insert(t.key, a);
-        }
-        let mut item = DrawItem::new(id, t.x, t.y);
-        item.clip = t.clip;
-        item.shade = t.shade;
-        item.blend = t.blend;
-        item.key = t.key;
-        item.tag = ItemTag::Tile {
-            x: t.cell.0,
-            y: t.cell.1,
-        };
-        if t.is_call_only() {
-            calls.push(item);
-        } else {
-            items.push(item);
+impl UnitBuild {
+    fn new(items: Vec<DrawItem>) -> Self {
+        Self {
+            items,
+            units_drawn: 0,
+            units_hidden: 0,
+            unit_dirs: BTreeMap::new(),
+            movers: BTreeMap::new(),
+            unit_rows: BTreeMap::new(),
+            unit_calls: Vec::new(),
+            body_culled: std::collections::BTreeSet::new(),
+            draw_zero: std::collections::BTreeSet::new(),
+            unit_layers: BTreeMap::new(),
+            unit_draws: Vec::new(),
+            hit_flash: BTreeMap::new(),
+            unit_frames: BTreeMap::new(),
         }
     }
 
-    let (mut units_drawn, mut units_hidden) = (0, 0);
-    let mut unit_dirs = BTreeMap::new();
-    let mut movers = BTreeMap::new();
-    let mut unit_rows = BTreeMap::new();
-    let mut unit_calls = Vec::new();
-    let mut body_culled = std::collections::BTreeSet::new();
-    let mut draw_zero = std::collections::BTreeSet::new();
-    let mut unit_layers = BTreeMap::new();
-    let mut unit_draws = Vec::new();
-    let mut hit_flash = BTreeMap::new();
-    let mut unit_frames = BTreeMap::new();
-    for unit in world.view_units() {
-        let unit = &*unit;
+    fn visit<R: ViewRules + ?Sized>(
+        &mut self,
+        world: &ClientWorld,
+        unit: &ClientUnit,
+        rules: &R,
+        assets: &ViewAssets,
+    ) -> Result<(), ViewError> {
         let Some(pose) = rules.unit_pose(world, unit)? else {
-            // A listed unit without a pose (no COF, e.g. object 78
-            // `invisible town sound`, token TA, `Draw` 0) still gets the
-            // unit draw call; it draws no cel.
+            // Listed units without a pose still get a draw call row with no cels.
             if let Some(at) = rules.unit_listed_key(unit) {
                 let key = DrawKey::new(at.pass, at.major, at.minor, 0).map_err(ViewError::Scene)?;
-                unit_rows.insert(key.slot(), UnitRowArgs::of(rules, unit));
-                unit_draws.push(unit.key);
-                unit_calls.push(UnitCall {
+                self.unit_rows
+                    .insert(key.slot(), UnitRowArgs::of(rules, unit));
+                self.unit_draws.push(unit.key);
+                self.unit_calls.push(UnitCall {
                     key,
                     tag: ItemTag::Unit(unit.key.guid),
                     path: None,
@@ -967,15 +1022,15 @@ pub fn build<R: ViewRules + UiRules + ?Sized>(
                     call: None,
                 });
             }
-            draw_zero.insert(unit.key);
-            units_hidden += 1;
-            continue;
+            self.draw_zero.insert(unit.key);
+            self.units_hidden += 1;
+            return Ok(());
         };
         let cof = assets
             .cofs
             .get(&pose.cof)
             .ok_or_else(|| ViewError::CofMissing(pose.cof.clone()))?;
-        unit_frames.insert(
+        self.unit_frames.insert(
             unit.key,
             anim_clock::DrawnFrame {
                 class: unit.class,
@@ -984,28 +1039,26 @@ pub fn build<R: ViewRules + UiRules + ?Sized>(
                 frames: u16::from(cof.frames),
             },
         );
-        // The body's COF box pre-test does not cull the unit's shadow:
-        // the shadow has its own sheared box.
+        // The body's COF box pre-test does not cull the shadow's sheared box.
         let draws_body = rules.unit_draws_body(unit);
         let body = draws_body && rules.unit_box_visible(unit, &pose, cof)?;
         if draws_body && !body {
-            body_culled.insert(unit.key);
+            self.body_culled.insert(unit.key);
         }
         if !body {
-            draw_zero.insert(unit.key);
+            self.draw_zero.insert(unit.key);
         }
         let shadow_ok = rules.unit_shadow_box_visible(unit, &pose, cof)?;
         let shadow_at = rules.unit_shadow_key(unit).filter(|_| shadow_ok);
         let params = rules.unit_params(world, unit, &pose)?;
         if let Ok(k) = DrawKey::new(params.pass, params.major, params.minor, 0) {
-            unit_rows.insert(k.slot(), UnitRowArgs::of(rules, unit));
+            self.unit_rows
+                .insert(k.slot(), UnitRowArgs::of(rules, unit));
         }
-        unit_draws.push(unit.key);
-        // A listed unit whose body then fails the COF box pre-test still
-        // gets the unit draw call: the call alone, no cel (e.g. a torch
-        // just off screen).
+        self.unit_draws.push(unit.key);
+        // A listed unit whose body fails the COF box pre-test still gets a call-only row.
         if !body {
-            unit_calls.push(UnitCall {
+            self.unit_calls.push(UnitCall {
                 key: DrawKey::new(params.pass, params.major, params.minor, 0)
                     .map_err(ViewError::Scene)?,
                 tag: params.tag,
@@ -1017,8 +1070,8 @@ pub fn build<R: ViewRules + UiRules + ?Sized>(
             });
         }
         if !body && shadow_at.is_none() {
-            units_hidden += 1;
-            continue;
+            self.units_hidden += 1;
+            return Ok(());
         }
         let resolver = UnitResolver {
             rules,
@@ -1026,7 +1079,7 @@ pub fn build<R: ViewRules + UiRules + ?Sized>(
             pose: &pose,
             assets,
         };
-        let draws = composite::build_with(
+        let mut draws = composite::build_with(
             cof,
             pose.dir,
             pose.frame,
@@ -1039,7 +1092,6 @@ pub fn build<R: ViewRules + UiRules + ?Sized>(
             guid: unit.key.guid,
             error,
         })?;
-        let mut draws = draws;
         for d in &mut draws {
             let req = ComponentRequest {
                 cof,
@@ -1050,8 +1102,6 @@ pub fn build<R: ViewRules + UiRules + ?Sized>(
             };
             d.item.call = rules.component_call(unit, &req);
         }
-        // A non-zero hit flash counter draws the pre-pass of the body cels, except in state 143
-        // `attached`.
         let flashes = body && unit.hit_flash > 0 && !unit.states.contains(&143);
         let mut flash_cels = Vec::new();
         let shadows = if shadow_ok {
@@ -1060,7 +1110,8 @@ pub fn build<R: ViewRules + UiRules + ?Sized>(
             Vec::new()
         };
         if body {
-            unit_layers.insert(unit.key, layer_rects(cof, &draws, &assets.frames));
+            self.unit_layers
+                .insert(unit.key, layer_rects(cof, &draws, &assets.frames));
             if flashes {
                 flash_cels.extend(
                     draws
@@ -1068,19 +1119,19 @@ pub fn build<R: ViewRules + UiRules + ?Sized>(
                         .map(|d| (d.slot.slot, HitFlashCel::Frame(d.item.frame))),
                 );
             }
-            items.extend(draws.into_iter().map(|d| d.item));
+            self.items.extend(draws.into_iter().map(|d| d.item));
         }
-        items.extend(shadows);
+        self.items.extend(shadows);
         if let Ok(k) = DrawKey::new(params.pass, params.major, params.minor, 0) {
-            unit_dirs.insert(k.slot(), pose.dir64);
+            self.unit_dirs.insert(k.slot(), pose.dir64);
             if unit_motion::moves(unit.key) {
-                movers.insert(k.slot(), unit.key);
+                self.movers.insert(k.slot(), unit.key);
             }
         }
         if let Some(Ok(k)) = shadow_at.map(|a| DrawKey::new(a.pass, a.major, a.minor, 0)) {
-            unit_dirs.insert(k.slot(), pose.dir64);
+            self.unit_dirs.insert(k.slot(), pose.dir64);
             if unit_motion::moves(unit.key) {
-                movers.insert(k.slot(), unit.key);
+                self.movers.insert(k.slot(), unit.key);
             }
         }
         for c in rules.unit_slot_calls(unit, &pose, cof)? {
@@ -1110,7 +1161,8 @@ pub fn build<R: ViewRules + UiRules + ?Sized>(
                 })
             };
             if body {
-                unit_calls.push(call(params.pass, params.major, params.minor, false)?);
+                self.unit_calls
+                    .push(call(params.pass, params.major, params.minor, false)?);
             }
             if flashes {
                 flash_cels.push((
@@ -1122,7 +1174,8 @@ pub fn build<R: ViewRules + UiRules + ?Sized>(
                 ));
             }
             if let (Some(at), true) = (shadow_at, cof.layers[c.layer].shadow != 0) {
-                unit_calls.push(call(at.pass, at.major, at.minor, true)?);
+                self.unit_calls
+                    .push(call(at.pass, at.major, at.minor, true)?);
             }
         }
         if flashes {
@@ -1134,7 +1187,7 @@ pub fn build<R: ViewRules + UiRules + ?Sized>(
                     .iter()
                     .map(|c| [c.r, c.g, c.b])
                     .collect();
-                hit_flash.insert(
+                self.hit_flash.insert(
                     k.slot(),
                     HitFlash {
                         color: crate::ui::inv_grid::nearest_index(&palette, hit_flash_rgb(unit)),
@@ -1144,11 +1197,113 @@ pub fn build<R: ViewRules + UiRules + ?Sized>(
             }
         }
         if body {
-            units_drawn += 1;
+            self.units_drawn += 1;
         } else {
-            units_hidden += 1;
+            self.units_hidden += 1;
+        }
+        Ok(())
+    }
+}
+
+/// Builds and orders the frame's draw list: map tiles, then units in key
+/// order (each through the COF composite), then the UI requests in
+/// emission order; then the stable sort by key. Frame ids are the frame
+/// store's. Any error fails the frame.
+pub fn build<R: ViewRules + UiRules + ?Sized>(
+    world: &ClientWorld,
+    ui: &[crate::ui::UiDraw],
+    rules: &R,
+    assets: &ViewAssets,
+) -> Result<WorldFrame, ViewError> {
+    let mut items = Vec::new();
+    let mut calls = Vec::new();
+    let mut tile_lights = BTreeMap::new();
+    let mut tile_alphas = BTreeMap::new();
+
+    let tiles = rules.tiles(world, assets)?;
+    let mut last: Option<(&FrameSetKey, FrameId, usize)> = None;
+    for (index, t) in tiles.iter().enumerate() {
+        let at = |error| ViewError::Tile {
+            index,
+            error: Box::new(error),
+        };
+        let id = match last {
+            Some((set, first, len)) if *set == t.frame.set && t.frame.index < len => {
+                FrameId(first.0 + t.frame.index as u32)
+            }
+            _ => {
+                let (first, len) = assets
+                    .frames
+                    .range(&t.frame.set)
+                    .map_err(|e| at(e.into()))?;
+                if t.frame.index < len {
+                    last = Some((&t.frame.set, first, len));
+                    FrameId(first.0 + t.frame.index as u32)
+                } else {
+                    assets.id(&t.frame.set, t.frame.index).map_err(at)?
+                }
+            }
+        };
+        if let Some(l) = &t.light {
+            tile_lights.insert(t.key, l.clone());
+        }
+        if let Some(a) = t.alpha {
+            tile_alphas.insert(t.key, a);
+        }
+        let mut item = DrawItem::new(id, t.x, t.y);
+        item.clip = t.clip;
+        item.shade = t.shade;
+        item.blend = t.blend;
+        item.key = t.key;
+        item.tag = ItemTag::Tile {
+            x: t.cell.0,
+            y: t.cell.1,
+        };
+        if t.is_call_only() {
+            calls.push(item);
+        } else {
+            items.push(item);
         }
     }
+
+    let mut units = UnitBuild::new(items);
+    let mut any_listed = false;
+    for unit in world
+        .units
+        .values()
+        .filter(|u| !world.hides(u.key.unit_type))
+    {
+        if !any_listed && rules.unit_listed_key(unit).is_some() {
+            any_listed = true;
+        }
+        units.visit(world, unit, rules, assets)?;
+    }
+    // Under an ordered view, unlisted set_c units are always NotDrawn so skip cloning ClientUnit.
+    let mut probe = any_listed.then(|| ClientUnit::new(UnitKey::new(0, 0)));
+    for (&k, raw) in &world.objclient.set_c {
+        if !matches!(k.unit_type, MONSTER | OBJECT | MISSILE) || world.hides(k.unit_type) {
+            continue;
+        }
+        let vk = view_key(k);
+        if let Some(probe) = probe.as_mut().filter(|_| {
+            k.guid & VIEW_CLIENT_BIT == 0 && matches!(raw.key.unit_type, MONSTER | OBJECT | MISSILE)
+        }) {
+            if raw.key.unit_type == MISSILE && !world.objclient.missiles.contains_key(&k) {
+                continue;
+            }
+            probe.key = vk;
+            if rules.unit_listed_key(probe).is_none() {
+                units.draw_zero.insert(vk);
+                units.units_hidden += 1;
+                continue;
+            }
+        }
+        let Some(unit) = world.view_unit(&vk) else {
+            continue;
+        };
+        units.visit(world, &unit, rules, assets)?;
+    }
+    let mut items = units.items;
 
     ui_bind::ui_items(ui, rules, assets, &mut items)?;
     let ui_calls = ui
@@ -1187,31 +1342,31 @@ pub fn build<R: ViewRules + UiRules + ?Sized>(
     scene::order(&mut items);
     Ok(WorldFrame {
         items,
-        units_drawn,
-        units_hidden,
+        units_drawn: units.units_drawn,
+        units_hidden: units.units_hidden,
         camera: None,
         sky: Vec::new(),
         calls: {
             scene::order(&mut calls);
             calls
         },
-        unit_dirs,
-        unit_rows,
+        unit_dirs: units.unit_dirs,
+        unit_rows: units.unit_rows,
         tile_lights,
         tile_alphas,
         ui_calls,
         unit_calls: {
-            unit_calls.sort_by_key(|c| c.key);
-            unit_calls
+            units.unit_calls.sort_by_key(|c| c.key);
+            units.unit_calls
         },
         slots: None,
-        unit_layers,
-        body_culled,
-        draw_zero,
-        unit_draws,
-        hit_flash,
-        movers,
-        unit_frames,
+        unit_layers: units.unit_layers,
+        body_culled: units.body_culled,
+        draw_zero: units.draw_zero,
+        unit_draws: units.unit_draws,
+        hit_flash: units.hit_flash,
+        movers: units.movers,
+        unit_frames: units.unit_frames,
     })
 }
 
@@ -1266,6 +1421,8 @@ fn check_cycle(cycle: &FrameCycle) -> Result<(), ViewError> {
 /// the atlas starts over empty and places only that draw list's frames,
 /// so changing levels never runs out of room. A start-over changes every
 /// page ([`GpuAtlas::version`]), so the next job uploads them again.
+static NEXT_ATLAS_EPOCH: AtomicU64 = AtomicU64::new(1);
+
 #[derive(Debug, Clone)]
 pub struct GpuAtlas {
     atlas: Atlas,
@@ -1276,6 +1433,10 @@ pub struct GpuAtlas {
     version: u64,
     /// Times the atlas started over (logs and tests).
     restarts: u64,
+    epoch: u64,
+    acked: Arc<AtomicU64>,
+    pending: Vec<AtlasBatch>,
+    last_sync: Option<(u64, u64, Arc<[AtlasBatch]>)>,
 }
 
 impl GpuAtlas {
@@ -1286,6 +1447,10 @@ impl GpuAtlas {
             placed: 0,
             version: 0,
             restarts: 0,
+            epoch: NEXT_ATLAS_EPOCH.fetch_add(1, Ordering::Relaxed),
+            acked: Arc::new(AtomicU64::new(0)),
+            pending: Vec::new(),
+            last_sync: None,
         })
     }
 
@@ -1299,24 +1464,32 @@ impl GpuAtlas {
         self.place(store, &missing)
     }
 
-    /// Places the frames `items` draw that are not placed yet, in id
-    /// order. When they do not fit beside the frames placed before, the
-    /// atlas starts over with only the frames `items` draw; only a draw
-    /// list whose own frames exceed the whole budget is an error.
-    pub fn ensure_for(&mut self, store: &FrameStore, items: &[DrawItem]) -> Result<(), ViewError> {
+    pub fn ensure_for_ids(
+        &mut self,
+        store: &FrameStore,
+        ids: impl Iterator<Item = FrameId> + Clone,
+    ) -> Result<(), ViewError> {
         self.track(store)?;
-        let mut wanted: Vec<usize> = items.iter().map(|i| i.frame.0 as usize).collect();
-        wanted.sort_unstable();
-        wanted.dedup();
-        // A frame the store does not hold is the packer's error to report.
-        wanted.retain(|&n| n < store.len());
-        let missing: Vec<usize> = wanted
-            .iter()
-            .copied()
-            .filter(|&n| self.slots[n].is_none())
-            .collect();
+        let mut missing = Vec::new();
+        for id in ids.clone() {
+            let n = id.0 as usize;
+            if n < store.len() && self.slots[n].is_none() {
+                missing.push(n);
+            }
+        }
+        if missing.is_empty() {
+            return Ok(());
+        }
+        missing.sort_unstable();
+        missing.dedup();
         match self.place(store, &missing) {
             Err(ViewError::Atlas(AtlasError::Full { pages })) => {
+                let mut wanted: Vec<usize> = ids
+                    .map(|id| id.0 as usize)
+                    .filter(|&n| n < store.len())
+                    .collect();
+                wanted.sort_unstable();
+                wanted.dedup();
                 self.restart()?;
                 bevy::log::info!(
                     "world view: sprite atlas full ({pages} pages), started over with the {} frames in view",
@@ -1325,6 +1498,34 @@ impl GpuAtlas {
                 self.place(store, &wanted)
             }
             other => other,
+        }
+    }
+
+    /// Places the frames `items` draw that are not placed yet, in id
+    /// order. When they do not fit beside the frames placed before, the
+    /// atlas starts over with only the frames `items` draw; only a draw
+    /// list whose own frames exceed the whole budget is an error.
+    pub fn ensure_for(&mut self, store: &FrameStore, items: &[DrawItem]) -> Result<(), ViewError> {
+        self.ensure_for_ids(store, items.iter().map(|i| i.frame))
+    }
+
+    /// Places the frames `items` draw beside the ones placed before, which
+    /// all stay. `false`, and nothing placed: they do not fit.
+    pub fn add(&mut self, store: &FrameStore, items: &[DrawItem]) -> Result<bool, ViewError> {
+        self.track(store)?;
+        let mut missing: Vec<usize> = items
+            .iter()
+            .map(|i| i.frame.0 as usize)
+            .filter(|&n| self.slots.get(n).is_some_and(Option::is_none))
+            .collect();
+        if missing.is_empty() {
+            return Ok(true);
+        }
+        missing.sort_unstable();
+        missing.dedup();
+        match self.place(store, &missing) {
+            Err(ViewError::Atlas(AtlasError::Full { .. })) => Ok(false),
+            placed => placed.map(|()| true),
         }
     }
 
@@ -1349,11 +1550,23 @@ impl GpuAtlas {
         let frames = store.frames();
         let set: Vec<&IndexFrame> = ids.iter().map(|&n| &frames[n]).collect();
         let slots = self.atlas.insert_frames(&set)?;
+        let mut patches = Vec::with_capacity(slots.len());
         for (&n, slot) in ids.iter().zip(slots) {
             self.slots[n] = Some(slot);
+            if !slot.is_empty() {
+                patches.push(AtlasPatch {
+                    slot,
+                    pixels: Arc::from(frames[n].pixels.as_slice()),
+                });
+            }
         }
         self.placed += ids.len();
         self.version += 1;
+        self.pending.push(AtlasBatch {
+            version: self.version,
+            patches: patches.into(),
+        });
+        self.last_sync = None;
         Ok(())
     }
 
@@ -1364,6 +1577,10 @@ impl GpuAtlas {
         self.placed = 0;
         self.version += 1;
         self.restarts += 1;
+        self.epoch = NEXT_ATLAS_EPOCH.fetch_add(1, Ordering::Relaxed);
+        self.acked = Arc::new(AtomicU64::new(0));
+        self.pending.clear();
+        self.last_sync = None;
         Ok(())
     }
 
@@ -1385,6 +1602,31 @@ impl GpuAtlas {
     /// Times the atlas started over.
     pub fn restarts(&self) -> u64 {
         self.restarts
+    }
+
+    pub fn hand_over_sync(&mut self) -> AtlasSync {
+        let ack = self.acked.load(Ordering::Acquire);
+        self.pending.retain(|b| b.version > ack);
+        let batches = match &self.last_sync {
+            Some((version, cached_ack, batches))
+                if *version == self.version && *cached_ack == ack =>
+            {
+                Arc::clone(batches)
+            }
+            _ => {
+                let batches: Arc<[AtlasBatch]> = Arc::from(self.pending.as_slice());
+                self.last_sync = Some((self.version, ack, Arc::clone(&batches)));
+                batches
+            }
+        };
+        AtlasSync {
+            epoch: self.epoch,
+            pages: self.atlas.pages().len() as u32,
+            base_version: ack,
+            version: self.version,
+            batches,
+            acked: Arc::clone(&self.acked),
+        }
     }
 
     /// The pages to hand the render node after frames were packed: the
@@ -1444,6 +1686,31 @@ impl GpuAtlas {
             .1)
     }
 
+    pub fn pack_cycle_for(
+        &self,
+        cycle: &FrameCycle,
+        blank_screen: bool,
+        frame: &WorldFrame,
+        assets: &ViewAssets,
+        shared_maps: Option<Arc<[u8]>>,
+        include_base: bool,
+    ) -> Result<(gpu_compositor::Packed, scene::FramePlan), ViewError> {
+        check_cycle(cycle)?;
+        let plan = cycle.plan(blank_screen);
+        let packed = gpu_compositor::pack::pack_view(
+            &frame.items,
+            &assets.frames,
+            self.slots(),
+            &assets.maps,
+            play_view(),
+            self.atlas.pages().len() as u32,
+            shared_maps,
+            include_base.then(|| cycle.pixels()),
+            plan,
+        )?;
+        Ok((packed, plan))
+    }
+
     /// [`GpuAtlas::pack`] as one frame of `cycle`:
     /// the packed frame starts from `cycle.pixels()` with the clears of
     /// `cycle.plan(blank_screen)`, returned beside the packed buffers.
@@ -1455,10 +1722,7 @@ impl GpuAtlas {
         frame: &WorldFrame,
         assets: &ViewAssets,
     ) -> Result<(gpu_compositor::Packed, scene::FramePlan), ViewError> {
-        check_cycle(cycle)?;
-        let plan = cycle.plan(blank_screen);
-        let packed = self.pack(frame, assets)?.with_frame(cycle.pixels(), plan)?;
-        Ok((packed, plan))
+        self.pack_cycle_for(cycle, blank_screen, frame, assets, None, true)
     }
 
     /// GPU image of one frame of `cycle`: [`GpuAtlas::pack_cycle`],
@@ -1477,5 +1741,235 @@ impl GpuAtlas {
         let (indices, rgba) = gpu.compose_rgba(&packed, self.atlas.pages(), &assets.palette)?;
         cycle.commit(plan, indices)?;
         Ok(rgba)
+    }
+}
+
+#[cfg(test)]
+mod fastpath_tests {
+    use std::cell::RefCell;
+
+    use d2_formats::palette::Rgb;
+
+    use super::*;
+    use crate::bridge::world::PLAYER;
+    use crate::frames::{FramePart, FrameSet};
+    use crate::rules::draw_order::OrderKey;
+    use crate::scene::order::pass;
+    use crate::ui::{ImageRequest, TextRequest};
+
+    const COF_PATH: &str = "data/global/test/fastpath.cof";
+    const CEL_PATH: &str = "data/global/test/fastpath.dc6";
+
+    struct ProbeRules {
+        listed: Option<BTreeMap<UnitKey, OrderKey>>,
+        posed: RefCell<Vec<UnitKey>>,
+    }
+
+    impl ViewRules for ProbeRules {
+        fn tiles(&self, _: &ClientWorld, _: &ViewAssets) -> Result<Vec<TileDraw>, ViewError> {
+            Ok(Vec::new())
+        }
+
+        fn unit_pose(
+            &self,
+            _: &ClientWorld,
+            unit: &ClientUnit,
+        ) -> Result<Option<UnitPose>, ViewError> {
+            self.posed.borrow_mut().push(unit.key);
+            if let Some(listed) = &self.listed {
+                if !listed.contains_key(&unit.key) {
+                    return Ok(None);
+                }
+            }
+            Ok(Some(UnitPose {
+                cof: CanonicalPath::new(COF_PATH).unwrap(),
+                dir: 0,
+                dir64: 0,
+                frame: 0,
+                sub_frame: 0,
+            }))
+        }
+
+        fn unit_listed_key(&self, unit: &ClientUnit) -> Option<OrderKey> {
+            self.listed.as_ref()?.get(&unit.key).copied()
+        }
+
+        fn unit_params(
+            &self,
+            _: &ClientWorld,
+            unit: &ClientUnit,
+            _: &UnitPose,
+        ) -> Result<UnitParams, ViewError> {
+            let at = self
+                .listed
+                .as_ref()
+                .and_then(|m| m.get(&unit.key).copied())
+                .unwrap_or(OrderKey {
+                    pass: pass::WALLS_UNITS,
+                    major: 0,
+                    minor: 0,
+                });
+            Ok(UnitParams {
+                pass: at.pass,
+                major: at.major,
+                minor: at.minor,
+                clip: Rect::world_clip(),
+                tag: ItemTag::Unit(unit.key.guid),
+            })
+        }
+
+        fn component_frame(
+            &self,
+            _: &ClientUnit,
+            _: &UnitPose,
+            _: &ComponentRequest<'_>,
+        ) -> Result<ComponentFrame, CompositeError> {
+            Ok(ComponentFrame {
+                set: FrameSetKey::new(CEL_PATH, FramePart::Dir(0)).unwrap(),
+                index: 0,
+            })
+        }
+
+        fn place(
+            &self,
+            _: &ClientUnit,
+            _: &UnitPose,
+            _: &ComponentRequest<'_>,
+            _: &IndexFrame,
+        ) -> Result<(i32, i32), CompositeError> {
+            Ok((10, 10))
+        }
+
+        fn shade(
+            &self,
+            _: &ClientUnit,
+            _: &ComponentRequest<'_>,
+        ) -> Result<ShadeChain, CompositeError> {
+            Ok(ShadeChain::EMPTY)
+        }
+
+        fn blend(
+            &self,
+            _: &ClientUnit,
+            _: &ComponentRequest<'_>,
+        ) -> Result<BlendOp, CompositeError> {
+            Ok(BlendOp::Opaque)
+        }
+    }
+
+    impl UiRules for ProbeRules {
+        fn ui_image(&self, _: &ImageRequest, _: &ViewAssets) -> Result<UiSprite, ViewError> {
+            unreachable!()
+        }
+
+        fn ui_text(&self, _: &TextRequest, _: &ViewAssets) -> Result<Vec<UiSprite>, ViewError> {
+            unreachable!()
+        }
+
+        fn ui_pass(&self) -> Result<u32, ViewError> {
+            Ok(pass::UI)
+        }
+    }
+
+    fn test_assets() -> ViewAssets {
+        let mut cof_bytes = vec![1, 1, 1, 20, 0, 0, 0, 0];
+        for x in [-12i32, 12, -24, 0] {
+            cof_bytes.extend_from_slice(&x.to_le_bytes());
+        }
+        cof_bytes.extend_from_slice(&256u32.to_le_bytes());
+        cof_bytes.extend_from_slice(&[1, 0, 1, 0, 0]);
+        cof_bytes.extend_from_slice(b"hth\0");
+        cof_bytes.push(0);
+        cof_bytes.push(1);
+        let mut assets = ViewAssets::new(Palette {
+            colors: [Rgb::default(); 256],
+        });
+        assets.cofs.insert(
+            CanonicalPath::new(COF_PATH).unwrap(),
+            Cof::parse(&cof_bytes).unwrap(),
+        );
+        assets
+            .frames
+            .insert(
+                FrameSetKey::new(CEL_PATH, FramePart::Dir(0)).unwrap(),
+                FrameSet {
+                    frames: vec![IndexFrame::new(8, 8, 0, 0, vec![1; 64]).unwrap()],
+                },
+            )
+            .unwrap();
+        assets
+    }
+
+    #[test]
+    fn build_skips_unlisted_set_c_clones_and_world_rects_skip_set_c() {
+        let mut world = ClientWorld::default();
+        let player = UnitKey::new(PLAYER, 1);
+        let drawn_obj = UnitKey::new(OBJECT, 2);
+        let hidden_obj = UnitKey::new(OBJECT, 3);
+        let hidden_mon = UnitKey::new(MONSTER, 4);
+        let orphan_mis = UnitKey::new(MISSILE, 5);
+        world.units.insert(player, ClientUnit::new(player));
+        world
+            .objclient
+            .set_c
+            .insert(drawn_obj, ClientUnit::new(drawn_obj));
+        world
+            .objclient
+            .set_c
+            .insert(hidden_obj, ClientUnit::new(hidden_obj));
+        world
+            .objclient
+            .set_c
+            .insert(hidden_mon, ClientUnit::new(hidden_mon));
+        world
+            .objclient
+            .set_c
+            .insert(orphan_mis, ClientUnit::new(orphan_mis));
+
+        let assets = test_assets();
+        let listed = BTreeMap::from([
+            (
+                player,
+                OrderKey {
+                    pass: pass::WALLS_UNITS,
+                    major: 1,
+                    minor: 0,
+                },
+            ),
+            (
+                view_key(drawn_obj),
+                OrderKey {
+                    pass: pass::WALLS_UNITS,
+                    major: 2,
+                    minor: 0,
+                },
+            ),
+        ]);
+        let ordered = ProbeRules {
+            listed: Some(listed),
+            posed: RefCell::new(Vec::new()),
+        };
+        let frame = build(&world, &[], &ordered, &assets).unwrap();
+        assert_eq!((frame.units_drawn, frame.units_hidden), (2, 2));
+        assert!(frame.draw_zero.contains(&view_key(hidden_obj)));
+        assert!(frame.draw_zero.contains(&view_key(hidden_mon)));
+        assert!(!frame.draw_zero.contains(&view_key(orphan_mis)));
+        assert_eq!(*ordered.posed.borrow(), vec![player, view_key(drawn_obj)]);
+
+        let unordered = ProbeRules {
+            listed: None,
+            posed: RefCell::new(Vec::new()),
+        };
+        let all = build(&world, &[], &unordered, &assets).unwrap();
+        assert_eq!((all.units_drawn, all.units_hidden), (4, 0));
+
+        let (world_rects, _, _) =
+            unit_body_rects_world_where(&world, &unordered, &assets, |_| true);
+        let (all_rects, _, _) = unit_body_rects_where(&world, &unordered, &assets, |_| true);
+        assert_eq!(
+            world_rects.keys().copied().collect::<Vec<_>>(),
+            vec![player]
+        );
+        assert_eq!(all_rects.len(), 4);
     }
 }

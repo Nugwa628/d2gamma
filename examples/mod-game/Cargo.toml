@@ -1,6 +1,6 @@
 [package]
 name = "mod-game-example"
-description = "An example mod game: its own binary on the D2RUST crates, with its own rules, layers and save folder. Not shipped in any release."
+description = "An example mod game: its own binary on the D2Gamma crates, with its own rules, layers and save folder. Not shipped in any release."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

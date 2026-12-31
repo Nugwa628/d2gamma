@@ -181,9 +181,9 @@ fn buy_refusals() {
         refused(e.buy(&hc, &req(2, 12), listing, &p.hash(), 2000)),
         Refusal::EconomyMismatch
     );
-    let pd2 = Owner::new(2, EconomyKey::new("pd2"));
+    let mod_realm = Owner::new(2, EconomyKey::new("sample-mod"));
     assert_eq!(
-        refused(e.buy(&pd2, &req(2, 13), listing, &p.hash(), 2000)),
+        refused(e.buy(&mod_realm, &req(2, 13), listing, &p.hash(), 2000)),
         Refusal::EconomyMismatch
     );
     assert_eq!(

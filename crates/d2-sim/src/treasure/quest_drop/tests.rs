@@ -250,7 +250,7 @@ fn magic_loop_retries_eleven_class_picks_then_weapons() {
     // A non-magic gold row and no parts: every class pick draws one
     // roll(100) and gives gold or −1; after the 11th retry the weapons
     // picker (absent) draws nothing, so the loop spends exactly 12 steps
-    // (D2RUST guard ends it). The gold row is needed: a missing `gld ` row
+    // (D2Gamma guard ends it). The gold row is needed: a missing `gld ` row
     // is fatal 0x17C before the roll.
     let items = vec![rec(b"wp0 ", 1, 1), rec(b"gld ", 4, 1)];
     let d = PickData {

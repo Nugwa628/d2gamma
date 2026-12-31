@@ -106,7 +106,7 @@ fn without_a_hook_the_assign_makes_no_monster_overlays() {
     let m = assigned(None);
     let with = assigned(Some(Arc::new(ModOverlays::default())));
     let base: Vec<HitOverlay> = m.w.hit_overlays.clone();
-    // The hook only adds its own records after D2RUST's.
+    // The hook only adds its own records after D2Gamma's.
     assert_eq!(with.w.hit_overlays[..base.len()], base[..]);
     assert_eq!(with.w.hit_overlays.len(), base.len() + 3);
     assert!(base.iter().all(|o| o.kind != 3));

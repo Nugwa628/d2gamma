@@ -1012,3 +1012,95 @@ fn every_monster_mode_request_restamps_a_live_monsters_footprint() {
     });
     assert_eq!(cell(&mut fx, 29, 30), foot);
 }
+
+/// A player outside the world with `n` bodies from its save, entering act
+/// `act` whose town is one room; every bit of `mask` is set on the cells
+/// `taken`. Answers the player, the bodies and the town's room.
+fn enter_with_bodies(
+    act: u8,
+    n: usize,
+    taken: impl Fn(i32, i32) -> bool,
+) -> (Fx, UnitId, Vec<UnitId>, RoomId) {
+    let town = [1, 40, 75, 103, 109][usize::from(act)];
+    let mut fx = fx_with(&[
+        (LEVEL, TileRect::new(0, 0, 8, 8)),
+        (town, TileRect::new(0, 16, 8, 8)),
+    ]);
+    let req = AllocRequest {
+        ty: UnitType::Player,
+        class: 0,
+        room: None,
+        add: true,
+        fixed_guid: None,
+        mode: 1,
+        allied: true,
+    };
+    let p = fx
+        .sim
+        .with(&mut fx.game, |g, v| v.allocate(g, &req, 0, 0))
+        .unwrap();
+    fx.game
+        .lists
+        .add_client(Some(p), None, crate::units::lists::client_state::IN_GAME);
+    let bodies: Vec<UnitId> = (0..n)
+        .map(|_| fx.sim.load_corpse(&mut fx.game, p).expect("a body"))
+        .collect();
+    let room = fx.b;
+    for y in 80..120 {
+        for x in 0..40 {
+            if taken(x, y) {
+                set_cell(&mut fx, room, x, y, bits::WALL);
+            }
+        }
+    }
+    let placed = fx.sim.with(&mut fx.game, |g, v| {
+        super::place::game_entry(PathCtx::of(v, g), p, act)
+    });
+    assert!(placed);
+    (fx, p, bodies, room)
+}
+
+#[test]
+fn a_saved_body_lies_in_the_town_the_player_enters() {
+    for act in 0..5 {
+        let (mut fx, p, bodies, town) = enter_with_bodies(act, 1, |_, _| false);
+        let c = bodies[0];
+        let (_, _, room) = pos(&mut fx, c);
+        assert_eq!(room, Some(town), "act {act}");
+        assert_eq!(fx.game.lists.unit(c).unwrap().room(), Some(town));
+        let r = fx.sim.sys.units.get(c).unwrap();
+        assert_eq!((r.mode, r.act, r.flags & 0xA), (17, act, 0x2), "act {act}");
+        // Its owner's client is told whose body it is.
+        sent(&mut fx);
+        fx.sim.deaths_of(&mut fx.game, &[p]);
+        let mut want = vec![0x8E, 1];
+        want.extend(guid(&fx, p).to_le_bytes());
+        want.extend(guid(&fx, c).to_le_bytes());
+        assert!(sent(&mut fx).contains(&(p, want)), "act {act}");
+        fx.assert_clean();
+    }
+}
+
+#[test]
+fn several_saved_bodies_all_lie_in_town_and_a_second_entry_moves_none() {
+    let (mut fx, p, bodies, town) = enter_with_bodies(0, 3, |_, _| false);
+    let at: Vec<_> = bodies.iter().map(|&c| pos(&mut fx, c)).collect();
+    assert!(at.iter().all(|&(_, _, r)| r == Some(town)), "{at:?}");
+    assert_eq!(fx.sim.bodies_of(p), bodies);
+    fx.sim.with(&mut fx.game, |g, v| {
+        super::place::game_entry(PathCtx::of(v, g), p, 0)
+    });
+    let after: Vec<_> = bodies.iter().map(|&c| pos(&mut fx, c)).collect();
+    assert_eq!(after, at);
+}
+
+#[test]
+fn a_saved_body_moves_aside_when_its_spot_is_taken() {
+    let (mut fx, _, bodies, _) = enter_with_bodies(0, 1, |_, _| false);
+    let (x0, y0, _) = pos(&mut fx, bodies[0]);
+    let near = move |x: i32, y: i32| (x - x0).abs() <= 3 && (y - y0).abs() <= 3;
+    let (mut fx, _, bodies, town) = enter_with_bodies(0, 1, near);
+    let (x, y, room) = pos(&mut fx, bodies[0]);
+    assert_eq!(room, Some(town));
+    assert!(!near(x, y), "({x}, {y}) is taken");
+}

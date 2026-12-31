@@ -132,7 +132,7 @@ impl Game {
         // No saved `controls.toml`: the play default.
         let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join(format!("input-pass-{}", std::process::id()));
-        std::env::set_var("D2RUST_CONFIG_DIR", &dir);
+        std::env::set_var("D2GAMMA_CONFIG_DIR", &dir);
         let start = play_start::resolve(
             &CliStart::default(),
             &app_support::game_data(),
@@ -383,7 +383,7 @@ impl Game {
 
 // The play app's default bindings are the `original` preset's: M (command 3)
 // toggles ui 0x18, Alt (command 37) holds ui 0x0D open (Ctrl as Run
-// held: `edge` tests). With the D2RUST
+// held: `edge` tests). With the D2Gamma
 // dev preset none of these did anything.
 #[test]
 #[ignore = "real data: needs D2_GAME_DIR (tools/realdata-gate.sh)"]

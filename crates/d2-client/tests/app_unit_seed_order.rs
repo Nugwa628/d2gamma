@@ -97,7 +97,7 @@ const PLAYER: Drawn = Drawn {
 /// town's objects and monsters, seq 7270–7408. A monster's seed is drawn
 /// by its init, an object's
 /// by none or the animation roll; the classes are the
-/// install's rows D2RUST gives those seeds (the reference run names none).
+/// install's rows D2Gamma gives those seeds (the reference run names none).
 fn recorded_full_save() -> Vec<Drawn> {
     use UnitType::{Monster, Object};
     let town = [

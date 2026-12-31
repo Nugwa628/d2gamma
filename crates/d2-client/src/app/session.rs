@@ -226,7 +226,7 @@ fn spawn_camera(mut commands: Commands) {
     commands.spawn((Camera2d, bevy::render::view::Msaa::Off));
 }
 
-/// The window's cursor options with the system pointer hidden. D2RUST
+/// The window's cursor options with the system pointer hidden. D2Gamma
 /// shows only its own cursor, drawn into the picture on the menus and in
 /// the game. The window starts with these options, and the session keeps
 /// the pointer hidden on every screen.

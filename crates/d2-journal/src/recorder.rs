@@ -33,6 +33,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use d2_server::packets::{PacketEvent, PacketObserver};
 use d2_server::seams::ClientId;
+use d2_sim::tick::TickRate;
 
 use crate::chunk::{compress, JournalChunk, JournalSink, MAX_BODY};
 use crate::format::{
@@ -42,19 +43,20 @@ use crate::format::{
 /// How often the recorder writes a state hash and cuts a chunk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecorderConfig {
-    /// A [`Record::StateHash`] every this many ticks (contracts 11.11:
-    /// 600, ten seconds at 60 Hz).
+    /// A [`Record::StateHash`] every this many ticks (ten seconds of the
+    /// game by default).
     pub hash_every: u32,
     /// A chunk is cut once it spans this many ticks (`journal_chunk_s` of
-    /// `NodeWelcome` times the tick rate: 600).
+    /// `NodeWelcome` times the tick rate; ten seconds by default).
     pub chunk_ticks: u32,
 }
 
 impl Default for RecorderConfig {
     fn default() -> Self {
+        let ten_seconds = 10 * TickRate::GAME.hz();
         Self {
-            hash_every: 600,
-            chunk_ticks: 600,
+            hash_every: ten_seconds,
+            chunk_ticks: ten_seconds,
         }
     }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Ready-built game binaries by commit. Builds use isolated local worktrees.
 
-D2_BIN_ROOT overrides target/bincache. get never builds;
+D2_BIN_ROOT overrides E:/work/bin (or /cache/bin on Linux). get never builds;
 a cache miss exits 1. Build output goes to stderr so stdout is always a path.
 """
 from __future__ import annotations
@@ -16,13 +16,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-# The build wrapper (D2_BUILD_QUEUE): a script that runs its arguments, e.g. one that
-# limits parallel builds on a shared machine.
-QUEUE = os.environ.get("D2_BUILD_QUEUE", str(ROOT / "tools" / "ci" / "build-queue.sh"))
-# The cache's file name for every commit's game binary. Commits before the
-# D2Gamma rename build `D2RUST-Game`, later ones `D2Gamma-Game`
-# (bin_name); the cache keeps one name so old entries stay valid.
-CACHED = "D2RUST-Game"
+QUEUE = os.environ.get("BUILD_SLOT_SCRIPT", "")
+# The cache's file name for every commit's game binary.
+CACHED = "D2Gamma-Game"
 
 
 def bin_name(source):
@@ -38,7 +34,7 @@ class Cache:
         self.env = dict(os.environ if env is None else env)
         if os.name == "nt" and not shutil.which("sh", path=self.env.get("PATH", "")):
             self.env["PATH"] = "C:/Program Files/Git/bin;" + self.env.get("PATH", "")
-        self.root = Path(root or self.env.get("D2_BIN_ROOT", str(ROOT / "target" / "bincache"))).resolve()
+        self.root = Path(root or self.env.get("D2_BIN_ROOT", "E:/work/bin" if os.name == "nt" else "/cache/bin")).resolve()
         self.env["D2_BIN_ROOT"] = str(self.root)
         self.repo = Path(repo)
         self.runner = runner
@@ -65,7 +61,7 @@ class Cache:
         if profile != "release":
             base /= profile
         # Q5 downloads a Linux artifact without an .exe suffix even when
-        # invoked on Windows. Keep it distinct from a locally built executable.
+        # invoked on a Windows dev host. Keep it distinct from a locally built executable.
         farm_release = profile == "release" and self.env.get("D2_FARM_HOST")
         return base / (CACHED + ".exe" if os.name == "nt" and not farm_release else CACHED)
 
@@ -114,12 +110,14 @@ class Cache:
             if head != sha or dirty:
                 raise RuntimeError(f"cache checkout is modified: {source}")
             # Explicit target directory prevents inherited shared-target settings
-            # from picking up another checkout's binary.
+            # from picking up another lane's binary.
             target = source / "target"
             name = bin_name(source)
-            self.command(["sh", QUEUE, "cargo", "build", "-j", "12", "-p", "d2-client",
-                          "--bin", name, "--locked", "--profile", profile,
-                          "--target-dir", target], cwd=source)
+            queue = self.env.get("BUILD_SLOT_SCRIPT", "")
+            cargo_cmd = ["cargo", "build", "-j", "12", "-p", "d2-client",
+                         "--bin", name, "--locked", "--profile", profile,
+                         "--target-dir", target]
+            self.command(["sh", queue, *cargo_cmd] if queue else cargo_cmd, cwd=source)
             built = target / profile / (name + binary.suffix)
             if not built.is_file():
                 raise FileNotFoundError(f"build did not produce {built}")

@@ -77,7 +77,7 @@ pub struct RoomId(pub u32);
 pub struct ClientId(pub u32);
 
 /// List bookkeeping errors. The base game treats the first as fatal; the
-/// others are misuse of the D2RUST API.
+/// others are misuse of the D2Gamma API.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ListError {
     /// Hash insert of a GUID already in the bucket (fatal error).
@@ -267,7 +267,7 @@ pub struct ActEntry {
     /// created with the act.
     pub environment: crate::world::environment::Environment,
     /// The act is built for a client (game +0xBC + 4a non-null in
-    /// the base game: the join builds it when its slot is empty). D2RUST
+    /// the base game: the join builds it when its slot is empty). D2Gamma
     /// keeps the act entry from
     /// creation; tick step 1 advances only built acts.
     pub built: bool,

@@ -7,7 +7,7 @@
 //!
 //! Units, items, NPC chat, monsters and levels belong to other modules
 //! are reached through [`QuestWorld`]. Message bytes leave through
-//! `QuestWorld::send`. Quest functions D2RUST does not have are
+//! `QuestWorld::send`. Quest functions D2Gamma does not have are
 //! reported through `QuestWorld::unhandled` instead of being guessed.
 
 pub mod act1;
@@ -350,7 +350,7 @@ pub struct QuestRecord {
     pub msgs: Option<u32>,
     /// Per-quest extra data.
     pub extra: act1::Extra,
-    /// A mod game's own bytes for this record (empty under D2RUST's rules;
+    /// A mod game's own bytes for this record (empty under D2Gamma's rules;
     /// sized and read by the mod's quest functions, [`QuestProvider`]).
     pub mod_data: Vec<u8>,
 }
@@ -453,7 +453,7 @@ pub trait QuestWorld {
     /// No default, so no world runs at the base rate by accident.
     fn tick_rate(&self) -> crate::tick::TickRate;
     /// The rules the game runs under; a mod game's quest functions come
-    /// from them ([`QuestProvider`]). Default: D2RUST's own.
+    /// from them ([`QuestProvider`]). Default: D2Gamma's own.
     fn rules(&self) -> &crate::rules::Ruleset {
         &crate::rules::ORIGINAL
     }
@@ -776,20 +776,8 @@ pub trait QuestWorld {
         self.unhandled(0xFF, 0x005A_0180);
         false
     }
-    /// Collision at (x, y) in `room` under `mask`: nonzero = blocked.
-    fn blocked(&mut self, room: RoomId, x: i32, y: i32, mask: u32) -> bool {
-        let _ = (room, x, y, mask);
-        self.unhandled(0xFF, 0x0062_29F0);
-        false
-    }
-    /// The code of the player's weapon.
-    fn weapon_code(&mut self, player: UnitId) -> Option<[u8; 4]> {
-        let _ = player;
-        self.unhandled(0xFF, 0x0063_BEF0);
-        None
-    }
 
-    /// A quest function D2RUST does not have was reached; the
+    /// A quest function D2Gamma does not have was reached; the
     /// host logs it.
     fn unhandled(&mut self, chain: u8, function: u32);
 
@@ -1007,7 +995,7 @@ pub trait QuestWorld {
 
     /// The code of the
     /// weapon the player wields; `None` without an inventory or a weapon
-    /// (the Hellforge's hammer test).
+    /// (the Hellforge's hammer and the Compelling Orb).
     fn wielded_weapon_code(&mut self, player: UnitId) -> Option<[u8; 4]> {
         let _ = player;
         self.unhandled(0xFE, 0x0063_BEF0);
@@ -2064,7 +2052,7 @@ impl QuestControl {
 
     /// Status with iterate: set the status byte, then 0x5D to every
     /// player. The per-quest iterate functions' flag tests are not
-    /// known; D2RUST sends to every player.
+    /// known; D2Gamma sends to every player.
     pub fn set_status_all<W: QuestWorld>(
         &mut self,
         w: &mut W,
@@ -2088,7 +2076,7 @@ impl QuestControl {
     /// the result is true. None true: false.
     ///
     /// The act is the player unit's act (`unit_act`), not the act byte
-    /// of the player's client: D2RUST's sim has no client act. The two
+    /// of the player's client: D2Gamma's sim has no client act. The two
     /// agree.
     pub fn npc_wants_interact<W: QuestWorld>(
         &self,
@@ -2259,7 +2247,7 @@ impl QuestControl {
     }
 
     /// Object warp to `level`. Level 102 is the
-    /// Durance; others go to the A3Q6 warp (not in D2RUST).
+    /// Durance; others go to the A3Q6 warp (not in D2Gamma).
     pub fn object_warp<W: QuestWorld>(&mut self, w: &mut W, player: UnitId, level: u32) {
         if level != 102 {
             act3::durance_warp(self, w);
@@ -2409,7 +2397,7 @@ pub fn grant_pending<W: QuestWorld>(w: &mut W, list: &GuidList, slot: u8, sound:
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WarpCheck {
     Open,
-    /// Decided by an Act II–V function D2RUST does not have.
+    /// Decided by an Act II–V function D2Gamma does not have.
     Delegate(u32),
 }
 
@@ -2487,7 +2475,7 @@ fn true_tomb_clue<W: QuestWorld>(ctl: &mut QuestControl, w: &mut W, player: Unit
 }
 
 /// Object timer event 7 by object class. The Act
-/// II–V functions D2RUST does not have are reported.
+/// II–V functions D2Gamma does not have are reported.
 pub fn object_event<W: QuestWorld>(ctl: &mut QuestControl, w: &mut W, object: UnitId, class: u16) {
     match class {
         // Cain's gibbet.

@@ -108,6 +108,10 @@ pub struct ItemRec {
     /// `dropsound` (+0x124, `sounds.txt` row; read inline by the Act V
     /// reward).
     pub dropsound: u16,
+    /// `bettergem` (gem upgrade code, `non ` when none).
+    pub bettergem: [u8; 4],
+    /// `nameable` (whether Anya can personalize this item).
+    pub nameable: u8,
 }
 
 macro_rules! item_rec {
@@ -159,6 +163,8 @@ macro_rules! item_rec {
                     missiletype: r.missiletype,
                     wclass: r.wclass,
                     dropsound: r.dropsound,
+                    bettergem: r.bettergem,
+                    nameable: r.nameable,
                 }
             }
         }
@@ -288,6 +294,7 @@ pub struct UniqueRec {
     pub enabled: bool,
     pub ladder: bool,
     pub nolimit: bool,
+    pub carry1: bool,
     /// Read as 32 bits at +0x30 (the u16 column plus two bytes that are 0
     /// in the game's tables).
     pub rarity: u32,
@@ -317,6 +324,7 @@ impl From<&Uniqueitems> for UniqueRec {
             enabled: r.enabled,
             ladder: r.ladder,
             nolimit: r.nolimit,
+            carry1: r.carry1,
             rarity: u32::from(r.rarity),
             lvl: r.lvl,
             lvl_req: r.lvl_req as i16,
@@ -706,7 +714,7 @@ impl super::bitstream::IscTable for ItemTables {
 
 impl ItemTables {
     /// Projects the fixed-up table set (`d2_data::fixup::apply`), under
-    /// D2RUST's own rules.
+    /// D2Gamma's own rules.
     pub fn from_fixed(f: &FixedSet) -> Result<Self, TableError> {
         let mut items: Vec<ItemRec> = typed::<Weapons>(f)?.iter().map(ItemRec::from).collect();
         let n_weapons = items.len();

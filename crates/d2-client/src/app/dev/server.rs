@@ -1,4 +1,4 @@
-// D2RUST's own: dev tools.
+// D2Gamma's own: dev tools.
 //! The dev panel's end of the dev commands: the channel between the
 //! overlay and the server thread, a loaded slot's way back, and the
 //! before-pump hook that runs both. The handlers themselves are

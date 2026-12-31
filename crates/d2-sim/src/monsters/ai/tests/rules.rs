@@ -229,7 +229,7 @@ fn tick_record_initial_values_and_missing_rows() {
 }
 
 // Is not claimed: its fatal assert on a bad code pointer has no
-// D2RUST counterpart (an unknown address logs a stub call).
+// D2Gamma counterpart (an unknown address logs a stub call).
 #[test]
 fn dispatch_order_and_stops() {
     let row = || monstats(3, [30, 10, 0, 20, 0], 15);
@@ -1403,7 +1403,7 @@ fn fallen_shaman_draw_order() {
 
 #[test]
 fn fallen_shaman_corpse_scans() {
-    // Scan 9: the owner's minion list from its head (D2RUST: the end), so
+    // Scan 9: the owner's minion list from its head (D2Gamma: the end), so
     // the earliest-listed match is the last one kept.
     let mut w = shaman_world();
     let a = own_corpse(&mut w, (101, 100));

@@ -22,7 +22,7 @@ pub type CreditsText = Arc<dyn Fn(bool) -> Option<Vec<u8>> + Send + Sync>;
 
 /// The game id D2Gamma's main server runs, and a game says until it names
 /// its own ([`GameIdentity::with_realm_game`]).
-pub const D2GAMMA_REALM_GAME: &str = "d2rust";
+pub const D2GAMMA_REALM_GAME: &str = "d2gamma";
 
 /// Who the running game is ([`current`]).
 #[derive(Clone)]
@@ -43,7 +43,7 @@ pub struct GameIdentity {
     /// The game's own credits text, read before the game files' text.
     pub credits: Option<CreditsText>,
     /// The game id the game says when it connects to a main server
-    /// (`"d2rust"` for D2Gamma); a server runs one game and refuses a client
+    /// (`"d2gamma"` for D2Gamma); a server runs one game and refuses a client
     /// that says another. A mod game that has its own realm sets the id the
     /// realm's `game` setting names ([`GameIdentity::with_realm_game`]).
     pub realm_game: String,
@@ -217,9 +217,9 @@ mod tests {
 
     #[test]
     fn a_game_says_its_realms_game_id() {
-        assert_eq!(GameIdentity::d2gamma().realm_game, "d2rust");
-        // A mod game says d2rust until it names its realm's game.
-        assert_eq!(GameIdentity::new("M", "1", "M").realm_game, "d2rust");
+        assert_eq!(GameIdentity::d2gamma().realm_game, "d2gamma");
+        // A mod game says d2gamma until it names its realm's game.
+        assert_eq!(GameIdentity::new("M", "1", "M").realm_game, "d2gamma");
         let id = GameIdentity::new("M", "1", "M").with_realm_game("mymod");
         assert_eq!(id.realm_game, "mymod");
     }

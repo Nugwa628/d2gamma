@@ -14,7 +14,7 @@
 //! - `phases:0,0.25,0.5,0.75`: each tick gets one frame per phase, at that
 //!   fraction of the tick. The first phase must be 0, the frame the tick
 //!   runs on; the others are the between-tick frames to look at. The ticks
-//!   are those of the game's tick rate ([`PLAY_RATE`], 60 Hz: 16.67 ms), so
+//!   are those of the game's tick rate ([`PLAY_RATE`]), so
 //!   the phases line up with the server's ticks.
 //!
 //! One clock feeds everything that reads time: the server's host clock
@@ -295,8 +295,8 @@ mod tests {
             "phases:0.25,0.5",
             "phases:0,0.5,0.5",
             "phases:0,1",
-            // 0.04 of a 16.67 ms tick is under 1 ms.
-            "phases:0,0.04",
+            // 0.02 of a tick is under 1 ms.
+            "phases:0,0.02",
             "60",
         ] {
             assert!(DisplayClock::parse(bad).is_err(), "{bad}");
@@ -315,15 +315,15 @@ mod tests {
     // a 40 ms tick put the "tick" frames 2.4 ticks apart, off the ticks.
     #[test]
     fn phases_put_frames_at_fractions_of_each_tick_at_25_and_60_hz() {
-        let base = TickRate::BASE;
+        let (base, fast) = (TickRate::BASE, TickRate::new(60).unwrap());
         let c = DisplayClock::parse("phases:0,0.25,0.5,0.75").unwrap();
         let t: Vec<u64> = (0..9).map(|f| c.at(f, base)).collect();
         assert_eq!(t, [0, 10, 20, 30, 40, 50, 60, 70, 80]);
         // 60 Hz: ticks start at 0, 16, 33, 50 ms.
-        let t: Vec<u64> = (0..13).map(|f| c.at(f, TickRate::GAME)).collect();
+        let t: Vec<u64> = (0..13).map(|f| c.at(f, fast)).collect();
         assert_eq!(t, [0, 4, 8, 12, 16, 20, 24, 28, 33, 37, 41, 45, 50]);
         // Every phase-0 frame is a tick's start at either rate.
-        for rate in [base, TickRate::GAME] {
+        for rate in [base, fast] {
             for tick in 0..200 {
                 assert_eq!(c.at(tick * 4, rate), tick_ms(tick, rate), "{rate:?}");
                 assert_eq!(ms_into_tick(c.at(tick * 4, rate), rate), 0);
@@ -337,7 +337,7 @@ mod tests {
         let c = DisplayClock::parse("phases:0,0.4").unwrap();
         let t: Vec<u64> = (0..5).map(|f| c.at(f, base)).collect();
         assert_eq!(t, [0, 16, 40, 56, 80]);
-        let t: Vec<u64> = (0..5).map(|f| c.at(f, TickRate::GAME)).collect();
+        let t: Vec<u64> = (0..5).map(|f| c.at(f, fast)).collect();
         assert_eq!(t, [0, 6, 16, 22, 33]);
     }
 
@@ -360,9 +360,9 @@ mod tests {
             run(TickRate::BASE),
             [(1000, 0), (1020, 20), (1040, 40), (1060, 60)]
         );
-        // Play's 60 Hz ticks start at 0, 16 and 33 ms.
+        // At 60 Hz ticks start at 0, 16 and 33 ms.
         assert_eq!(
-            run(PLAY_RATE),
+            run(TickRate::new(60).unwrap()),
             [(1000, 0), (1008, 8), (1016, 16), (1024, 24)]
         );
     }

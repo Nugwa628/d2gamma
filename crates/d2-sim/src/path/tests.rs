@@ -1495,7 +1495,7 @@ fn teleport_uses_the_destination_room() {
     assert_eq!(ms.collided_mask, 0);
 }
 
-// PC5: HasCollision has no bound check; D2RUST reads modes above
+// PC5: HasCollision has no bound check; D2Gamma reads modes above
 // 7 (absent from ObjMode.txt) as 0.
 #[test]
 fn object_modes_above_7_do_not_collide() {

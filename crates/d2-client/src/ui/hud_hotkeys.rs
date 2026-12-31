@@ -7,7 +7,7 @@
 //! The functions are pure: they take the table, the records, the local
 //! player's skill list and the mouse, and return the messages to send and
 //! whether the panel closes; the HUD applies them
-//! ([`super::hud::HudUi`]). D2RUST never changes the left / right skill on
+//! ([`super::hud::HudUi`]). D2Gamma never changes the left / right skill on
 //! its own: the switch to the used skill is left to the server's answer.
 
 use d2_proto::client::{BindHotkey, SelectSkill};
@@ -21,7 +21,7 @@ pub const SLOTS: usize = 16;
 /// Hit records of the select panel.
 pub const RECORDS: usize = 60;
 /// An icon's hit box side (x…x + 48, y − 48…y, both inclusive).
-const SIDE: i32 = 0x30;
+pub(super) const SIDE: i32 = 0x30;
 
 /// One hotkey slot. `skill` −1 = none; a cleared slot's left flag and
 /// owner are −1 too.

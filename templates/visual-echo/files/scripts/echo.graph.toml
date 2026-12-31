@@ -88,7 +88,7 @@ x = 30
 y = 630
 [nodes.inputs]
 unit = { node = "kill", pin = "unit" }
-frames = 120
+frames = 50
 cookie = 71
 
 [[nodes]]

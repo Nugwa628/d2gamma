@@ -41,23 +41,25 @@ mod tests {
 
     #[test]
     fn legacy_and_mismatched_rates_are_refused() {
+        let hz = TickRate::GAME.hz();
         assert!(validate(None, TickRate::GAME)
             .unwrap_err()
             .contains("legacy 25 Hz"));
-        assert!(validate(Some(25), TickRate::GAME)
+        assert!(validate(Some(hz + 1), TickRate::GAME)
             .unwrap_err()
             .contains("Re-record"));
-        assert!(validate(Some(60), TickRate::GAME).is_ok());
+        assert!(validate(Some(hz), TickRate::GAME).is_ok());
         assert!(validate(Some(60), TickRate::BASE).is_err());
         assert_eq!(text_rate("# tick_rate 60\ntick\tnow"), Ok(Some(60)));
         assert!(text_rate("# tick_rate 60\n# tick_rate 25").is_err());
         assert!(text_rate("# tick_rate nope").is_err());
     }
     #[test]
-    fn replay_boundaries_refuse_legacy_and_25_hz_inputs() {
+    fn replay_boundaries_refuse_legacy_and_other_rates() {
+        let other = TickRate::GAME.hz() + 1;
         use crate::app::{soak::log::SoakLog, state_dump};
         use crate::world_view::present::FrameSchedule;
-        for line in ["", "# tick_rate 25\n"] {
+        for line in [String::new(), format!("# tick_rate {other}\n")] {
             let schedule =
                 format!("# frame-schedule 1\n{line}# cursor_last 0\n# cursor_idle 0\n1\t16\n");
             assert!(FrameSchedule::parse(&schedule)
@@ -74,7 +76,7 @@ mod tests {
                 .to_string()
                 .contains("Re-record"));
         }
-        for hz in [None, Some(25)] {
+        for hz in [None, Some(other)] {
             let mut header = serde_json::json!({"k":"header","format":"state-1"});
             if let Some(hz) = hz {
                 header["tick_rate"] = hz.into();
@@ -86,7 +88,7 @@ mod tests {
                     .contains("Re-record")
             );
         }
-        for rate in ["", "tick_rate=25 "] {
+        for rate in [String::new(), format!("tick_rate={other} ")] {
             assert!(
                 SoakLog::parse(&format!("soak-log 1 {rate}new=amazon\n1 wait 1\n"))
                     .unwrap_err()

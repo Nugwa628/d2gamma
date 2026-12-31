@@ -398,7 +398,7 @@ impl Gen<'_> {
                             self.stamp(mx, my, a, -1, false)?;
                         }
                         if b != 0 {
-                            self.stamp(mx + dx, my + dy, b, -1, false)?;
+                            self.stamp(mx + dx.abs(), my + dy.abs(), b, -1, false)?;
                         }
                     }
                     _ => {}
@@ -471,5 +471,28 @@ impl Gen<'_> {
                 x += sx;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod new_b_tests {
+    use super::super::tests::{orth, Env};
+    use crate::drlg::TileRect;
+
+    #[test]
+    fn act2_desert_link_second_piece_uses_positive_step() {
+        let mut e = Env::new(41, 8, 8);
+        e.drlg.level_mut(e.l).level_type = 16;
+        e.info.orth = vec![
+            orth(0, TileRect::new(752, 808, 48, 48)),
+            orth(3, TileRect::new(808, 864, 48, 48)),
+        ];
+        let mut g = e.gen();
+        g.polygon().unwrap();
+        g.borders().unwrap();
+        assert_eq!(g.g(0, 0, 3), 373);
+        assert_eq!(g.g(0, 0, 4), 372);
+        assert_eq!(g.g(0, 3, 7), 372);
+        assert_eq!(g.g(0, 4, 7), 375);
     }
 }

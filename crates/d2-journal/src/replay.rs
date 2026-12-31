@@ -4,7 +4,7 @@
 //!
 //! [`replay`] feeds the journal's records to a [`ReplayGame`] (the game
 //! built again from the journal's start, [`crate::server::ServerReplay`]
-//! for D2RUST's own game) in order: joins and leaves, every message through
+//! for D2Gamma's own game) in order: joins and leaves, every message through
 //! the host's senders at the recorded clock, every frame at its recorded
 //! clock. At each record it checks the game is at the record's tick; at
 //! each [`Record::StateHash`] it compares the game's state hash, at each

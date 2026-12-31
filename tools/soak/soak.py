@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Soak campaign and input-log reducer for `d2-client soak` (D2RUST only).
+"""Soak campaign and input-log reducer for `d2-client soak` (D2Gamma only).
 
     python3 tools/soak/soak.py campaign --minutes 30 --out OUT
     python3 tools/soak/soak.py run --start town2 --seed 7 --steps 3000 --out OUT
@@ -32,6 +32,9 @@ import tempfile
 import time
 import hashlib
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dev"))
+from game_rate import GAME_HZ  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 REL = os.path.join(REPO, "target", "release")
@@ -182,8 +185,8 @@ def parse_log(path):
     if not lines or not lines[0].startswith(FORMAT):
         raise RuntimeError(f"{path}: not a {FORMAT} file")
     rates = [w for w in lines[0].split() if w.startswith("tick_rate=")]
-    if rates != ["tick_rate=60"]:
-        raise RuntimeError(f"{path}: recording rate missing or not 60 Hz (legacy logs are 25 Hz); re-record at 60 Hz")
+    if rates != [f"tick_rate={GAME_HZ}"]:
+        raise RuntimeError(f"{path}: recording rate missing or not {GAME_HZ} Hz (a log without one is 25 Hz); re-record at {GAME_HZ} Hz")
     return lines[0], lines[1:]
 
 
@@ -358,10 +361,10 @@ def selftest():
     assert got == [3], got
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "rate.log")
-        for rate in ("", " tick_rate=25", " tick_rate=60"):
+        for rate in ("", f" tick_rate={GAME_HZ + 1}", f" tick_rate={GAME_HZ}"):
             with open(path, "w") as f:
                 f.write(FORMAT + rate + " seed=1 new=amazon\n1 wait 1\n")
-            if rate == " tick_rate=60":
+            if rate == f" tick_rate={GAME_HZ}":
                 assert len(parse_log(path)[1]) == 1
             else:
                 try:

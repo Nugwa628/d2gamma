@@ -634,7 +634,7 @@ fn kind_0_does_not_wrap() {
 
 /// Row rates and the kind-8 cycle are stated per base-rate tick: a
 /// looping record plays the same frames a second, and an aura cycle
-/// holds a state the same 2 s, at 25 Hz and at the game's 60 Hz (F5).
+/// holds a state the same 2 s, at 25 Hz and at 60 Hz (F5).
 #[test]
 fn records_play_in_real_time_at_every_rate() {
     for hz in [25u32, 60] {

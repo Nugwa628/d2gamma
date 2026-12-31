@@ -5,7 +5,7 @@
 //! has linked and tried its port mapping:
 //!
 //! 1. The game server sends [`ReachInfo`] on the link, and opens a QUIC
-//!    ping connection (ALPN `d2rust-ping/1`, [`crate::quic`]) from its own
+//!    ping connection (ALPN `d2gamma-ping/1`, [`crate::quic`]) from its own
 //!    game endpoint to the main server's observer endpoint: a second QUIC
 //!    endpoint of the main server, on its own port
 //!    ([`DEFAULT_OBSERVER_PORT`]).
@@ -41,7 +41,7 @@ use std::net::SocketAddr;
 use crate::{NatType, ReachInfo, ReachResult};
 
 /// The port of the main server's observer endpoint, a second QUIC
-/// endpoint (ALPN `d2rust-ping/1`) next to the link's. Proposed default:
+/// endpoint (ALPN `d2gamma-ping/1`) next to the link's. Proposed default:
 /// away from the main server's 6112, the game servers' 6113 and the next
 /// ports a player host may take on a busy machine. One config value on
 /// each side until the link names it.

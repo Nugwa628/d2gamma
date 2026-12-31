@@ -185,7 +185,7 @@ fn a_monster_walks_and_a_left_click_on_it_attacks() {
 
     // 2. A left press on the monster's feet: C→S 0x06 [type 1][GUID 77].
     let at = monster_at(&app, 77);
-    let size = FrameSize::D2RUST;
+    let size = FrameSize::D2GAMMA;
     let cam = Camera::new(
         size,
         OpenMode::NONE,

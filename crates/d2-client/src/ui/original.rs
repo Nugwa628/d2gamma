@@ -14,7 +14,7 @@
 //! forwards it to the bridge), a `SetUIState` request runs
 //! [`UiStates::set`] (gate, flags, open mode) and its effects, and the
 //! click sound is queued for the audio side. An event no panel took that
-//! is a D2RUST hotkey action (`ToggleInventory`, `ToggleCharacter`,
+//! is a D2Gamma hotkey action (`ToggleInventory`, `ToggleCharacter`,
 //! `ToggleSkillTree`, …) becomes `SetUIState(ui, toggle, no cursor jump)`.
 //! The root then mirrors the flags.
 //!
@@ -113,7 +113,7 @@ pub const PENDING: &[(&str, &str)] = &[
          `descdam` / `descatt` entries are bound too (the `ui-draws-char-desc-*` checks, 46 \
          MATCH on 2026-10-15); the chance-to-hit popup (`panels-2.md` §17 r6) is not: the reference client \
          draws \"Average chance to hit\" and \"<monster>: 95%\" over the attack rating with a \
-         monster hovered first, D2RUST nothing (PROVISIONAL REC-269, settled by the draws check \
+         monster hovered first, D2Gamma nothing (PROVISIONAL REC-269, settled by the draws check \
          `w2-02-char-tohit-popup`, now DIVERGED; it needs the hovered monster's `monstats` row \
          and level). Shift spends in chunks of 32 (`panels.md` §8 r5, REC-268); the language \
          is English (0, `ui/text.md` §1.2)",
@@ -121,7 +121,7 @@ pub const PENDING: &[(&str, &str)] = &[
     (
         "inventory gold button press / release and the gold dialog (`panels-2.md` §21 r3–r9)",
         "the gold value and button art are drawn ([`InventoryUi`]); the press / release and \
-         the drop dialog (kind 1) are wired in [`gold_dialog`] (D2RUST's own box, REC-103); the \
+         the drop dialog (kind 1) are wired in [`gold_dialog`] (D2Gamma's own box, REC-103); the \
          press does not play sound 4 (deferred); the stash kinds 3 / 4 are wired (\
          `original_tests.rs::stash_gold_withdraw_and_deposit_send_0x4f`)",
     ),
@@ -143,7 +143,7 @@ pub const PENDING: &[(&str, &str)] = &[
         "the panel is installed and covered (`waypoint_ui`; \
          `app_play_npc.rs::clicking_the_waypoint_walks_there_and_interacts`); the tabs read \
          the client quest flags (`menus.md` §1.4, §13.3); the row text is the `levels` \
-         `LevelName` key through the string table (level-name lookup not specified, D2RUST's own)",
+         `LevelName` key through the string table (level-name lookup not specified, D2Gamma's own)",
     ),
     (
         "hotkeys for other states (escape menu, chat, automap, party; the quest log, ToggleQuests, is \
@@ -270,7 +270,7 @@ struct Facts {
     expansion_game: bool,
     /// The local player, for player events.
     local: Option<UnitKey>,
-    /// A local player with a room (D2RUST's own: read as a position), for the
+    /// A local player with a room (D2Gamma's own: read as a position), for the
     /// waypoint close hook.
     player_room: bool,
     /// The local player has a hireling (its hireling slot is set), for the
@@ -425,6 +425,9 @@ struct Shared {
     /// The portrait life bar's green, yellow and red in the act palette;
     /// `None` until the host sets the palette (no bar).
     merc_bar_colors: Option<[u8; 3]>,
+    scroll: scroll_ui::ScrollState,
+    hovered_monsters: char_details::HoveredClasses,
+    chat_prompt: chat_prompt::ChatPromptState,
 }
 
 impl Shared {
@@ -475,7 +478,7 @@ impl Shared {
             // requests them (`PENDING`).
             chat_blocked: false,
             input_hold: false,
-            // D2RUST has no modal text screen and no NPC interaction yet.
+            // D2Gamma has no modal text screen and no NPC interaction yet.
             modal_text: false,
             npc_active: false,
             screen: self.config.screen,
@@ -524,7 +527,7 @@ pub struct OriginalUi {
     /// The key mode (1 in play) and its keep-key-up flag, moved by the
     /// panels' open / close hooks.
     key_mode: (u8, bool),
-    /// The mod game's client hooks (`crate::mods`); empty in D2RUST's own
+    /// The mod game's client hooks (`crate::mods`); empty in D2Gamma's own
     /// game.
     mods: ClientMods,
 }
@@ -572,12 +575,14 @@ impl OriginalUi {
         tables
             .files
             .extend([super::panels::border::SIDE_FILE.to_string()]);
-        // D2RUST's own cels (after it: no file's id moves).
+        // D2Gamma's own cels (after it: no file's id moves).
         tables.files.extend(super::own_art::own_files());
         // The base game's pet icons (after it: no file's id moves).
         tables
             .files
             .extend(merc_portrait::PetIcons::default().files());
+        tables.files.extend(scroll_ui::scroll_files());
+        tables.files.extend(merc_inv_ui::merc_files());
         // Mini panel start: the game entry set-up opens the mini panel (state 0x15) and
         // then the help button (0x22). Without a registry neither `Mini
         // Panel` nor `Help Menu` is set at the start; a check run replays
@@ -659,6 +664,9 @@ impl OriginalUi {
             horadric_start: Default::default(),
             pet_icons: Default::default(),
             merc_bar_colors: None,
+            scroll: Default::default(),
+            hovered_monsters: Default::default(),
+            chat_prompt: Default::default(),
         };
         Ok(Self {
             shared: Rc::new(RefCell::new(shared)),
@@ -699,6 +707,8 @@ impl OriginalUi {
             shown: Default::default(),
             close_down: Default::default(),
         }))?;
+        root.add(Box::new(scroll_ui::QuestScrollUi { sh: sh.clone() }))?;
+        root.add(Box::new(scroll_ui::RecipeScrollUi { sh: sh.clone() }))?;
         root.add(Box::new(InventoryUi {
             sh: sh.clone(),
             shop: self.shop.clone(),
@@ -724,6 +734,10 @@ impl OriginalUi {
             sh: sh.clone(),
             panel: CharacterPanel::default(),
         }))?;
+        root.add(Box::new(merc_inv_ui::MercInvUi {
+            sh: sh.clone(),
+            close_down: Default::default(),
+        }))?;
         root.add(Box::new(waypoint_ui::WaypointUi {
             sh: sh.clone(),
             panel: Default::default(),
@@ -739,7 +753,7 @@ impl OriginalUi {
         }))?;
         root.open(merc_portrait::MERC_PORTRAIT_PANEL)?;
         root.add(Box::new(hud::HudUi { sh: sh.clone() }))?;
-        // Only with a mod game's HUD lines, so D2RUST's own root is
+        // Only with a mod game's HUD lines, so D2Gamma's own root is
         // unchanged.
         if self.mods.has_hud_lines() {
             root.add(Box::new(super::mod_hud::ModHudUi {
@@ -747,7 +761,7 @@ impl OriginalUi {
             }))?;
             root.open(super::mod_hud::MOD_HUD_PANEL)?;
         }
-        // Only with a mod's state rules, so D2RUST's own root is unchanged.
+        // Only with a mod's state rules, so D2Gamma's own root is unchanged.
         if let Some(rules) = self.mods.rules().state_rules() {
             let layers: Vec<std::path::PathBuf> = crate::kit_mod::layers()
                 .into_iter()
@@ -820,6 +834,7 @@ impl OriginalUi {
                 }
             }
         }
+        root.add(Box::new(chat_prompt::ChatPromptUi { sh: sh.clone() }))?;
         root.add(Box::new(esc_menu::EscMenuUi {
             sh: sh.clone(),
             pent: Default::default(),
@@ -828,6 +843,7 @@ impl OriginalUi {
         root.add(Box::new(TopUi {
             sh: sh.clone(),
             shop: self.shop.clone(),
+            npc: self.npcm.clone(),
         }))?;
         // A mod game's replacements take their panel's place.
         for (place, factory) in self.mods.panels() {
@@ -1066,6 +1082,27 @@ impl OriginalUi {
             .cloned()
     }
 
+    /// Records the last attackable monster hovered in the world for the character sheet popups.
+    pub fn note_hovered_unit(&mut self, world: &ClientWorld, unit: Option<UnitKey>) {
+        let Some(key) = unit.filter(|k| k.unit_type == crate::bridge::world::MONSTER) else {
+            return;
+        };
+        let Some(class) = world.units.get(&key).map(|u| u.class) else {
+            return;
+        };
+        let mut sh = self.shared.borrow_mut();
+        let Some(row) = sh.hud.tables.hover.monstats.get(class as usize) else {
+            return;
+        };
+        let hover = char_details::HoverUnit {
+            is_monster: true,
+            class,
+            attackable: !row.npc && row.align != 1,
+            not_inert: row.killable,
+        };
+        sh.hovered_monsters.update(&hover);
+    }
+
     /// The open panels as the monster label reads them: what the hovered
     /// monster's label may use (`world_view::monster_label`).
     pub fn label_free_screen(&self) -> crate::world_view::monster_label::FreeScreen {
@@ -1073,7 +1110,7 @@ impl OriginalUi {
         let any = |ids: &[u8]| ids.iter().any(|&i| sh.states.is_open(i));
         crate::world_view::monster_label::FreeScreen {
             blocked: any(&[0x17, 0x19, 0x1A, 0x0C, 0x1C, 0x1B]),
-            left: any(&[0x1D, 0x16, 2, 0x0F, 0x24, 0x25, 0x14]),
+            left: any(&[0x1D, 0x16, 2, 0x0F, 0x10, 0x24, 0x25, 0x14]),
             right: any(&[1, 4]),
         }
     }
@@ -1334,6 +1371,27 @@ impl OriginalUi {
         Some((stream, lines))
     }
 
+    /// The tip of item `guid` as its panel shows it to the local player,
+    /// name first.
+    pub fn item_tip_text(&self, world: &ClientWorld, guid: u32) -> Vec<String> {
+        use super::item_tip_world::{hover_ctx, model_bits, WorldUnit};
+        let key = crate::bridge::world::UnitKey {
+            unit_type: crate::bridge::items::ITEM,
+            guid,
+        };
+        let sh = self.shared.borrow();
+        let tip = sh.items.tips.as_ref().and_then(|tips| {
+            let item = crate::bridge::items::item(world, key)?;
+            let me = WorldUnit::local(world);
+            let ctx = hover_ctx(tips, world, me.as_ref(), &item);
+            Some(tips.tip_lines_of(&model_bits(tips, world, key)?, &ctx))
+        });
+        tip.unwrap_or_default()
+            .iter()
+            .map(|l| String::from_utf16_lossy(&l.text))
+            .collect()
+    }
+
     /// A screen message line (the shared stash's short notes).
     pub fn add_note(&mut self, text: &str) {
         self.shared.borrow_mut().messages.add_note(text);
@@ -1352,6 +1410,14 @@ impl OriginalUi {
             })?;
         let (x, y, w, h) = l.grid.cell(i32::from(it.x), i32::from(it.y));
         Some(Point::new(x + w / 2, y + h / 2))
+    }
+
+    /// The grid cells an item with this code takes: columns and rows.
+    pub fn item_size(&self, code: Option<[u8; 4]>) -> (i32, i32) {
+        let sh = self.shared.borrow();
+        code.and_then(|c| sh.items.art.get(c)).map_or((1, 1), |r| {
+            (i32::from(r.inv_w.max(1)), i32::from(r.inv_h.max(1)))
+        })
     }
 
     /// The item tool tip the inventory draws now at the last mouse point,
@@ -1434,7 +1500,7 @@ impl OriginalUi {
         }
         if let Some(p) = e.at() {
             self.shared.borrow_mut().mouse = p;
-            // D2RUST's own plumbing for the grid hover: a
+            // D2Gamma's own plumbing for the grid hover: a
             // move or a press tracks the hover; a release does not, so a
             // use press's cleared hover holds until the mouse moves
             // (measured: a cube panel scene).
@@ -1568,10 +1634,8 @@ impl OriginalUi {
                 // it was absent or 0.
                 self.set_ui(u32::from(help_screen::STATE), 2, false)?;
                 self.shared.borrow_mut().hud.help.setting = 1;
-            } else if a == ActionId(Action::OpenChat.index() as u16) && self.mods_chat_prompt() {
-                // A mod game's own chat prompt opens with the chat state
-                // (the chat window of a game on a realm takes the key
-                // before).
+            } else if a == ActionId(Action::OpenChat.index() as u16) {
+                self.shared.borrow_mut().chat_prompt.fresh = true;
                 self.set_ui(u32::from(super::states::id::CHAT), 0, false)?;
             } else if let Some(ui) = hotkey_state(a) {
                 // The Character, Inventory, Party, Skill Tree and
@@ -1582,7 +1646,7 @@ impl OriginalUi {
                 let jump = matches!(ui, 1 | 2 | 4 | 0x0F | 0x16 | 0x24);
                 self.set_ui(u32::from(ui), 2, jump)?;
                 // The quest log asks the server for the quest data when
-                // it opens (`quest_log_ui`; D2RUST's own, unverified).
+                // it opens (`quest_log_ui`; D2Gamma's own, unverified).
                 if ui == quest_log_ui::UI_QUEST_SCREEN && self.is_open(ui) {
                     root.queue_intent(quest_log_ui::request_quest_data());
                 }
@@ -1616,9 +1680,12 @@ impl OriginalUi {
         (sh.bubbles.anchor, sh.states.open_mode().get())
     }
 
-    /// The mod game has its own chat prompt (`GamePanel::ChatPrompt`).
-    pub(super) fn mods_chat_prompt(&self) -> bool {
-        self.mods.has_chat_prompt()
+    pub fn take_fps_toggle(&mut self) -> bool {
+        std::mem::take(&mut self.shared.borrow_mut().chat_prompt.fps_toggle)
+    }
+
+    pub fn nopickup(&self) -> bool {
+        self.shared.borrow().chat_prompt.nopickup
     }
 
     /// Plays UI sound `id` (a mod panel's request, `mod_io`).
@@ -1640,7 +1707,7 @@ impl OriginalUi {
     /// and its room). `send` false: the caller's outputs carry the message
     /// already (a panel's own close path); the mode is still reset.
     ///
-    /// D2RUST's own reading: the latches (the cube close
+    /// D2Gamma's own reading: the latches (the cube close
     /// sent) live in the panels; every panel path that sets one closes its
     /// state in the same outputs (and its hook runs with `send` false), so on
     /// any other close the latch is clear and the hook sends. "Its room" is
@@ -1915,7 +1982,7 @@ impl OriginalUi {
     /// The host's registry values (`play --registry`), before the
     /// first frame: `Mini Panel` ≠ 0 keeps the mini panel closed at entry,
     /// `Help Menu` fills the help button's cache, `PopupHireling` the hire
-    /// pop-up flag. Absent values keep the D2RUST start (no registry: all
+    /// pop-up flag. Absent values keep the D2Gamma start (no registry: all
     /// absent).
     pub fn set_registry(&mut self, r: crate::app::registry::UiRegistry) {
         if r.mini_panel.is_some_and(|v| v != 0) {
@@ -2093,12 +2160,18 @@ impl OriginalUi {
 
     /// The effects and sounds since the last call.
     pub fn take_outcome(&mut self) -> UiOutcome {
+        for id in self.shared.borrow().scroll.take_sounds() {
+            self.outcome.sounds.push(SoundRequest::Ui(id));
+        }
         std::mem::take(&mut self.outcome)
     }
 
     /// The sound requests since the last call (the rest of the outcome
     /// stays).
     pub fn take_sounds(&mut self) -> Vec<SoundRequest> {
+        for id in self.shared.borrow().scroll.take_sounds() {
+            self.outcome.sounds.push(SoundRequest::Ui(id));
+        }
         std::mem::take(&mut self.outcome.sounds)
     }
 
@@ -2115,8 +2188,8 @@ impl OriginalUi {
     }
 }
 
-/// The UI state a D2RUST hotkey action toggles (the action names are the
-/// D2RUST controls' `Action`s).
+/// The UI state a D2Gamma hotkey action toggles (the action names are the
+/// D2Gamma controls' `Action`s).
 pub fn hotkey_state(a: ActionId) -> Option<u8> {
     let i = usize::from(a.0);
     [
@@ -2278,6 +2351,9 @@ impl Panel for InventoryUi {
                 // the cube (`item_moves`); else the item's use.
                 let under = sh.items.item_at(ctx.world, &sh.tables.files, &l, at);
                 if sh.item_shortcut(ctx.world, under.as_ref(), item_moves::Button::Right) {
+                    return UiResponse::Consumed;
+                }
+                if scroll_ui::try_open_quest_scroll(&mut sh, ctx.world, under.as_ref()) {
                     return UiResponse::Consumed;
                 }
                 let out = sh.items.right_press(ctx.world, &sh.tables.files, &l, at);
@@ -2814,7 +2890,7 @@ pub fn name_line(
     out: &mut dyn UiDrawSink,
 ) {
     let font = char_details::name_font(char_details::name_code_points(name));
-    // → u16 (128 units): each byte a unit (the D2RUST names
+    // → u16 (128 units): each byte a unit (the D2Gamma names
     // are ASCII, `play --new`; a save's name bytes as Latin-1).
     let s16: Vec<u16> = name.iter().take(128).map(|&b| u16::from(b)).collect();
     let Some(w) = measure.width(font, &s16) else {
@@ -2833,7 +2909,7 @@ pub fn name_line(
 impl CharacterUi {
     /// Art and close button only (no fonts or no local player).
     /// The panel without the close tip (`Panel::draw`).
-    fn draw_panel(&self, ctx: &UiCtx, out: &mut dyn UiDrawSink) {
+    fn draw_panel(&self, ctx: &UiCtx, out: &mut dyn UiDrawSink) -> [i32; 2] {
         let sh = self.sh.borrow();
         let expansion = ctx.world.expansion != 0;
         let penalties = match (&sh.resist_penalties, expansion) {
@@ -2846,7 +2922,7 @@ impl CharacterUi {
             (&sh.fonts, penalties, local_player(ctx.world))
         else {
             self.draw_static(&sh, out);
-            return;
+            return [0, 0];
         };
         let view = ModelCharacter {
             world: ctx.world,
@@ -2857,6 +2933,7 @@ impl CharacterUi {
             experience: &sh.hud.tables.experience,
         };
         let env = sh.env();
+        let mut hand_ar = [0i32; 2];
         // Draw order (`panels/character.rs` `draw_staged`): labels, the skill
         // damage blocks, the close button, the class and name lines, values.
         self.panel.draw_staged(
@@ -2867,15 +2944,17 @@ impl CharacterUi {
             ctx.strings,
             out,
             &mut |stage, out| match stage {
-                character::Stage::Labels => super::char_feed::damage_block(
-                    ctx.world,
-                    key,
-                    &sh.char_tables,
-                    ctx.strings,
-                    &env.screen,
-                    fonts,
-                    out,
-                ),
+                character::Stage::Labels => {
+                    hand_ar = super::char_feed::damage_block(
+                        ctx.world,
+                        key,
+                        &sh.char_tables,
+                        ctx.strings,
+                        &env.screen,
+                        fonts,
+                        out,
+                    );
+                }
                 character::Stage::Close => {
                     if let Some(u) = ctx.world.units.get(&key) {
                         super::char_feed::class_line(
@@ -2891,6 +2970,7 @@ impl CharacterUi {
                 }
             },
         );
+        hand_ar
     }
 
     fn draw_static(&self, sh: &Shared, out: &mut dyn UiDrawSink) {
@@ -2932,13 +3012,53 @@ impl Panel for CharacterUi {
     }
 
     fn draw(&self, ctx: &UiCtx, out: &mut dyn UiDrawSink) {
-        self.draw_panel(ctx, out);
+        let hand_ar = self.draw_panel(ctx, out);
         // `strClose` at (sx + 143, H + sy − 95) while the mouse is
-        // in the close rectangle, as the pop-up text. D2RUST's own,
+        // in the close rectangle, as the pop-up text. D2Gamma's own,
         // unverified: centred (the x is the button's middle; the call's
         // centre flag is not known).
         let sh = self.sh.borrow();
         let s = sh.config.screen;
+        if let Some((key, _)) = local_player(ctx.world) {
+            let class = ctx.world.units.get(&key).map_or(0, |u| u.class);
+            let block_factor = sh
+                .items
+                .tips
+                .as_ref()
+                .map(|t| t.block_factor(class))
+                .unwrap_or_else(|| {
+                    [20, 15, 20, 30, 25, 20, 25]
+                        .get(class as usize)
+                        .copied()
+                        .unwrap_or(0)
+                });
+            let has_shield = crate::bridge::items::local_items(ctx.world)
+                .into_iter()
+                .any(|it| {
+                    if it.mode != crate::bridge::items::mode::BODY || !matches!(it.body, 4 | 5) {
+                        return false;
+                    }
+                    match (&sh.items.tips, it.code) {
+                        (Some(tips), Some(c)) => tips.is_shield_code(c),
+                        _ => ctx.world.total(key, 20, 0) > 0,
+                    }
+                });
+            super::char_feed::draw_popups(
+                ctx.world,
+                key,
+                &sh.char_tables,
+                &sh.hud.tables.hover,
+                sh.hovered_monsters,
+                block_factor,
+                has_shield,
+                hand_ar,
+                sh.mouse,
+                &s,
+                sh.fonts.as_ref(),
+                ctx.strings,
+                out,
+            );
+        }
         let over = super::panels::character::close_rect(&sh.tables, &s)
             .is_some_and(|r| r.contains(sh.mouse));
         if let (true, Some(t)) = (over, ctx.strings.get_id(cube_ui::STR_CLOSE)) {
@@ -3035,6 +3155,7 @@ impl Panel for BorderUi {
 struct TopUi {
     sh: SharedRef,
     shop: shop_ui::SharedShop,
+    npc: npc_box::SharedNpcMenu,
 }
 
 impl Panel for TopUi {
@@ -3080,20 +3201,34 @@ impl Panel for TopUi {
             // A mod game's own inventory panel draws its tips itself: the
             // game's layout is not where its items are.
             let own = sh.own_inventory;
-            let mut lines = if own {
-                Vec::new()
-            } else {
-                sh.items.hover_lines(ctx.world, files, &s, class, sh.mouse)
-            };
-            let mut anchor = sh
-                .items
-                .hover_anchor(ctx.world, files, &s, class, sh.mouse)
-                .unwrap_or_else(|| item_tip::TipAnchor::at_point(sh.mouse));
             let mut hovered = sh
                 .items
                 .layout(class, &s)
                 .filter(|_| !own)
                 .and_then(|l| sh.items.item_at(ctx.world, files, &l, sh.mouse));
+            let mut lines = if own {
+                Vec::new()
+            } else if sh.states.is_open(super::states::id::NPC_SHOP) {
+                hovered
+                    .as_ref()
+                    .and_then(|it| {
+                        shop_ui::player_tip_lines(&sh, &self.shop.borrow(), ctx.world, it)
+                    })
+                    .unwrap_or_default()
+            } else {
+                sh.items.hover_lines_with_skills(
+                    ctx.world,
+                    files,
+                    &s,
+                    class,
+                    sh.mouse,
+                    sh.char_tables.desc.skills.as_deref(),
+                )
+            };
+            let mut anchor = sh
+                .items
+                .hover_anchor(ctx.world, files, &s, class, sh.mouse)
+                .unwrap_or_else(|| item_tip::TipAnchor::at_point(sh.mouse));
             // A stash or cube item's tip, as the inventory's.
             if lines.is_empty() {
                 let mut grids = Vec::new();
@@ -3149,6 +3284,7 @@ impl Panel for TopUi {
         }
         // The store item's tip (the shop is part of the inventory family).
         shop_ui::draw_hover_tip(&sh, &self.shop.borrow(), ctx, out);
+        merc_inv_ui::draw_hover_tip(&sh, ctx, out);
         // The shared stash's item and slot tips, and the inventory's
         // "Send stackables to stash" button's.
         stash_ui::draw_tips(&sh, ctx, out);
@@ -3161,7 +3297,8 @@ impl Panel for TopUi {
         }
         // The cursor last: the item's graphic or the type's cel
         // (`cursor_ui`).
-        cursor_ui::draw(&sh, ctx, out);
+        let item_placed = self.npc.borrow().talk.item_placed();
+        cursor_ui::draw(&sh, ctx, item_placed, out);
     }
 
     fn hit(&self, _p: Point) -> Option<WidgetId> {
@@ -3205,6 +3342,8 @@ pub mod hud_hotkeys;
 #[path = "hud_tips.rs"]
 pub mod hud_tips;
 
+#[path = "chat_prompt.rs"]
+pub(super) mod chat_prompt;
 #[path = "cube_ui.rs"]
 pub(super) mod cube_ui;
 #[path = "cursor_ui.rs"]
@@ -3222,11 +3361,15 @@ pub mod msg_ui;
 pub mod npc_box;
 #[path = "npc_talk.rs"]
 pub mod npc_talk;
+#[path = "scroll_ui.rs"]
+pub(super) mod scroll_ui;
 #[path = "skill_hover.rs"]
 pub mod skill_hover;
 #[path = "skill_hover_lines.rs"]
 pub mod skill_hover_lines;
 use cursor_ui::cursor_files;
+#[path = "merc_inv_ui.rs"]
+pub(super) mod merc_inv_ui;
 #[path = "merc_portrait.rs"]
 pub mod merc_portrait;
 #[path = "quest_log_ui.rs"]

@@ -1,0 +1,12 @@
+# Buying a thing and selling it back must cost gold. The last line fails while
+# a stack of arrows sells for more than it costs.
+
+dev gold 1000
+talk Charsi
+choose trade
+buy ssd
+sell ssd
+wait until hud.gold < 1000 max 1
+buy aqv
+sell aqv
+wait until hud.gold < 1000 max 1

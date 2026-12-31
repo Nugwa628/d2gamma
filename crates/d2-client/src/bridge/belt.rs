@@ -40,7 +40,7 @@ pub struct KeyFacts {
 
 /// The C→S 0x26 bytes of a belt key on column `c`, if the key acts.
 ///
-/// D2RUST's own, unverified: the item-table facts of the use test (`quest`,
+/// D2Gamma's own, unverified: the item-table facts of the use test (`quest`,
 /// `unique`, `useable`) and the busy test are not in the
 /// client model; a belt item is taken as useable, not a quest or unique
 /// item, and not busy. The game-exit flag of the gate is not in

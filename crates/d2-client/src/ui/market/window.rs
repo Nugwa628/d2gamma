@@ -1,4 +1,4 @@
-// D2RUST's own: the market window's frame, places, draw and input.
+// D2Gamma's own: the market window's frame, places, draw and input.
 //! Where the window's parts sit, what each is called, how it is drawn
 //! and what a click on it does. The window is centred over the play area
 //! (above the control panel) in the UI's own pixels, so it is scaled with

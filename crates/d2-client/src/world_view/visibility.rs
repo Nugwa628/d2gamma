@@ -56,7 +56,7 @@ pub struct ViewVisibility {
 }
 
 impl ViewVisibility {
-    /// `visible(U, a, b)`; W × H is the D2RUST frame.
+    /// `visible(U, a, b)`; W × H is the D2Gamma frame.
     pub fn visible(&self, unit: &ClientUnit, a: i32, b: i32) -> bool {
         let camera = *self.camera.read().unwrap_or_else(|e| e.into_inner());
         // No frame drawn yet → the globals read 0 (measured, (1)).

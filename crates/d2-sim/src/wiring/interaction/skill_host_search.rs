@@ -1,6 +1,6 @@
 //! [`SkillSearch`] on the skill view: the unit search and AI seams a mod
 //! game's skill bodies get, on the same room scan, unit filter, line test,
-//! curse test, state gate and AI state D2RUST's own skill bodies use
+//! curse test, state gate and AI state D2Gamma's own skill bodies use
 //! ([`crate::skills::use_::bodies`]).
 
 use super::skill_use::UseView;

@@ -236,7 +236,7 @@ fn install_dependent_processing_is_the_hireling_check_only() {
         records: r,
     };
     let s = StringTables::default();
-    // d2exp present (the D2RUST path, policy 5): the check runs and fails.
+    // d2exp present (the D2Gamma path, policy 5): the check runs and fails.
     assert!(post_load_check(&t, &[], &s, true).is_err());
     // d2exp absent: no hireling check.
     assert!(post_load_check(&t, &[], &s, false).is_ok());

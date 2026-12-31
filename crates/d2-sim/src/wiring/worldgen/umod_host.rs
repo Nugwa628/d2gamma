@@ -53,7 +53,7 @@ impl<X: WorldPending> WorldHost<'_, X> {
         let placeholder = self.w.placeholder();
         let real = std::mem::replace(&mut *self.w, placeholder);
         let lent = self.v.h.relend_monster_world(Box::new(real));
-        self.v.monster_set_mode(self.game, unit, mode);
+        self.v.monster_request_mode(self.game, unit, mode);
         match self.v.h.take_relent_monster_world(lent) {
             Some(w) => *self.w = w,
             None => self
@@ -321,6 +321,149 @@ impl<X: WorldPending> WorldHost<'_, X> {
         self.w.owners.remove(&unit);
         self.v.h.x.clear_owner_data(unit);
     }
+
+    pub(super) fn umod_is_undead(&self, unit: UnitId) -> bool {
+        let Some(r) = self.v.units.get(unit) else {
+            return false;
+        };
+        if r.ty != UnitType::Monster {
+            return false;
+        }
+        self.w
+            .tables
+            .monstats
+            .get(r.class as usize)
+            .is_some_and(|m| m.lundead || m.hundead)
+    }
+
+    pub(super) fn umod_missile_range(&self, class: i32) -> Option<i32> {
+        let row = self.v.h.tables.missiles.get(usize::try_from(class).ok()?)?;
+        Some(i32::from(row.range))
+    }
+
+    pub(super) fn umod_can_raise(&self, unit: UnitId) -> bool {
+        let Some(r) = self.v.units.get(unit) else {
+            return false;
+        };
+        if r.ty != UnitType::Monster || r.mode != crate::monsters::init::mode::DEAD {
+            return false;
+        }
+        if self.v.stats.has_group(unit, 33) {
+            return false;
+        }
+        let Some(m) = self.w.tables.monstats.get(r.class as usize) else {
+            return false;
+        };
+        if m.velocity == 0 {
+            return false;
+        }
+        self.w
+            .tables
+            .monstats2
+            .get(usize::from(m.monstatsex))
+            .is_some_and(|m2| m2.corpsesel)
+    }
+
+    pub(super) fn umod_ai_use_skill(&mut self, unit: UnitId, mode: u32, skill: u16) {
+        let Some(mut store) = self.v.h.ai.take() else {
+            self.w.errors.push(WorldgenError::AiLent);
+            return;
+        };
+        let t = self.v.h.tables.clone();
+        let info = self.v.h.ai_info;
+        let placeholder = self.w.placeholder();
+        let real = std::mem::replace(&mut *self.w, placeholder);
+        let lent = self.v.h.relend_monster_world(Box::new(real));
+        {
+            let mut v = super::View::of(
+                &mut *self.v.units,
+                &mut *self.v.stats,
+                self.v.data,
+                &mut *self.v.h,
+            );
+            let mut cx = crate::monsters::ai::Ctx {
+                tables: crate::monsters::ai::AiTables {
+                    monstats: &t.combat.monstats,
+                    monstats2: &t.combat.monstats2,
+                    levels: &t.levels,
+                    skill_modes: &t.skill_modes,
+                    skills: &t.skills.skills,
+                    missiles: &t.skills.missiles,
+                },
+                info,
+                store: &mut store,
+                world: &mut v,
+            };
+            crate::monsters::ai::use_skill(
+                self.game,
+                &mut cx,
+                unit,
+                mode as u8,
+                i32::from(skill),
+                crate::monsters::ai::ModeTarget::Point(0, 0),
+            );
+        }
+        self.v.h.ai = Some(store);
+        match self.v.h.take_relent_monster_world(lent) {
+            Some(w) => *self.w = w,
+            None => self
+                .w
+                .errors
+                .push(WorldgenError::Wiring(WiringError::Reentrant(
+                    "umod ai use skill",
+                ))),
+        }
+    }
+
+    pub(super) fn umod_skill_level(&self, unit: UnitId, skill: u16) -> Option<i32> {
+        let entries = self.v.h.skill_entries_of(unit);
+        let entry = crate::skills::highest_entry(&entries, i32::from(skill))?;
+        let player = self
+            .v
+            .units
+            .get(unit)
+            .filter(|r| r.ty == UnitType::Player)
+            .map(|r| r.class as i32);
+        let stats = &*self.v.stats;
+        let shrine = stats.has_state(unit, 134);
+        Some(crate::skills::skill_level_of(
+            &self.v.h.tables.skills,
+            &entry,
+            true,
+            player,
+            shrine,
+            |s, l| stats.unit_total(unit, s, l),
+        ))
+    }
+
+    pub(super) fn umod_spawn_near(
+        &mut self,
+        unit: UnitId,
+        class: u32,
+        mode: u32,
+        spread: i32,
+        flags: u32,
+    ) {
+        let Some(room) = self.room_of(unit) else {
+            return;
+        };
+        if crate::monsters::population::PopWorld::populated_level(self, room) == 0 {
+            return;
+        }
+        self.population(|cx| {
+            let resolved =
+                crate::monsters::population::preset::class_for_level(cx, room, class as i32);
+            let _ = crate::monsters::population::placement::place_near(
+                cx,
+                None,
+                unit,
+                resolved,
+                mode as u8,
+                spread,
+                flags as u16,
+            );
+        });
+    }
 }
 
 /// [`FindWorld`] over the world host.
@@ -359,7 +502,7 @@ impl<X: WorldPending> FindWorld for Finder<'_, '_, X> {
         self.h.v.units.get(unit).map_or(0, |r| r.flags)
     }
     fn is_undead(&self, unit: UnitId) -> bool {
-        self.h.v.h.is_undead(unit)
+        self.h.umod_is_undead(unit)
     }
     fn missile_explosion(&self, unit: UnitId) -> Option<bool> {
         let class = self.h.v.units.get(unit)?.class;

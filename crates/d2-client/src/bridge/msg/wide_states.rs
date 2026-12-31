@@ -1,7 +1,7 @@
 //! S→C 0xB7, the wide state message of a mod game's wire
 //! (`d2_proto::wide_state`): the change of a state whose id is past the
 //! byte of 0xA7 / 0xA8 / 0xA9, run as those run theirs ([`super::states`]).
-//! D2RUST's own states all fit the byte; only a mod game with more than
+//! D2Gamma's own states all fit the byte; only a mod game with more than
 //! 255 states sends it.
 
 use d2_proto::wide_state::{self, Op};

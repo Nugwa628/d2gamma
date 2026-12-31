@@ -687,13 +687,24 @@ fn harem_blocker() {
 fn sanctuary_portal() {
     let (mut ctl, mut f, i) = setup();
     f.objects.insert(PORTAL, (0x52, 298, 0));
+    // A closed portal opens and takes nobody.
+    f.frame = 10;
+    f.unit_levels.insert(PORTAL, 74);
+    q4::portal_operate(&mut ctl, &mut f, PORTAL, P1);
+    assert_eq!(f.log, ["mode 82 1", "event1 82 27"]);
+    f.log.clear();
+    f.objects.insert(PORTAL, (0x52, 298, 2));
     // Operate in the Sanctuary: cellar 1, sanctuary 2; again: no change.
-    q4::portal_operate(&mut ctl, &mut f, 74);
+    q4::portal_operate(&mut ctl, &mut f, PORTAL, P1);
     let x = x4(&ctl, i);
     assert_eq!((x.portal_mode_sanctuary, x.portal_mode_cellar), (2, 1));
-    q4::portal_operate(&mut ctl, &mut f, 54);
+    f.unit_levels.insert(PORTAL, 54);
+    q4::portal_operate(&mut ctl, &mut f, PORTAL, P1);
     let x = x4(&ctl, i);
     assert_eq!((x.portal_mode_sanctuary, x.portal_mode_cellar), (2, 1));
+    let p = P1.0;
+    assert_eq!(f.log, [format!("warp {p} 54 0"), format!("warp {p} 74 11")]);
+    f.log.clear();
     // Init in the cellar: the object takes the stored 1 (it stays in mode
     // 1 until its ENDANIM), the stored value becomes 2, end-animation
     // event at frame + 16 + 1.
@@ -714,7 +725,9 @@ fn sanctuary_portal() {
     assert!(f.log.is_empty());
     // Operate from the cellar first.
     let (mut ctl, mut f, i) = setup();
-    q4::portal_operate(&mut ctl, &mut f, 54);
+    f.objects.insert(PORTAL, (0x52, 298, 2));
+    f.unit_levels.insert(PORTAL, 54);
+    q4::portal_operate(&mut ctl, &mut f, PORTAL, P1);
     let x = x4(&ctl, i);
     assert_eq!((x.portal_mode_sanctuary, x.portal_mode_cellar), (1, 2));
 }

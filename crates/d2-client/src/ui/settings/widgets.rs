@@ -1,4 +1,4 @@
-// D2RUST's own: the settings screens' widgets.
+// D2Gamma's own: the settings screens' widgets.
 //! The widget kit of the settings menu and the Ctrl+O overlay: dark panels
 //! with gold accents, rows, sliders, switches, segmented choices,
 //! drop-downs, tabs, key caps and buttons. Each widget is a few UI nodes

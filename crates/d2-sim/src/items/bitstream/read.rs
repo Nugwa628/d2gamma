@@ -114,9 +114,9 @@ fn read_name(r: &mut BitReader<'_>) -> Result<[u8; 16], ReadError> {
         if c == 0 {
             break;
         }
-        // The reader reads to its 0 with no bound; D2RUST keeps
+        // The reader reads to its 0 with no bound; D2Gamma keeps
         // the first 16 bytes (+0x4A–+0x59; the setter keeps at most 15,
-        // edge case 7, so no longer name arises from D2RUST).
+        // edge case 7, so no longer name arises from D2Gamma).
         if let Some(b) = name.get_mut(i) {
             *b = c;
         }

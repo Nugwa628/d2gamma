@@ -359,7 +359,7 @@ impl AiModes for Fake {
     fn operate_door(&mut self, _: &mut Game, _: UnitId, door: UnitId) {
         self.log.push(format!("door {door:?}"));
     }
-    fn start_overlay(&mut self, _: UnitId, overlay: i32) {
+    fn start_overlay(&mut self, _: &mut Game, _: UnitId, overlay: i32) {
         self.log.push(format!("overlay {overlay}"));
     }
     fn set_facing(&mut self, _: UnitId, dir: i32) {
@@ -458,7 +458,13 @@ impl AiTargets for Fake {
     fn door_monster_ok(&self, door: UnitId) -> bool {
         self.door == Some((door, true))
     }
-    fn special_walk_target(&mut self, _: &mut Game, _: UnitId) -> Option<(UnitId, i32)> {
+    fn special_walk_target(
+        &mut self,
+        _: &mut Game,
+        _: UnitId,
+        _: UnitId,
+        _: &AiStore,
+    ) -> Option<(UnitId, i32)> {
         self.log.push("scan 11".into());
         self.special_walk
     }
@@ -563,7 +569,7 @@ impl AiActs for Fake {
     fn owner_record(&self, _: UnitId) -> Option<(i32, u32)> {
         self.x.owner_record
     }
-    fn quest_flag(&self, _: UnitId, _: u8, quest: i32, flag: i32) -> bool {
+    fn quest_flag(&mut self, _: UnitId, _: u8, quest: i32, flag: i32) -> bool {
         self.x.quest_flag && quest == 21 && flag == 0
     }
     fn portal_guid(&self, _: UnitId) -> Option<u32> {

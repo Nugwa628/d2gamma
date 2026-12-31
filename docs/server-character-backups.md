@@ -1,14 +1,14 @@
 # Server character backups
 
-The main server (`d2rust-realm`) backs up its accounts and online characters.
-Live and nightly backups (`server-ctl backup`, the `d2rust-realm-backup.timer`)
+The main server (`d2gamma-realm`) backs up its accounts and online characters.
+Live and nightly backups (`server-ctl backup`, the `d2gamma-realm-backup.timer`)
 are described in `tools/server/README.md` ("Backups"); this page covers the
 offline command and restoring.
 
 Stop the main server, then run:
 
 ```text
-d2rust-realm --config /srv/d2/d2rust-realm.cfg --backup /srv/backups/before-update
+d2gamma-realm --config /srv/d2/d2gamma-realm.cfg --backup /srv/backups/before-update
 ```
 
 Without a folder the backup goes to a dated folder in the config's `backups`

@@ -8,7 +8,7 @@
 //! Everything other specs own goes through seams: unit state, modes,
 //! timers, rooms and messages through [`UseWorld`] (units/stats, tick,
 //! `d2-server`); missile creation through [`UseMissiles`] (missiles, wired
-//! by the action wiring still in progress on `wire-action`); the
+//! by the action wiring still in progress on `claude/wire-action`); the
 //! per-skill start / do bodies through [`SkillFunctions`]: a provider
 //! runs the bodies of `functions.tsv` status `spec'd-here` from
 //! [`bodies`] (over [`bodies::BodyWorld`]) and the
@@ -151,7 +151,7 @@ pub trait SkillFunctions: ManaUnits {
     /// A mod game fills slot `index` of the `kind` table
     /// ([`crate::rules::Ruleset::has_skill_slot`],
     /// MS1): the cores call it even where the
-    /// table has no function, and past the table's end. D2RUST's own
+    /// table has no function, and past the table's end. D2Gamma's own
     /// rules fill none.
     fn mod_slot(&self, kind: table::Kind, index: u16) -> bool {
         let _ = (kind, index);
@@ -161,7 +161,7 @@ pub trait SkillFunctions: ManaUnits {
 
 /// Skill missile creation (`lob` → the lobbed form, else;
 /// monsters branch). A narrow seam until the missile action wiring
-/// (`wire-action`) provides it from `crate::missiles`.
+/// (`claude/wire-action`) provides it from `crate::missiles`.
 pub trait UseMissiles: ManaUnits {
     fn create_skill_missile(
         &mut self,
@@ -413,7 +413,7 @@ pub fn validate_point<W: UseWorld>(w: &mut W, u: W::Unit, m: &[u8]) -> Result<(i
             let window = w.tick_rate().ticks(25);
             if w.has_player_data(u) && f.wrapping_sub(w.last_point_frame(u)) > window {
                 // TODO: without player data there is no
-                // last-success frame; D2RUST sends no resync then.
+                // last-success frame; D2Gamma sends no resync then.
                 w.send(u, ServerMsg::Resync);
             }
         }
@@ -1304,7 +1304,7 @@ pub fn periodic_event<W: UseWorld>(w: &mut W, t: &SkillTables, u: W::Unit, arg1:
         return;
     }
     // TODO: arg1 = 0 (and other values < −1) is not described;
-    // D2RUST treats it like any other skill id.
+    // D2Gamma treats it like any other skill id.
     let skill = arg1;
     let Some(r) = rec(t, skill) else {
         return;
@@ -1331,7 +1331,7 @@ pub fn item_aura_event<W: UseWorld>(w: &mut W, t: &SkillTables, u: W::Unit, skil
 
 /// Type-5 handler: `srvdo[srvactivefunc]` of the
 /// skill's aura state (`states.srvactivefunc`, passed in). The do
-/// function's other arguments are not specified; D2RUST passes the core's
+/// function's other arguments are not specified; D2Gamma passes the core's
 /// defaults (charge 1, item 0, aim 0).
 pub fn active_state_event<W: UseWorld>(
     w: &mut W,

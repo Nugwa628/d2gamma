@@ -83,7 +83,7 @@ pub trait ModMessages: Send + Sync {
     fn message(&mut self, world: &mut ClientWorld, payload: &[u8]);
 }
 
-/// Splits `chunk` and dispatches its messages in order, on D2RUST's own
+/// Splits `chunk` and dispatches its messages in order, on D2Gamma's own
 /// wire ([`receive_chunk_on`] with no mod messages).
 pub fn receive_chunk(
     world: &mut ClientWorld,

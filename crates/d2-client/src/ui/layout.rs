@@ -792,12 +792,14 @@ pub enum OptionKind {
     Trade,
     Gamble,
     Hire,
-    TravelWest,
-    SailWest,
+    /// Act travel to a level.
+    Travel(u32),
     Identify,
     Resurrect,
-    /// D2RUST's own, unverified: Charsi's runtime insert, never parsed.
-    Imbue,
+    /// The item-service dialog: imbue, sockets, personalize. Never parsed.
+    ItemService,
+    /// Akara's reset of stats and skills. Never parsed.
+    Respec,
     /// Runtime travel supplied by the mod act registry.
     DataTravel(u32),
 }
@@ -809,8 +811,8 @@ impl OptionKind {
             "trade" => OptionKind::Trade,
             "gamble" => OptionKind::Gamble,
             "hire" => OptionKind::Hire,
-            "travel_west" => OptionKind::TravelWest,
-            "sail_west" => OptionKind::SailWest,
+            "travel_west" => OptionKind::Travel(1),
+            "sail_west" => OptionKind::Travel(40),
             "identify" => OptionKind::Identify,
             "resurrect" => OptionKind::Resurrect,
             _ => return None,
@@ -959,7 +961,7 @@ mod adaptive_hud_tests {
     fn configured_fit_frames_keep_their_exact_ui_geometry() {
         for (frame, screen) in [
             (FrameSize::LOW, Screen::R640),
-            (FrameSize::D2RUST, Screen::R800),
+            (FrameSize::D2GAMMA, Screen::R800),
             (FrameSize::WIDE, Screen::WIDE),
             (FrameSize::PLAY, Screen::PLAY),
         ] {

@@ -7,7 +7,7 @@
 //! the DRLG files rewritten ([`files`]). Every other table is the base
 //! set's. What the game's rules fix, and is therefore not made up:
 //!
-//! - **Level ids and types.** The placer links levels by their D2RUST ids
+//! - **Level ids and types.** The placer links levels by their D2Gamma ids
 //!   (1, 2, 3, 4, 17 on A1W; 39, 26, 7, 6, 5 on A1M; 27 at the
 //!   Black Marsh row) and branches on DrlgType (2 preset, 3 outdoor);
 //!   the generator picks the Act I border style and DT1 mask for LevelType 2.

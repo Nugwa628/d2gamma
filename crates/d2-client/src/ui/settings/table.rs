@@ -1,4 +1,4 @@
-// D2RUST's own: the settings table.
+// D2Gamma's own: the settings table.
 //! The one table of every setting the settings menu shows: its id, its
 //! category and group, its kind and range, its one-line description,
 //! whether it applies at once, and how it reads and writes [`Settings`].

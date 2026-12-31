@@ -59,7 +59,7 @@ pub struct Overlay {
     pub active: bool,
     /// +0x40 light handle (0 = none; set by the lighting owner).
     pub light: u32,
-    /// D2RUST's own: the creation order ([`next_seq`]), shared with the
+    /// D2Gamma's own: the creation order ([`next_seq`]), shared with the
     /// effect layer's own overlays so that one unit's overlays of both
     /// kinds draw newest first, as the base game's one list (head push).
     pub seq: u64,

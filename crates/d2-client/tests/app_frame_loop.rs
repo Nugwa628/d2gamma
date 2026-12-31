@@ -135,11 +135,11 @@ fn frame_loop_shakes_on_the_tick_time_base() {
     }
     assert_eq!(bridge(&app).0.world().server_ticks, 3);
 
-    // Ticks 1–3 at 60 Hz: t = 16, 33, 50 ms → a = 1, 3, 5; two draws each
+    // Ticks 1–3: t = 40, 80, 120 ms → a = 4, 8, 10; two draws each
     // on the player seed, once per drawn frame. The presented frame is
     // tick 3's, its origins moved by the third pair of offsets.
     let amplitude = |k: u32| shake.amplitude(Shake::time_at(k, rate)).unwrap();
-    assert_eq!((1..=3).map(amplitude).collect::<Vec<_>>(), [1, 3, 5]);
+    assert_eq!((1..=3).map(amplitude).collect::<Vec<_>>(), [4, 8, 10]);
     let mut reference = seed;
     let mut offsets = (0, 0);
     for k in 1..=3 {
@@ -262,10 +262,11 @@ impl ViewSource for TestFeed {
                 set: tile_key(),
                 index: 0,
             },
-            blocks: Vec::new(),
+            blocks: std::sync::Arc::default(),
             shade: ShadeChain::EMPTY,
             blend: BlendOp::Opaque,
             key: DrawKey::new(0, 0, minor, 0).unwrap(),
+            look: Default::default(),
         };
         Ok(vec![
             tile((26, 18), 0),
@@ -908,10 +909,9 @@ fn frame_loop_runs_on_the_users_levels() {
         ms.fetch_add(40, Ordering::SeqCst);
         app.update();
     }
-    // 4 s at the game's 60 Hz is 240 ticks, each pumped as a bridge frame
-    // of its own after the first update's.
+    // 4 s, each tick pumped as a bridge frame of its own after the first
+    // update's.
     let ticks = u64::from(TickRate::GAME.ticks_for_ms(100 * 40));
-    assert_eq!(ticks, 240);
     let w = bridge(&app).0.world();
     assert_eq!((w.frames, w.server_ticks), (ticks + 1, ticks));
     assert!(w.in_game && w.local_player.is_some());

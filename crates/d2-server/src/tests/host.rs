@@ -457,7 +457,7 @@ fn a_mod_wire_carries_a_mod_message_each_way() {
     assert_eq!(h.game.mod_seen.len(), 1);
 }
 
-// On D2RUST's own wire the envelope id is refused like any unknown id,
+// On D2Gamma's own wire the envelope id is refused like any unknown id,
 // even when the game has mod rules.
 #[test]
 fn the_original_wire_refuses_a_mod_message() {

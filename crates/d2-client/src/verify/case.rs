@@ -198,7 +198,7 @@ pub struct MapCase {
     pub view: Option<ViewRect>,
 }
 
-/// A captured reference recording compared with the D2RUST render pipeline.
+/// A captured reference recording compared with the D2Gamma render pipeline.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SceneCase {
     pub raw: RawRef,

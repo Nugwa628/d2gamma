@@ -7,7 +7,7 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 
-# std only: the game server (d2rust-node) runs on Windows and Linux.
+# std only: the game server (d2gamma-node) runs on Windows and Linux.
 [dependencies]
 
 [lints]

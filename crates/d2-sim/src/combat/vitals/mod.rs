@@ -84,7 +84,7 @@ pub trait VitalsUnits {
     /// Unit event 12 (`levelup`).
     fn level_up_event(&mut self, u: Self::Unit);
     /// The rules the game runs under: a mod game's experience table
-    /// length comes from them. Default: D2RUST's own.
+    /// length comes from them. Default: D2Gamma's own.
     fn rules(&self) -> &Ruleset {
         &crate::rules::ORIGINAL
     }

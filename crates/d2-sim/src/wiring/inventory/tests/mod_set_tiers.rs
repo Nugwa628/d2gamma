@@ -40,7 +40,7 @@ impl ModRules for Game {
 }
 
 /// A set of three whose cap (slot 0, `add func` 2) carries +5 dexterity
-/// in its first partial record (tier 0): D2RUST gives it with two pieces
+/// in its first partial record (tier 0): D2Gamma gives it with two pieces
 /// worn.
 fn world(rules: Ruleset) -> World {
     let mut w = World::new();

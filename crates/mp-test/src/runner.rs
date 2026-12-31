@@ -447,7 +447,7 @@ fn unit_msg(id: u8, kind: u8, guid: u32) -> Vec<u8> {
 fn own_hello() -> HelloDefaults {
     HelloDefaults {
         protocol: d2_proto::PROTOCOL_VERSION,
-        game: "d2rust".into(),
+        game: "d2gamma".into(),
         build: "0.0.0".into(),
         tick_rate: d2_sim::tick::TickRate::BASE.hz(),
     }

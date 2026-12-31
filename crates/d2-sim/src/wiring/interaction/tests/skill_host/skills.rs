@@ -92,7 +92,7 @@ fn a_mod_body_reads_the_skill_list_and_formulas() {
     let got = probe(&mut fx, p, SKILL, 3, |w, u, _, _| read(w, u));
     let want = fx.sim.skill_use(&mut fx.game, |w| read(w, p));
     assert_eq!(got, Some(want));
-    // The answers are D2RUST's formulas on the game's rows.
+    // The answers are D2Gamma's formulas on the game's rows.
     let t = fx.sim.sys.hooks.tables.skills.clone();
     fx.sim.skill_use(&mut fx.game, |w| {
         assert_eq!(HostSkills::skill_level(w, p, SKILL), 3);

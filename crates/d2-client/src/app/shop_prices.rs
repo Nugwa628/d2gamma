@@ -18,7 +18,7 @@
 //! (total − base) bonuses include the item-base ops (the enhanced
 //! defense and durability percents) as the server's do.
 //!
-//! Gaps (D2RUST's own, unverified):
+//! Gaps (D2Gamma's own, unverified):
 //! - the set lists of a set item are left out (a set item's price reads
 //!   its set record, not its bonuses);
 //! - the stat-204 charges follow the client's 0x3E updates of the

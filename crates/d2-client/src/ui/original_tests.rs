@@ -692,7 +692,7 @@ fn inventory_draws_the_gold_value_and_button_from_the_model() {
     assert_eq!(gold_texts(&u), vec![("4330".to_string(), 508, 468, 1, 0)]);
 }
 
-// D2RUST's own, unverified: Esc order
+// D2Gamma's own, unverified: Esc order
 #[test]
 fn esc_opens_the_game_menu_closes_panels_first_and_closes_it_again() {
     let mut u = ui(Some(areas()), true);
@@ -859,7 +859,7 @@ fn configure_controls_opens_over_the_game_and_applies_the_bindings() {
     use crate::controls::{Action as Act, Key};
     let mut u = ui(Some(areas()), true);
     let w = world(AMAZON, 1, true);
-    let dir = std::env::temp_dir().join(format!("d2rust-ctl-ingame-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("d2gamma-ctl-ingame-{}", std::process::id()));
     let path = dir.join("controls.toml");
     // Esc, Options: the settings menu covers the Esc menu; its Configure
     // Controls row opens the screen over the Esc menu again.
@@ -1029,7 +1029,7 @@ fn gold_dialog_and_esc_menu_draw_by_the_screen_at_640_and_800() {
     }
 }
 
-// D2RUST's own, unverified: the drop-gold dialog; the button and the OK request
+// D2Gamma's own, unverified: the drop-gold dialog; the button and the OK request
 // are the dialog's own.
 #[test]
 fn the_gold_button_opens_the_dialog_and_ok_sends_drop_gold() {
@@ -1141,7 +1141,7 @@ fn the_gold_button_opens_the_dialog_and_ok_sends_drop_gold() {
     assert_eq!(u.root.intents().len(), 1);
 }
 
-// D2RUST's own, unverified: the stash gold dialogs.
+// D2Gamma's own, unverified: the stash gold dialogs.
 #[test]
 fn stash_gold_withdraw_and_deposit_send_0x4f() {
     let mut u = ui(Some(areas()), true);
@@ -1200,7 +1200,7 @@ fn stash_gold_withdraw_and_deposit_send_0x4f() {
     );
 }
 
-// D2RUST's own, unverified: the stash GoldMax line reads string 4051 through
+// D2Gamma's own, unverified: the stash GoldMax line reads string 4051 through
 // `ctx.strings`; cap = the fixed stash limit.
 #[test]
 fn stash_gold_max_line_resolves_its_string_id() {
@@ -2406,7 +2406,7 @@ fn the_ui_hooks_move_the_key_mode() {
     }
 }
 
-// D2RUST's own: the Esc menu's pentagrams in live play step on the wall clock
+// D2Gamma's own: the Esc menu's pentagrams in live play step on the wall clock
 // while the paused server tick stands still; without it (check runs) they
 // keep the server tick's 40 ms clock.
 #[test]
@@ -2721,7 +2721,7 @@ fn hovering_a_skill_assigns_custom_keys_and_preserves_the_server_save_path() {
         assert_eq!(u.ui.shared.borrow().hud.hotkeys.slots[0].skill, -1);
         let bindings = Bindings::empty();
         let path = std::env::temp_dir().join(format!(
-            "d2rust-skill-key-{}-{}.toml",
+            "d2gamma-skill-key-{}-{}.toml",
             std::process::id(),
             key.name()
         ));
@@ -2989,3 +2989,18 @@ mod stash_ui_play;
 
 #[path = "market_play_tests.rs"]
 mod market_play;
+
+#[path = "scroll_ui_tests.rs"]
+mod scroll_ui_tests;
+
+#[path = "char_popup_tests.rs"]
+mod char_popup_tests;
+
+#[path = "chat_prompt_tests.rs"]
+mod chat_prompt_tests;
+
+#[path = "shop_tip_tests.rs"]
+mod shop_tip_tests;
+
+#[path = "merc_inv_ui_tests.rs"]
+mod merc_inv_ui_tests;

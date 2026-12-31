@@ -9,10 +9,11 @@ use d2_sim::skills::levels::eval_missile;
 
 use super::super::dispatch::HandlerError;
 use super::super::passive::ClientSkills;
-use super::super::world::{ClientWorld, UnitKey, MISSILE};
+use super::super::world::{ClientWorld, UnitKey, MISSILE, MONSTER, OBJECT};
 use super::{
-    cell_of, create_from, default_step, end_with, flag, in_town, light_of, remove, repath,
-    repath_to, rnd, seed_step, unit_size, ClientMissileRow, CreateRecord, Env, MissileSound,
+    cell_of, create_from, default_step, end_with, flag, follow_owner, hammer_init, in_town,
+    light_of, remove, repath, repath_to, rnd, seed_step, unit_size, ClientMissileRow, CreateRecord,
+    Env, MissileSound,
 };
 
 /// Function 2 (blood): at the animation
@@ -1522,6 +1523,1203 @@ pub(super) fn queen_death_centre(
             ..CreateRecord::default()
         };
         create_from(w, env, key, &rec)?;
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn steer_to_target(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    let rate = w.tick_rate;
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    let Some(owner) = m.owner.filter(|o| w.units.contains_key(o)) else {
+        remove(w, key);
+        return Ok(());
+    };
+    let [_, _, p3, p4, p5] = row.clt_param;
+    let t = m
+        .target_unit
+        .filter(|t| w.units.contains_key(t))
+        .or_else(|| {
+            super::super::client_do::path_target_unit(w, owner).filter(|t| w.units.contains_key(t))
+        });
+    let k = if p3 > 0 { p3 } else { 5 };
+    if let (Some(t), true) = (t, m.current % rate.ticks(k).max(1) == 0) {
+        let (x, y) = cell_of(&m);
+        let at = w.units.get(&t).map(|u| u.cell());
+        if let (Some(at), Ok(mx), Ok(my)) = (at, u16::try_from(x), u16::try_from(y)) {
+            let d = super::super::objects::distance_at(
+                (mx, my),
+                unit_size(env, w, key),
+                at,
+                unit_size(env, w, t),
+            );
+            if d <= p4 {
+                let s = p5.max(1);
+                let dx = s * (i32::from(at.0) - x).signum();
+                let dy = s * (i32::from(at.1) - y).signum();
+                if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+                    mm.target_point = (x + dx, y + dy);
+                    mm.target_unit = None;
+                    repath(mm);
+                }
+            }
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+fn non_zero_offset(w: &mut ClientWorld, key: UnitKey, range: i32) -> (i32, i32) {
+    let r = range.max(1);
+    let mut tx = rnd(w, key, 2 * r + 1) - r;
+    let ty = rnd(w, key, 2 * r + 1) - r;
+    if tx == 0 && ty == 0 {
+        tx = rnd(w, key, r) + 1;
+    }
+    (tx, ty)
+}
+
+pub(super) fn br_death_control(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    let rate = w.tick_rate;
+    let frame = w.share_frame();
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    let s1 = row.clt_sub[0];
+    if s1 < 0 {
+        remove(w, key);
+        return Ok(());
+    }
+    if let (Some(owner), true) = (
+        m.owner.filter(|o| w.units.contains_key(o)),
+        rate.share(1, frame) != 0,
+    ) {
+        let mut cd = m.d28;
+        if cd <= 0 {
+            let (tx, ty) = non_zero_offset(w, key, row.clt_param[0]);
+            let rec = CreateRecord {
+                flags: flag::TARGET_RELATIVE,
+                owner: Some(owner),
+                origin: Some(owner),
+                class: s1 as u32,
+                tx,
+                ty,
+                skill: m.skill,
+                level: m.level,
+                ..CreateRecord::default()
+            };
+            if let Some(child) = create_from(w, env, key, &rec)? {
+                if let Some(cm) = w.objclient.missiles.get_mut(&child) {
+                    (cm.d28, cm.d2c) = (tx, ty);
+                }
+            }
+            let rem = rate.base_ticks(m.current);
+            cd = if rem < 125 {
+                25
+            } else if rem < 175 {
+                10
+            } else if rem < 300 {
+                3
+            } else {
+                15
+            };
+        }
+        if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+            mm.d28 = cd - 1;
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn br_death_lightning_bolt(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    let rate = w.tick_rate;
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    if let Some(owner) = m.owner.filter(|o| w.units.contains_key(o)) {
+        let s1 = row.clt_sub[0];
+        if s1 >= 0 && m.new_step {
+            let rec = CreateRecord {
+                owner: Some(owner),
+                origin: Some(key),
+                class: s1 as u32,
+                skill: m.skill,
+                level: m.level,
+                ..CreateRecord::default()
+            };
+            if let Some(child) = create_from(w, env, key, &rec)? {
+                if let Some(cm) = w.objclient.missiles.get_mut(&child) {
+                    cm.direction = m.direction;
+                    cm.motion.pos[2] = m.motion.pos[2];
+                }
+            }
+        }
+        let p1 = row.clt_param[0].max(1);
+        if m.current % rate.ticks(p1).max(1) == 0 {
+            let (a, b) = (m.d28, m.d2c);
+            let (ndx, ndy) = if seed_step(w, key) & 1 != 0 {
+                (3 * (a - b) / 4, 3 * (b + a) / 4)
+            } else {
+                (3 * (b + a) / 4, 3 * (b - a) / 4)
+            };
+            if (ndx, ndy) != (0, 0) {
+                if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+                    let (x, y) = cell_of(mm);
+                    mm.target_point = (x + ndx, y + ndy);
+                    mm.target_unit = None;
+                    repath(mm);
+                    (mm.d28, mm.d2c) = (ndx, ndy);
+                }
+            }
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+fn find_object_cell(w: &ClientWorld, guid: u32) -> Option<(i32, i32)> {
+    let key = UnitKey::new(OBJECT, guid);
+    let cell = w
+        .units
+        .get(&key)
+        .or_else(|| w.objclient.set_c.get(&key))
+        .map(|u| u.cell())?;
+    Some((i32::from(cell.0), i32::from(cell.1)))
+}
+
+fn spawn_cairn_bolt(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    m: &super::ClientMissile,
+    class: u32,
+    x: i32,
+    y: i32,
+) -> Result<(), HandlerError> {
+    let rec = CreateRecord {
+        flags: flag::POSITION,
+        owner: m.owner,
+        class,
+        x,
+        y,
+        skill: m.skill,
+        level: m.level,
+        ..CreateRecord::default()
+    };
+    if let Some(child) = create_from(w, env, key, &rec)? {
+        if let Some(cm) = w.objclient.missiles.get_mut(&child) {
+            cm.motion.pos[2] = 200 << 11;
+            cm.motion.vel[2] = -(16 << 11);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn cairn_stones(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    let rate = w.tick_rate;
+    let frame = w.share_frame();
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    let [p1, p2, p3, ..] = row.clt_param;
+    let [s1, s2, _] = row.clt_sub;
+    let rem = rate.base_ticks(m.current);
+    let start = p1;
+    let end = p1 + 125;
+    let range = i32::from(row.range);
+    if rate.share(1, frame) != 0 {
+        if rem > start && rem < range - start && s1 > 0 && p2 > 0 && rem % p2 == 0 {
+            let (x, y) = cell_of(&m);
+            let r = p3.max(1);
+            let sx = x + rnd(w, key, 2 * r + 1) - r;
+            let sy = y + rnd(w, key, 2 * r + 1) - r;
+            spawn_cairn_bolt(w, env, key, &m, s1 as u32, sx, sy)?;
+        }
+        if rem > start && rem < end {
+            let stones: Vec<(UnitKey, (i32, i32))> = w
+                .units
+                .iter()
+                .chain(w.objclient.set_c.iter())
+                .filter(|(k, u)| k.unit_type == OBJECT && (17..=21).contains(&u.class))
+                .map(|(&k, u)| {
+                    let (sx, sy) = u.cell();
+                    (k, (i32::from(sx), i32::from(sy)))
+                })
+                .collect();
+            for (sk, (sx, sy)) in stones {
+                if s1 > 0 {
+                    spawn_cairn_bolt(w, env, key, &m, s1 as u32, sx, sy)?;
+                }
+                if s2 > 0 && rem % 8 == 0 {
+                    let target_guid = w.objclient.missiles.get(&key).map_or(0, |mm| mm.d28) as u32;
+                    let target = find_object_cell(w, target_guid);
+                    if let Some((tx, ty)) = target.filter(|_| sk.guid != target_guid) {
+                        let rec = CreateRecord {
+                            flags: flag::POSITION
+                                | flag::TARGET_ABSOLUTE
+                                | flag::FRAMES_FROM_DISTANCE,
+                            owner: m.owner,
+                            class: s2 as u32,
+                            x: sx,
+                            y: sy,
+                            tx,
+                            ty,
+                            skill: m.skill,
+                            level: m.level,
+                            ..CreateRecord::default()
+                        };
+                        create_from(w, env, key, &rec)?;
+                    }
+                    if target.is_none() || rnd(w, key, 4) == 0 {
+                        if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+                            mm.d28 = sk.guid as i32;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn mephisto_death_control(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    let rate = w.tick_rate;
+    let frame = w.share_frame();
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    let [p1, p2, p3, ..] = row.clt_param;
+    let [s1, s2, _] = row.clt_sub;
+    if let (Some(owner), true) = (
+        m.owner.filter(|o| w.units.contains_key(o)),
+        rate.share(1, frame) != 0,
+    ) {
+        if s1 > 0 {
+            let mut cd = m.d28;
+            if cd <= 0 {
+                let (tx, ty) = non_zero_offset(w, key, p3);
+                let rec = CreateRecord {
+                    flags: flag::TARGET_RELATIVE,
+                    owner: Some(owner),
+                    origin: Some(owner),
+                    class: s1 as u32,
+                    tx,
+                    ty,
+                    skill: m.skill,
+                    level: m.level,
+                    ..CreateRecord::default()
+                };
+                if let Some(child) = create_from(w, env, key, &rec)? {
+                    if let Some(cm) = w.objclient.missiles.get_mut(&child) {
+                        (cm.d28, cm.d2c) = (tx, ty);
+                    }
+                }
+                cd = p1;
+            }
+            if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+                mm.d28 = cd - 1;
+            }
+        }
+        if s2 > 0 {
+            let mut cd = m.d2c;
+            if cd <= 0 {
+                let (tx, ty) = non_zero_offset(w, key, p3);
+                let level = rnd(w, key, 5) + 1;
+                let rock_d28 = rnd(w, key, 5);
+                let rec = CreateRecord {
+                    flags: flag::TARGET_RELATIVE | flag::ARC,
+                    owner: Some(owner),
+                    origin: Some(owner),
+                    class: s2 as u32,
+                    tx,
+                    ty,
+                    skill: m.skill,
+                    level,
+                    ..CreateRecord::default()
+                };
+                if let Some(child) = create_from(w, env, key, &rec)? {
+                    if let Some(cm) = w.objclient.missiles.get_mut(&child) {
+                        cm.d28 = rock_d28;
+                    }
+                }
+                cd = p2;
+            }
+            if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+                mm.d2c = cd - 1;
+            }
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn mephisto_do_not_draw(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    let rate = w.tick_rate;
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    let s1 = row.clt_sub[0];
+    if s1 < 0 {
+        remove(w, key);
+        return Ok(());
+    }
+    if let (Some(owner), true) = (
+        m.owner.filter(|o| w.units.contains_key(o)),
+        m.current == rate.ticks(row.clt_param[0]),
+    ) {
+        let (ox, oy) = w.units[&owner].cell();
+        for (dx, dy) in [(-1, 0), (0, -1), (1, 0), (0, 1)] {
+            let rec = CreateRecord {
+                flags: flag::POSITION | flag::RANDOM_DIRECTION,
+                owner: Some(owner),
+                class: s1 as u32,
+                x: i32::from(ox) + dx,
+                y: i32::from(oy) + dy,
+                skill: m.skill,
+                level: m.level,
+                ..CreateRecord::default()
+            };
+            create_from(w, env, key, &rec)?;
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn tower_chest_spawner(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    let rate = w.tick_rate;
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    let s1 = row.clt_sub[0];
+    if s1 < 0 {
+        remove(w, key);
+        return Ok(());
+    }
+    let [p1, p2, p3, ..] = row.clt_param;
+    let mut armed = m.d2c;
+    if m.current == rate.ticks(p1) {
+        armed = 1;
+        if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+            mm.d2c = 1;
+        }
+    }
+    if armed != 0 && m.current % rate.ticks(p2.max(1)).max(1) == 0 {
+        let (x, y) = cell_of(&m);
+        let r = p3.max(1);
+        let ox = rnd(w, key, 2 * r + 1) - r;
+        let oy = rnd(w, key, 2 * r + 1) - r;
+        let rec = CreateRecord {
+            flags: flag::POSITION | flag::TARGET_ABSOLUTE,
+            owner: m.owner,
+            class: s1 as u32,
+            x,
+            y,
+            tx: x + ox,
+            ty: y + oy,
+            skill: m.skill,
+            level: m.level,
+            ..CreateRecord::default()
+        };
+        create_from(w, env, key, &rec)?;
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn radament_death(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    const HAND_OF_GOD: u32 = 348;
+    const SCHEDULE: [(i32, i32, i32); 6] = [
+        (300, 25, 1),
+        (250, 10, 3),
+        (100, 8, 4),
+        (75, 6, 4),
+        (30, 4, 3),
+        (0, 1, 3),
+    ];
+    let rate = w.tick_rate;
+    let frame = w.share_frame();
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    let rem = rate.base_ticks(m.current);
+    let (_, interval, count) = SCHEDULE
+        .iter()
+        .copied()
+        .find(|&(thr, _, _)| rem > thr)
+        .unwrap_or(SCHEDULE[5]);
+    if rate.share(1, frame) != 0
+        && rem % interval == 0
+        && m.owner.is_some_and(|o| w.units.contains_key(&o))
+    {
+        let (x, y) = cell_of(&m);
+        let rec = CreateRecord {
+            flags: flag::POSITION,
+            owner: m.owner,
+            class: HAND_OF_GOD,
+            x,
+            y,
+            skill: m.skill,
+            level: m.level,
+            ..CreateRecord::default()
+        };
+        if let Some(child) = create_from(w, env, key, &rec)? {
+            if let Some(cm) = w.objclient.missiles.get_mut(&child) {
+                (cm.d28, cm.d2c) = (count, rem);
+            }
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn tainted_sun_control(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    const SUN_FLASH: u32 = 351;
+    const SCHEDULE: [(i32, i32, i32); 5] = [
+        (350, 10, 1),
+        (300, 5, 1),
+        (200, 4, 1),
+        (175, 3, 1),
+        (0, 100, 0),
+    ];
+    let rate = w.tick_rate;
+    let frame = w.share_frame();
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    let rem = rate.base_ticks(m.current);
+    let phase = if rem > 250 {
+        1
+    } else if rem > 175 {
+        2
+    } else if rem > 100 {
+        3
+    } else {
+        4
+    };
+    if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+        mm.d28 = phase;
+    }
+    let (_, interval, count) = SCHEDULE
+        .iter()
+        .copied()
+        .find(|&(thr, _, _)| rem > thr)
+        .unwrap_or(SCHEDULE[4]);
+    if rate.share(1, frame) != 0 && count > 0 && rem % interval == 0 {
+        let (x, y) = cell_of(&m);
+        for _ in 0..count {
+            let mut ox = rnd(w, key, 11) - 5;
+            let mut oy = rnd(w, key, 11) - 5;
+            if ox.abs() < 2 {
+                ox = if ox < 0 { -2 } else { 2 };
+            }
+            if oy.abs() < 2 {
+                oy = if oy < 0 { -2 } else { 2 };
+            }
+            let rec = CreateRecord {
+                flags: flag::POSITION,
+                owner: m.owner,
+                class: SUN_FLASH,
+                x: x + ox,
+                y: y + oy,
+                skill: m.skill,
+                level: m.level,
+                ..CreateRecord::default()
+            };
+            if let Some(child) = create_from(w, env, key, &rec)? {
+                if let Some(cm) = w.objclient.missiles.get_mut(&child) {
+                    cm.d28 = key.guid as i32;
+                }
+            }
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn tainted_sun_ball(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    if w.tick_rate.share(1, w.share_frame()) == 0 {
+        return default_step(w, env, key, row);
+    }
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    let ukey = UnitKey::new(MISSILE, m.d28 as u32);
+    let Some(u) = w.objclient.missiles.get(&ukey).copied() else {
+        return default_step(w, env, key, row);
+    };
+    let (linked_state, state) = (u.d28, m.d2c);
+    let ((x, y), (ux, uy)) = (cell_of(&m), cell_of(&u));
+    if state != linked_state && linked_state > 1 {
+        let extra = rnd(w, key, 40);
+        if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+            mm.d2c = linked_state;
+            match linked_state {
+                2 => {
+                    mm.velocity = 0x300;
+                    mm.target_point = (ux, uy);
+                    mm.target_unit = None;
+                    repath(mm);
+                    mm.motion.vel[2] = 6 << 11;
+                    mm.motion.limit[2] = 170 + extra;
+                }
+                3 => {
+                    mm.motion.vel[2] = -(6 << 11);
+                    mm.motion.limit[2] = extra;
+                }
+                _ => {
+                    mm.motion.vel[2] = 20 << 11;
+                    mm.motion.limit[2] = 400;
+                }
+            }
+        }
+    } else if state == 0 {
+        let (dx, dy) = (x - ux, y - uy);
+        if dx * dx + dy * dy < 16 {
+            if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+                mm.d2c = 1;
+            }
+        }
+    } else if state == 1 {
+        let (dx, dy) = (x - ux, y - uy);
+        if (dx, dy) != (0, 0) {
+            if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+                mm.velocity = 0xA00;
+                mm.target_point = (x - dy, y + dx);
+                mm.target_unit = None;
+                repath(mm);
+            }
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn hf_fragment3(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    const HF_SPIRIT1: u32 = 377;
+    let rate = w.tick_rate;
+    let frame = w.share_frame();
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    if let (Some(owner), true) = (
+        m.owner.filter(|o| w.units.contains_key(o)),
+        rate.share(1, frame) != 0,
+    ) {
+        let mut cd = m.d2c;
+        if cd <= 0 {
+            let (x, y) = cell_of(&m);
+            let (tx, ty) = find_object_cell(w, m.d28 as u32).unwrap_or((x, y));
+            let rec = CreateRecord {
+                flags: flag::POSITION,
+                owner: Some(owner),
+                class: HF_SPIRIT1,
+                x,
+                y,
+                skill: m.skill,
+                level: m.level,
+                ..CreateRecord::default()
+            };
+            if let Some(child) = create_from(w, env, key, &rec)? {
+                if let Some(cm) = w.objclient.missiles.get_mut(&child) {
+                    cm.motion.pos = [0, 0, 0];
+                    cm.motion.vel = [0, 0, 2 << 11];
+                    (cm.d28, cm.d2c) = (tx - x, ty - y);
+                }
+            }
+            cd = (seed_step(w, key) % 35) as i32 + 10;
+        }
+        if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+            mm.d2c = cd - 1;
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn hf_spirit(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    let rate = w.tick_rate;
+    if let Some(m) = w.objclient.missiles.get_mut(&key) {
+        if m.current == rate.ticks(8) {
+            m.motion.acc[2] = 0x100;
+            m.anim_speed >>= 1;
+        } else if m.current == rate.ticks(35) {
+            m.anim_speed = (m.anim_speed * 2).clamp(-0x8000, 0x7FFF);
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn izual_control(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    const MIST_LOOP: u32 = 380;
+    const LIGHTNING: u32 = 382;
+    let rate = w.tick_rate;
+    let frame = w.share_frame();
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    if rate.share(1, frame) != 0 {
+        let (x, y) = cell_of(&m);
+        let ox = rnd(w, key, 20) - 10;
+        let oy = rnd(w, key, 20) - 10;
+        let mist = CreateRecord {
+            flags: flag::POSITION | flag::TARGET_ABSOLUTE,
+            owner: m.owner,
+            class: MIST_LOOP,
+            x,
+            y,
+            tx: x + ox,
+            ty: y + oy,
+            skill: m.skill,
+            level: m.level,
+            ..CreateRecord::default()
+        };
+        create_from(w, env, key, &mist)?;
+        let rem = rate.base_ticks(m.current);
+        let range = i32::from(row.range);
+        if rem < range - row.param[0] && rem > range - row.param[1] {
+            if let Some(owner) = m.owner.filter(|o| w.units.contains_key(o)) {
+                let (ux, uy) = w.units[&owner].cell();
+                let dx = rnd(w, key, 11) - 5;
+                let dy = rnd(w, key, 11) - 5;
+                let az = -(rnd(w, key, 3) + 3) << 11;
+                let bolt = CreateRecord {
+                    flags: flag::POSITION | flag::TARGET_ABSOLUTE,
+                    owner: Some(owner),
+                    class: LIGHTNING,
+                    x,
+                    y,
+                    tx: i32::from(ux) + dx,
+                    ty: i32::from(uy) + dy,
+                    skill: m.skill,
+                    level: m.level,
+                    ..CreateRecord::default()
+                };
+                if let Some(child) = create_from(w, env, key, &bolt)? {
+                    if let Some(cm) = w.objclient.missiles.get_mut(&child) {
+                        cm.motion.timed_arc(0, 15);
+                        cm.motion.untimed();
+                        cm.motion.acc[2] = az;
+                    }
+                }
+            }
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn volcano(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    let rate = w.tick_rate;
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    let s1 = row.clt_sub[0];
+    if s1 < 0 {
+        remove(w, key);
+        return Ok(());
+    }
+    let Some(skill) = skill_row(w, env, key, "client volcano needs the skills tables")? else {
+        remove(w, key);
+        return Ok(());
+    };
+    let [p1, p2, p3, p4, p5] = row.clt_param;
+    let range = if p2 > 0 {
+        p2
+    } else {
+        eval(w, env, key, skill.aurarangecalc).max(1)
+    };
+    let interval = if p1 > 0 {
+        p1
+    } else {
+        eval(w, env, key, skill.calc4).max(1)
+    };
+    if m.current > rate.ticks(p3)
+        && m.current < rate.ticks(p4)
+        && m.current % rate.ticks(interval).max(1) == 0
+    {
+        let (x, y) = cell_of(&m);
+        reseed(w, key, m.d28 as u32);
+        let tx = x + rnd(w, key, 2 * range + 1) - range;
+        let ty = y + rnd(w, key, 2 * range + 1) - range;
+        let lo = seed_lo(w, key);
+        if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+            mm.d28 = lo as i32;
+        }
+        let rec = CreateRecord {
+            flags: flag::POSITION | flag::TARGET_ABSOLUTE | flag::ARC | flag::FRAMES_FROM_DISTANCE,
+            owner: m.owner,
+            class: s1 as u32,
+            x,
+            y,
+            tx,
+            ty,
+            arc_height: if p5 != 0 { p5 } else { 30 },
+            skill: m.skill,
+            level: m.level,
+            ..CreateRecord::default()
+        };
+        create_from(w, env, key, &rec)?;
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn ancient_death_center(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    const CLOUD: u32 = 542;
+    let rate = w.tick_rate;
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    if m.current % rate.ticks(3).max(1) == 0 {
+        let (x, y) = cell_of(&m);
+        let ox = (seed_step(w, key) % 20) as i32 - 10;
+        let oy = (seed_step(w, key) % 20) as i32 - 10;
+        let dx = (seed_step(w, key) % 2) as i32 - 1;
+        let dy = (seed_step(w, key) % 2) as i32 - 1;
+        let rec = CreateRecord {
+            flags: flag::POSITION | flag::TARGET_ABSOLUTE,
+            owner: m.owner,
+            class: CLOUD,
+            x: x + dx,
+            y: y + dy,
+            tx: x + dx + ox,
+            ty: y + dy + oy,
+            skill: m.skill,
+            level: m.level,
+            ..CreateRecord::default()
+        };
+        create_from(w, env, key, &rec)?;
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn baal_taunt_control(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    let rate = w.tick_rate;
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    let mut valid = [(0u32, 0i32); 3];
+    let mut n = 0usize;
+    for i in 0..3 {
+        if row.clt_sub[i] >= 0 && row.clt_param[1 + i] > 0 {
+            valid[n] = (row.clt_sub[i] as u32, row.clt_param[1 + i]);
+            n += 1;
+        }
+    }
+    if n == 0 {
+        end_with(w, env, key, None, false)?;
+        return Ok(());
+    }
+    if m.current >= rate.ticks(row.clt_param[0]) {
+        let (x, _) = cell_of(&m);
+        reseed(w, key, x as u32);
+        let (class, period) = valid[rnd(w, key, n as i32) as usize];
+        if m.current % rate.ticks(period).max(1) == 0 {
+            let rec = CreateRecord {
+                owner: m.owner,
+                origin: Some(key),
+                class,
+                skill: m.skill,
+                level: m.level,
+                ..CreateRecord::default()
+            };
+            if let Some(child) = create_from(w, env, key, &rec)? {
+                end_with(w, env, child, None, true)?;
+            }
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn blade_shield(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    let rate = w.tick_rate;
+    let frame = w.share_frame();
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    let s1 = row.clt_sub[0];
+    if s1 < 0 || m.owner.is_none_or(|o| !w.units.contains_key(&o)) {
+        remove(w, key);
+        return Ok(());
+    }
+    follow_owner(w, env, key)?;
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    if rate.share(1, frame) != 0 {
+        let next = m.d2c + 1;
+        if next >= m.d28 {
+            if let Some(owner) = m.owner {
+                let (tx, ty) = super::super::client_do::cast_target_point(w, owner);
+                let rec = CreateRecord {
+                    flags: flag::TARGET_ABSOLUTE,
+                    owner: Some(owner),
+                    origin: Some(owner),
+                    class: s1 as u32,
+                    tx,
+                    ty,
+                    skill: m.skill,
+                    level: m.level,
+                    ..CreateRecord::default()
+                };
+                if let Some(child) = create_from(w, env, key, &rec)? {
+                    hammer_init(w, child);
+                }
+            }
+            if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+                mm.d2c = 0;
+            }
+        } else if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+            mm.d2c = next;
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn overseer_control(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    const COLD_BALL: u32 = 416;
+    const METEOR_BALL: u32 = 422;
+    let rate = w.tick_rate;
+    let frame = w.share_frame();
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    if m.owner.is_some_and(|o| w.units.contains_key(&o)) && rate.share(1, frame) != 0 {
+        let mut cd = m.d28;
+        if cd <= 0 {
+            let (x, y) = cell_of(&m);
+            let class = if seed_step(w, key) & 1 != 0 {
+                COLD_BALL
+            } else {
+                METEOR_BALL
+            };
+            let sx = x + (seed_step(w, key) % 20) as i32 - 10;
+            let sy = y + (seed_step(w, key) % 20) as i32 - 10;
+            let rec = CreateRecord {
+                flags: flag::POSITION,
+                owner: m.owner,
+                class,
+                x: sx,
+                y: sy,
+                skill: m.skill,
+                level: m.level,
+                ..CreateRecord::default()
+            };
+            create_from(w, env, key, &rec)?;
+            let rem = rate.base_ticks(m.current);
+            cd = if rem < 150 {
+                20
+            } else if rem < 200 {
+                15
+            } else if rem < 225 {
+                10
+            } else if rem < 375 {
+                5
+            } else {
+                25
+            };
+        }
+        if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+            mm.d28 = cd - 1;
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn nehlithak_control(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    const SWOOSH: u32 = 607;
+    const BOLT: u32 = 285;
+    const HOLE: u32 = 617;
+    const HOLE_LIGHT: u32 = 618;
+    const OFF: [(i32, i32); 4] = [(0, -4), (4, 0), (0, 4), (-4, 0)];
+    const PERP: [(i32, i32); 4] = [(4, 0), (0, 4), (-4, 0), (0, -4)];
+    let rate = w.tick_rate;
+    let frame = w.share_frame();
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    if m.owner.is_some_and(|o| w.units.contains_key(&o)) && rate.share(1, frame) != 0 {
+        let (x, y) = cell_of(&m);
+        for _ in 0..2 {
+            let pick = seed_step(w, key) % 30;
+            let class = if pick < 4 { 608 + pick } else { SWOOSH };
+            let dir = (seed_step(w, key) & 3) as usize;
+            let z = ((seed_step(w, key) % 125) as i32) << 11;
+            let rec = CreateRecord {
+                flags: flag::POSITION | flag::TARGET_RELATIVE,
+                owner: m.owner,
+                class,
+                x: x + OFF[dir].0,
+                y: y + OFF[dir].1,
+                tx: PERP[dir].0,
+                ty: PERP[dir].1,
+                skill: m.skill,
+                level: m.level,
+                ..CreateRecord::default()
+            };
+            if let Some(child) = create_from(w, env, key, &rec)? {
+                if let Some(cm) = w.objclient.missiles.get_mut(&child) {
+                    cm.motion.pos[2] = z;
+                }
+            }
+        }
+        let rem = rate.base_ticks(m.current);
+        if rem > 60 && rem % 20 == 0 {
+            let tx = 20 - (seed_step(w, key) % 40) as i32;
+            let ty = 20 - (seed_step(w, key) % 40) as i32;
+            let rec = CreateRecord {
+                flags: flag::TARGET_RELATIVE,
+                owner: m.owner,
+                origin: Some(key),
+                class: BOLT,
+                tx,
+                ty,
+                skill: m.skill,
+                level: m.level,
+                ..CreateRecord::default()
+            };
+            if let Some(child) = create_from(w, env, key, &rec)? {
+                if let Some(cm) = w.objclient.missiles.get_mut(&child) {
+                    cm.motion.pos[2] = -(10 << 11);
+                    (cm.d28, cm.d2c) = (tx, ty);
+                }
+            }
+        }
+        if rem == 25 {
+            for class in [HOLE_LIGHT, HOLE] {
+                let rec = CreateRecord {
+                    flags: flag::POSITION,
+                    owner: m.owner,
+                    class,
+                    x: x + 2,
+                    y: y + 2,
+                    skill: m.skill,
+                    level: m.level,
+                    ..CreateRecord::default()
+                };
+                create_from(w, env, key, &rec)?;
+            }
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn baal_fx_control(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    const SPIRIT1: u32 = 626;
+    const TYRAEL: u32 = 521;
+    const SCHEDULE: [(i32, i32, bool); 5] = [
+        (420, 64, false),
+        (435, 20, true),
+        (470, 8, true),
+        (270, 5, true),
+        (0, 64, false),
+    ];
+    let rate = w.tick_rate;
+    let frame = w.share_frame();
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    if m.owner.is_some_and(|o| w.units.contains_key(&o)) && rate.share(1, frame) != 0 {
+        let rem = rate.base_ticks(m.current);
+        let (_, interval, spawn_spirit) = SCHEDULE
+            .iter()
+            .copied()
+            .find(|&(thr, _, _)| rem > thr)
+            .unwrap_or(SCHEDULE[4]);
+        if spawn_spirit && rem % interval == 0 {
+            let _ = seed_step(w, key);
+            let tx = (seed_step(w, key) % 40) as i32 - 20;
+            let ty = (seed_step(w, key) % 40) as i32 - 20;
+            let rec = CreateRecord {
+                flags: flag::TARGET_RELATIVE,
+                owner: m.owner,
+                origin: Some(key),
+                class: SPIRIT1,
+                tx,
+                ty,
+                skill: m.skill,
+                level: m.level,
+                ..CreateRecord::default()
+            };
+            if let Some(child) = create_from(w, env, key, &rec)? {
+                if let Some(cm) = w.objclient.missiles.get_mut(&child) {
+                    cm.d28 = key.guid as i32;
+                }
+            }
+        }
+        if let Some(mm) = w.objclient.missiles.get_mut(&key) {
+            mm.d28 = if rem < 210 { 2 } else { 1 };
+        }
+        let (x, y) = cell_of(&m);
+        let beam = match rem {
+            450 => Some((631u32, x + 1, y + 1)),
+            425 => Some((632, x, y)),
+            375 => Some((633, x, y)),
+            325 => Some((634, x, y)),
+            _ => None,
+        };
+        if let Some((class, bx, by)) = beam {
+            let rec = CreateRecord {
+                flags: flag::POSITION,
+                owner: m.owner,
+                class,
+                x: bx,
+                y: by,
+                skill: m.skill,
+                level: m.level,
+                ..CreateRecord::default()
+            };
+            create_from(w, env, key, &rec)?;
+        }
+        if m.d2c != 0 {
+            let tyrael_cell = w
+                .units
+                .iter()
+                .find(|(k, u)| k.unit_type == MONSTER && u.class == TYRAEL)
+                .map(|(_, u)| u.cell());
+            if let Some((tx, ty)) = tyrael_cell {
+                let class = 635 + (seed_step(w, key) % 3);
+                let rec = CreateRecord {
+                    flags: flag::POSITION | flag::RANDOM_DIRECTION | flag::RANGE,
+                    owner: m.owner,
+                    class,
+                    x: i32::from(tx),
+                    y: i32::from(ty),
+                    range: 25,
+                    skill: m.skill,
+                    level: m.level,
+                    ..CreateRecord::default()
+                };
+                if let Some(child) = create_from(w, env, key, &rec)? {
+                    if let Some(cm) = w.objclient.missiles.get_mut(&child) {
+                        cm.anim_speed = 0x80;
+                        cm.motion.pos[2] = 250 << 11;
+                        cm.motion.vel[2] = -(10 << 11);
+                    }
+                }
+            }
+        }
+    }
+    default_step(w, env, key, row)
+}
+
+pub(super) fn timed_sub_missiles(
+    w: &mut ClientWorld,
+    env: &Env,
+    key: UnitKey,
+    row: &ClientMissileRow,
+) -> Result<(), HandlerError> {
+    let rate = w.tick_rate;
+    let Some(m) = w.objclient.missiles.get(&key).copied() else {
+        return Ok(());
+    };
+    let (x, y) = cell_of(&m);
+    for i in 0..3 {
+        let sub = row.clt_sub[i];
+        if sub > 0 && m.current == rate.ticks(row.clt_param[i]) {
+            let rec = CreateRecord {
+                flags: flag::POSITION,
+                owner: m.owner,
+                class: sub as u32,
+                x,
+                y,
+                skill: m.skill,
+                level: m.level,
+                ..CreateRecord::default()
+            };
+            create_from(w, env, key, &rec)?;
+        }
     }
     default_step(w, env, key, row)
 }

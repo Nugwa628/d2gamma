@@ -20,7 +20,7 @@
 //!   which the item update steps while the item drops (mode 5) and which
 //!   rests on the last frame on the ground.
 //!
-//! D2RUST's own, unverified (the play preview's fills):
+//! D2Gamma's own, unverified (the play preview's fills):
 //! - the unique / set flippy override is not
 //!   applied: the model's item view has no quality or unique / set row.
 //!   A compact gold pile reads its amount from its record
@@ -87,14 +87,14 @@ pub struct GroundDraw {
     pub hit: Rect,
 }
 
-/// Frames to wait for the walk to show before picking up anyway, and
-/// between two pick-up requests. D2RUST's own, unverified.
-pub const PICK_WAIT_FRAMES: u32 = 8;
-/// Pick-up requests after the first for one click. D2RUST's own, unverified.
+/// Milliseconds to wait for the walk to show before picking up anyway, and
+/// between two pick-up requests.
+pub const PICK_WAIT_MS: u32 = 320;
+/// Pick-up requests after the first for one click. D2Gamma's own, unverified.
 pub const PICK_RETRIES: u32 = 3;
 
 /// A click on a ground item whose pick-up waits for the walk to it
-/// (D2RUST's own, unverified: the base game hovers the unit and walks to it,
+/// (D2Gamma's own, unverified: the base game hovers the unit and walks to it,
 /// which the model does not hold).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PendingPick {
@@ -118,10 +118,13 @@ pub struct GroundItems {
     /// (Flippy name, direction) → its frame set and frame count; `None`:
     /// tried and missing or refused.
     files: BTreeMap<(String, u8), Option<(FrameSetKey, usize)>>,
+    color_tables: Option<Option<Arc<super::unit_assets::ItemColorTables>>>,
     /// The Show Items labels of the last frame (`ui::show_items`).
     labels: Option<crate::ui::show_items::Layout>,
     /// The last drawn frame's items, in draw order.
     last: Vec<GroundDraw>,
+    /// See [`Self::set_aim`].
+    aim: ((i32, i32), (i32, i32)),
     /// The click waiting for its walk ([`PendingPick`]).
     pending: Option<PendingPick>,
 }
@@ -145,8 +148,10 @@ impl GroundItems {
             rows,
             source: Some(source),
             files: BTreeMap::new(),
+            color_tables: None,
             labels: None,
             last: Vec::new(),
+            aim: ((0, 0), (0, 0)),
             pending: None,
         }
     }
@@ -159,6 +164,19 @@ impl GroundItems {
     /// Replaces the file source; files not yet tried are read from it.
     pub fn set_source(&mut self, source: Arc<dyn FileSource>) {
         self.source = Some(source);
+        self.color_tables = None;
+    }
+
+    fn ground_remap(
+        &self,
+        world: &ClientWorld,
+        item: &items::ItemView,
+        assets: &ViewAssets,
+    ) -> Option<crate::scene::MapId> {
+        let tables = self.color_tables.as_ref()?.as_ref()?;
+        let (t, c) = tables.world_color(world, None, item)?;
+        let base = assets.item_palettes?;
+        super::unit_assets::item_palette_map(base, t, c)
     }
 
     /// The last drawn frame's ground items, in draw order.
@@ -175,13 +193,28 @@ impl GroundItems {
 
     /// Makes the flippy file of every ground item resident, once each.
     /// Returns one log line per new failure (the file's items are not
-    /// drawn, D2RUST's own).
+    /// drawn, D2Gamma's own).
     pub fn ensure(&mut self, world: &ClientWorld, assets: &mut ViewAssets) -> Vec<String> {
         let mut log = Vec::new();
         let Some(source) = self.source.clone() else {
             return log;
         };
+        if self.color_tables.is_none() {
+            self.color_tables =
+                Some(super::unit_assets::ItemColorTables::live(source.as_ref()).map(Arc::new));
+        }
+        let mut need_palettes = false;
         for item in items::ground_items(world) {
+            if !need_palettes
+                && assets.item_palettes.is_none()
+                && self
+                    .color_tables
+                    .as_ref()
+                    .and_then(|t| t.as_ref())
+                    .is_some_and(|t| t.world_color(world, None, &item).is_some())
+            {
+                need_palettes = true;
+            }
             let Some(name) = self.flippy(item.code).map(str::to_owned) else {
                 continue;
             };
@@ -197,6 +230,9 @@ impl GroundItems {
                 ));
             }
             self.files.insert(key, loaded.ok());
+        }
+        if need_palettes {
+            super::unit_assets::ensure_item_palettes(source.as_ref(), assets);
         }
         log
     }
@@ -228,7 +264,7 @@ impl GroundItems {
             };
             // The cel is frame unit +0x44 >> 8, the
             // drop animation's 8.8 counter (item
-            // update); D2RUST's own, unverified: a frame past the
+            // update); D2Gamma's own, unverified: a frame past the
             // file's last draws the last.
             let Some(last) = frames.checked_sub(1) else {
                 continue;
@@ -243,7 +279,7 @@ impl GroundItems {
             };
             let (sx, sy) = (i32::from(item.x), i32::from(item.y));
             let (x, y) = camera.unit_draw(static_to_client(sx, sy), (0, 0));
-            let placed = place(image, x, y, Rect::world_clip());
+            let placed = place(image, x, y, camera.draw_clip());
             // An item cel is drawn with no box
             // pre-test; off the view it keeps its call (empty clip when no
             // row is on the view) and has no click area.
@@ -262,15 +298,20 @@ impl GroundItems {
             } else {
                 empty
             };
+            let remap = self.ground_remap(world, &item, assets);
             let mut d = DrawItem::new(id, placed.x, placed.y);
             d.clip = clip;
-            d.shade = ShadeChain::EMPTY;
+            d.shade = remap
+                .and_then(|m| ShadeChain::new(&[m]).ok())
+                .unwrap_or(ShadeChain::EMPTY);
             d.blend = BlendOp::Opaque;
-            // An item cel is mode 5
-            // with no palette; the item-color palette is not modelled yet.
             d.call = Some(crate::scene::CelArgs {
                 mode: crate::rules::blend::MODE_OPAQUE,
-                pal: crate::scene::CelPal::Null,
+                pal: if remap.is_some() {
+                    crate::scene::CelPal::Other
+                } else {
+                    crate::scene::CelPal::Null
+                },
             });
             d.tag = ItemTag::Unit(item.key.guid);
             found.push((slot, sx + sy, item.key.guid, d, hit));
@@ -325,32 +366,51 @@ impl GroundItems {
             }
             _ => return log,
         };
-        self.last = self.draws(world, &camera, assets, frame.slots.as_ref());
-        // The item cel's light map is the
-        // low byte of its unit draw's light word (module doc).
-        if let Some(t) = assets.shades.as_ref() {
-            for d in &mut self.last {
-                let word = frame
-                    .unit_rows
-                    .get(&d.item.key.slot())
-                    .and_then(|r| r.light);
-                if let Some(w) = word {
-                    let (shade, blend) = crate::rules::blend::cel_ops(
-                        t,
-                        crate::rules::blend::MODE_OPAQUE,
-                        None,
-                        w as u8,
-                    );
-                    d.item.shade = shade;
-                    d.item.blend = blend;
-                }
+        self.last = self.lit(world, &camera, assets, frame);
+        Self::extend(frame, &self.last);
+        log
+    }
+
+    /// Adds the ground items to `wide`, the frame's world with a margin
+    /// ([`super::feed::build_frame_and_margin`]), with the art the frame loaded.
+    pub fn add_to_wide(&self, world: &ClientWorld, assets: &ViewAssets, wide: &mut WorldFrame) {
+        if let Some(camera) = wide.camera {
+            let draws = self.lit(world, &camera, assets, wide);
+            Self::extend(wide, &draws);
+        }
+    }
+
+    /// [`Self::draws`] in `frame`'s order, each lit by the low byte of its
+    /// unit draw's light word (module doc).
+    fn lit(
+        &self,
+        world: &ClientWorld,
+        camera: &Camera,
+        assets: &ViewAssets,
+        frame: &WorldFrame,
+    ) -> Vec<GroundDraw> {
+        let mut out = self.draws(world, camera, assets, frame.slots.as_ref());
+        let Some(t) = assets.shades.as_ref() else {
+            return out;
+        };
+        for d in &mut out {
+            let row = frame.unit_rows.get(&d.item.key.slot());
+            if let Some(w) = row.and_then(|r| r.light) {
+                let mode = crate::rules::blend::MODE_OPAQUE;
+                let remap = items::item(world, UnitKey::new(items::ITEM, d.guid))
+                    .and_then(|it| self.ground_remap(world, &it, assets));
+                (d.item.shade, d.item.blend) =
+                    crate::rules::blend::cel_ops(t, mode, remap, w as u8);
             }
         }
-        if !self.last.is_empty() {
-            frame.items.extend(self.last.iter().map(|d| d.item));
+        out
+    }
+
+    fn extend(frame: &mut WorldFrame, draws: &[GroundDraw]) {
+        if !draws.is_empty() {
+            frame.items.extend(draws.iter().map(|d| d.item));
             crate::scene::order(&mut frame.items);
         }
-        log
     }
 
     /// Records the labels of this frame (`None`: Show Items is off).
@@ -358,24 +418,37 @@ impl GroundItems {
         self.labels = labels;
     }
 
-    /// The ground item whose art (last drawn frame) covers screen point
-    /// `(x, y)`: the topmost, the last in draw order.
+    /// Where a pointer on the picture on screen points in the labels' layout
+    /// and in the last drawn frame, as offsets; `(0, 0)` when the picture is
+    /// that frame.
+    pub fn set_aim(&mut self, labels: (i32, i32), items: (i32, i32)) {
+        self.aim = (labels, items);
+    }
+
+    /// The ground item whose art covers screen point `(x, y)` ([`Self::set_aim`]):
+    /// the topmost, the last in draw order.
     pub fn hit(&self, x: i32, y: i32) -> Option<u32> {
+        let (on_label, on_item) = self.aim;
         // A label is drawn over the world: it takes the click first.
-        if let Some(g) = self.labels.as_ref().and_then(|l| l.hit(x, y)) {
+        if let Some(g) = self
+            .labels
+            .as_ref()
+            .and_then(|l| l.hit(x + on_label.0, y + on_label.1))
+        {
             return Some(g);
         }
+        let (x, y) = (i64::from(x + on_item.0), i64::from(y + on_item.1));
         self.last
             .iter()
             .rev()
-            .find(|d| d.hit.contains(i64::from(x), i64::from(y)))
+            .find(|d| d.hit.contains(x, y))
             .map(|d| d.guid)
     }
 
     /// The world clicks of the item rules, before the world-click
     /// dispatcher: a left press while the local player holds a cursor item
     /// → C→S 0x17; a left press on a drawn ground
-    /// item → C→S 0x16, cursor flag 0 (D2RUST's own, module doc). The events
+    /// item → C→S 0x16, cursor flag 0 (D2Gamma's own, module doc). The events
     /// taken are left out of the returned list, the rest go on to the
     /// dispatcher.
     pub fn take_clicks<L: ServerLink>(
@@ -415,8 +488,8 @@ impl GroundItems {
     /// `walk_to_item` is a seam), so after the first request the player
     /// walks to the item, and once the predicted walk has ended
     /// (`walking` false) the pick-up is asked again, up to
-    /// [`PICK_RETRIES`] times [`PICK_WAIT_FRAMES`] frames apart. The
-    /// record ends when the item leaves the ground. D2RUST's own, unverified.
+    /// [`PICK_RETRIES`] times [`PICK_WAIT_MS`] apart. The
+    /// record ends when the item leaves the ground. D2Gamma's own, unverified.
     pub fn frame<L: ServerLink>(
         &mut self,
         bridge: &mut Bridge<L>,
@@ -433,6 +506,7 @@ impl GroundItems {
             return Ok(());
         };
         p.frames += 1;
+        let wait = bridge.world().tick_rate.ticks_for_ms(PICK_WAIT_MS);
         if !p.walked {
             p.walked = true;
             p.frames = 0;
@@ -443,7 +517,7 @@ impl GroundItems {
         } else if walking {
             p.seen_walk = true;
             p.frames = 0;
-        } else if p.frames >= PICK_WAIT_FRAMES || p.seen_walk {
+        } else if p.frames >= wait || p.seen_walk {
             if p.retries >= PICK_RETRIES {
                 self.pending = None;
                 return Ok(());

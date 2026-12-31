@@ -408,7 +408,7 @@ pub struct HandItem {
 }
 
 /// `0x0063BEF0(inventory)` (`quests-act3-2.md` §11.5), what the host's
-/// [`QuestWorld::weapon_code`] reads the code of: the weapon in use.
+/// [`QuestWorld::wielded_weapon_code`] reads the code of: the weapon in use.
 /// `weapon_guid` is inventory +0x1C (−1: none); `left` / `right` are the
 /// items at body locations 5 and 4. The left hand is tried first; each
 /// must be `weap` with the GUID +0x1C. The swap locations 11 / 12 are
@@ -439,7 +439,7 @@ pub fn orb_operate<W: QuestWorld>(
     if w.object_mode(object) != 0 {
         return;
     }
-    if w.weapon_code(player) != Some(WILL) {
+    if w.wielded_weapon_code(player) != Some(WILL) {
         w.attach_sound(player, sound::REFUSED);
         return;
     }

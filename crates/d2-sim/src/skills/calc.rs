@@ -9,7 +9,7 @@
 //! A mod game's formula functions (MS9) are
 //! calls past the family's own table that the game's
 //! [`crate::rules::CalcProvider`] registered; the evaluator hands them to
-//! it. Every other call runs exactly as D2RUST's own rules say.
+//! it. Every other call runs exactly as D2Gamma's own rules say.
 //!
 //! Integer rules: arithmetic wraps, division by 0 gives 0, and
 //! −2³¹ / −1 gives −2³¹ instead of faulting.
@@ -33,7 +33,7 @@ pub trait CalcContext {
     fn call(&mut self, index: u8, args: &[i32]) -> i32;
     /// The family this context evaluates and the game's rules, when the
     /// game runs a mod game's formula functions (see [`mod_calc`]). The
-    /// default, `None`, is D2RUST's functions only.
+    /// default, `None`, is D2Gamma's functions only.
     fn mod_calc(&self) -> Option<(Family, Ruleset)> {
         None
     }
@@ -51,7 +51,7 @@ pub trait CalcContext {
 }
 
 /// A mod game's value of parameter `c` in `ctx` (see
-/// [`crate::rules::CalcProvider::param`]); `None` keeps D2RUST's.
+/// [`crate::rules::CalcProvider::param`]); `None` keeps D2Gamma's.
 pub fn mod_param(ctx: &mut dyn CalcContext, c: i32) -> Option<i32> {
     let (family, rules) = ctx.mod_calc()?;
     rules.calc()?.param(family, c as u8, ctx)
@@ -345,7 +345,7 @@ mod tests {
     }
 
     /// A mod game's formula functions: `twice(a)` = 2a (skills index 7),
-    /// `low(a, b)` = D2RUST's own `min` through the context (8), `seven`
+    /// `low(a, b)` = D2Gamma's own `min` through the context (8), `seven`
     /// = parameter 7 (9).
     #[derive(Debug)]
     struct Calc(d2_data::calc::CalcRegistry);
@@ -449,8 +449,8 @@ mod tests {
     }
 
     #[test]
-    fn calls_past_the_table_without_a_mod_function_stay_d2rusts() {
-        // D2RUST's own rules, and a mod game with nothing registered at
+    fn calls_past_the_table_without_a_mod_function_stay_d2gammas() {
+        // D2Gamma's own rules, and a mod game with nothing registered at
         // the index: 0 pushed, no arguments taken (5 stays under it).
         let bytes = [0x07, 0x05, 0x07, 0x06, 0x01, 0x0A, 0x10, 0x00];
         assert_eq!(ev(&bytes), 6);

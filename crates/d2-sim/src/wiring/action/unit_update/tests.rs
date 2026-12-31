@@ -167,8 +167,7 @@ fn kill_sends_code_8_then_the_death_end_code_9() {
     fx.assert_clean();
 }
 
-/// Event 1 of DT runs unit event 13 after the mode set; `SplEndDeath` 0
-/// runs no death action.
+/// Event 1 of DT runs unit event 13 after the mode set.
 #[test]
 fn death_end_runs_unit_event_13() {
     let (mut fx, p, m) = setup();
@@ -179,10 +178,92 @@ fn death_end_runs_unit_event_13() {
     let log = &fx.sim.hooks().x.log;
     let ev = format!("event 13 Some({})", m.0);
     assert_eq!(log.iter().filter(|l| **l == ev).count(), 1, "{log:?}");
-    assert!(
-        !log.iter().any(|l| l.starts_with("death action")),
-        "{log:?}"
-    );
+}
+
+/// Changes the class as the monster world does, and nothing else.
+struct Reclass;
+
+impl<X> crate::wiring::action::monsters::MonsterWorld<X> for Reclass {
+    fn type_init(&mut self, _: &mut Sim<'_>, _: &mut ActionHooks<X>, _: UnitId) {}
+    fn umods(
+        &mut self,
+        _: &mut Sim<'_>,
+        _: &mut ActionHooks<X>,
+        _: UnitId,
+        _: Option<UnitId>,
+        _: u8,
+    ) {
+    }
+    fn assign_umod(&mut self, _: &mut Sim<'_>, _: &mut ActionHooks<X>, _: UnitId, _: u8) {}
+    fn forget(&mut self, _: UnitId) {}
+    fn monster(&self, _: UnitId) -> Option<&crate::monsters::init::MonsterData> {
+        None
+    }
+    fn reinit(
+        &mut self,
+        sim: &mut Sim<'_>,
+        _: &mut ActionHooks<X>,
+        unit: UnitId,
+        class: i32,
+        mode: u32,
+    ) -> bool {
+        let r = sim.units.get_mut(unit).unwrap();
+        (r.class, r.mode) = (class as u32, mode);
+        true
+    }
+    fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+        self
+    }
+}
+
+/// Kills a monster of class 0 with this `SplEndDeath` and `minion1`; `pair` sees it alive.
+fn die(action: u8, minion: u16, pair: impl Fn(&mut Fx, UnitId)) -> (Fx, UnitId) {
+    let (mut fx, p, m) = setup();
+    let h = fx.sim.hooks();
+    h.monster_world = Some(Box::new(Reclass));
+    let rows = &mut Arc::make_mut(&mut h.tables).combat.monstats;
+    let mut rider = rows[0].clone();
+    rider.baseid = 1;
+    rows.push(rider);
+    (rows[0].splenddeath, rows[0].minion1) = (action, minion);
+    pair(&mut fx, m);
+    kill_now(&mut fx, m, p);
+    for _ in 0..DEATH_FRAMES {
+        fx.tick();
+    }
+    (fx, m)
+}
+
+#[test]
+fn a_dead_mount_leaves_its_rider_who_thinks_two_base_ticks_later() {
+    let (fx, m) = die(1, 1, |_, _| {});
+    let r = fx.sim.sys.units.get(m).unwrap();
+    assert_eq!((r.class, r.mode), (1, monster_mode::NU));
+    assert_eq!(ai::pending_think(&fx.game, m), fx.game.after(2));
+    for (action, minion) in [(0, 1), (1, 0xFFFF), (1, 2)] {
+        let (fx, m) = die(action, minion, |_, _| {});
+        let r = fx.sim.sys.units.get(m).unwrap();
+        assert_eq!((r.class, r.mode), (0, monster_mode::DD));
+        assert_eq!(ai::pending_think(&fx.game, m), 0);
+    }
+}
+
+#[test]
+fn a_fallen_tower_kills_the_unit_that_rides_it() {
+    for linked in [true, false] {
+        let rider = std::cell::Cell::new(None);
+        let (fx, _) = die(2, 0xFFFF, |fx, m| {
+            let a = fx.a;
+            let imp = fx.spawn(UnitType::Monster, 0, a, 16, 10);
+            let link = (UnitType::Monster as u32, guid(fx, imp));
+            let r = fx.sim.sys.units.get_mut(m).unwrap();
+            r.source = link;
+            r.flags2 |= if linked { 0x400 } else { 0 };
+            rider.set(Some(imp));
+        });
+        let mode = fx.sim.sys.units.get(rider.get().unwrap()).unwrap().mode;
+        assert_eq!(mode == monster_mode::DT, linked);
+    }
 }
 
 /// A monster of base id 78 steps and sets mode 12 only when its

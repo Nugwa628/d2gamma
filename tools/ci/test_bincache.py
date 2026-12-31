@@ -5,9 +5,10 @@ import subprocess
 import tempfile
 import unittest
 
-from tools.ci.bincache import Cache, QUEUE
+from tools.ci.bincache import Cache
 
 SHA = "a" * 40
+QUEUE = "/fake/build-slot.sh"
 
 
 class CacheTests(unittest.TestCase):
@@ -16,7 +17,8 @@ class CacheTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.calls = []
-        self.cache = Cache(self.root / "bin", self.root / "repo", self.run_fake, env={})
+        self.cache = Cache(self.root / "bin", self.root / "repo", self.run_fake,
+                           env={"BUILD_SLOT_SCRIPT": QUEUE})
 
     def run_fake(self, args, **kwargs):
         self.calls.append((args, kwargs))
@@ -66,7 +68,7 @@ class CacheTests(unittest.TestCase):
         self.cache.runner = checkout
         binary = self.cache.build(SHA)
         self.assertEqual(binary.read_bytes(), b"fake executable")
-        self.assertEqual(binary.stem, "D2RUST-Game")
+        self.assertEqual(binary.stem, "D2Gamma-Game")
         builds = [args for args, _ in self.calls if args[0] == "sh"]
         self.assertEqual(builds[0][builds[0].index("--bin") + 1], "D2Gamma-Game")
 
@@ -103,7 +105,7 @@ class CacheTests(unittest.TestCase):
             return original(args, **kwargs)
         self.cache.runner = remote
         binary = self.cache.build(SHA)
-        self.assertEqual(binary.name, "D2RUST-Game")
+        self.assertEqual(binary.name, "D2Gamma-Game")
         self.assertEqual(binary.read_bytes(), b"farm executable")
         self.assertEqual(self.cache.get(SHA), binary)
         self.assertEqual(self.cache.env["D2_BIN_ROOT"], str(self.cache.root))

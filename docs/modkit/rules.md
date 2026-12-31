@@ -136,13 +136,11 @@ level, XP sharing and per-kill cap fractions retain their existing rules.
 ## Animation feel and crowd-control numbers
 
 All duration fields ending in `_frames` use **25 Hz data frames** (one frame
-is 40 ms), converted to the host rate after existing duration scaling. They
-are not 60 Hz simulation frames. Player and monster sections are independent;
-transformed players keep the player control settings. Hireling, unique and
-freeze-divisor fields only affect monsters, even though the shared target
-schema accepts them in both sections.
+is 40 ms), converted to the host rate after existing duration scaling. Player
+and monster sections are independent; transformed players keep the player control
+settings. Hireling, unique and freeze-divisor fields only affect monsters, even
+though the shared target schema accepts them in both sections.
 
-| `animation.classic_25hz` | `false` | Opt into 40 ms animation steps; simulation and movement remain 60 Hz. |
 | `animation.diminishing` | `[120,120,120,120,150]` | Coefficients for attack/recovery/cast/block/movement, each 1–10000. |
 | `animation.attack_percent` | `[15,175]` | Inclusive lower/upper attack-rate percent bounds, ordered in 1–10000. |
 | `animation.cast_base_percent` | `100` | Base cast percent before diminished bonus, 1–10000. |
@@ -197,7 +195,6 @@ and the existing dual-wield skill modes; monster animations have no bonus.
 
 ```toml
 [animation]
-classic_25hz = true
 diminishing = [120, 120, 120, 120, 150]
 attack_percent = [15, 175]
 
@@ -213,14 +210,6 @@ band_denominators = [2, 4]
 band_roll_sides = [2, 4]
 ```
 
-`classic_25hz = false` keeps D2Gamma's fine 60 Hz animation breakpoints.
-The opt-in classic setting quantizes animation advancement, action events and
-completion to the world's 40 ms animation grid. Speeds that finish within the
-same data-frame count share a breakpoint. Sequences and animation variants use
-the same clock. At 60 Hz, a 40 ms boundary maps to the next simulation tick,
-so steps alternate two and three host ticks; animations starting between grid
-boundaries share that world-clock phase. The host, input processing, movement,
-state timers and network clock remain at 60 Hz. This is animation quantization,
-not a per-mod change to the real simulation rate: changing that rate would also
-require coordinated host pacing, client prediction and protocol changes.
+Animation advances once a tick, and the game runs at 25 ticks a second. Speeds
+that finish within the same number of ticks share a breakpoint.
 Render interpolation remains the client's existing policy.

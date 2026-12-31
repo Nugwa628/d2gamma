@@ -132,6 +132,7 @@ pub trait MoveRest: InvRest {
     /// of a move call, for a rest that holds no quest record of its own
     /// (the grid-item use). Default: ignored.
     fn stage_quest_flags(&mut self, _flags: &[(Owner, d2_sim::world::quests::QuestFlags)]) {}
+    fn stage_tr2_other(&mut self, _other: &[(Owner, u8)]) {}
 
     /// The quest flag writes the call made (`MovePending::set_quest_flag`)
     /// since the last take: (player, quest, flag, on). Default: none.
@@ -245,7 +246,27 @@ pub(crate) fn take_sent<H: LifecycleHooks>(
     d: &mut InvDesk<'_, '_, H, dyn MoveRest + Send + Sync>,
 ) -> Vec<(Option<UnitId>, Vec<u8>)> {
     let sent = d.rest.take_sent();
-    sent.into_iter().map(|(o, b)| (d.unit_of(o), b)).collect()
+    sent.into_iter()
+        .filter(|(_, b)| {
+            // Suppress S→C 0x0A for an item still on the ground in its room (refused pickup).
+            if b.len() == 6 && b[0] == 0x0A && b[1] == 4 {
+                let guid = u32::from_le_bytes([b[2], b[3], b[4], b[5]]);
+                if let Some(u) = d.item_unit(guid) {
+                    let on_ground = d
+                        .econ
+                        .units
+                        .get(u)
+                        .is_some_and(|r| r.mode == u32::from(GROUND));
+                    let in_room = d.econ.game.lists.unit(u).and_then(|e| e.room()).is_some();
+                    if on_ground && in_room {
+                        return false;
+                    }
+                }
+            }
+            true
+        })
+        .map(|(o, b)| (d.unit_of(o), b))
+        .collect()
 }
 
 /// One item-move message.
@@ -639,7 +660,7 @@ impl MoveCall for UpdateRun {
                 }
             }
             // The ground items of the client's rooms, each announced with its
-            // unit-add message (S→C 0x9C); D2RUST's own, unverified.
+            // unit-add message (S→C 0x9C); D2Gamma's own, unverified.
             for &u in &r.ground {
                 let guid = d.guid_of(u);
                 if d.unit_exists(Owner::item(guid)) && d.mode(guid) == GROUND {
@@ -1116,6 +1137,185 @@ pub fn exhaust_stack_marked<D: EventDispatch, W: WorldHost<D>>(
         .moves(game, events, ExhaustStackRun { player, item });
 }
 
+struct UseItemRun {
+    player: UnitId,
+    guid: u32,
+    kind: u8,
+}
+
+impl MoveCall for UseItemRun {
+    type Out = Vec<(Option<UnitId>, Vec<u8>)>;
+    fn call<H: LifecycleHooks>(self, econ: &mut Economy<'_, H>, parts: &mut InvParts) -> Self::Out {
+        let mut d = parts.desk(econ);
+        let owner = Owner::player(d.guid_of(self.player));
+        match self.kind {
+            1 => {
+                let (x, y) = d.pos(Owner::item(self.guid));
+                sim_moves::handlers::use_grid_body(&mut d, owner, self.guid, x, y);
+            }
+            2 => {
+                sim_moves::handlers::use_belt_item(&mut d, owner, self.guid, 0);
+            }
+            _ => {}
+        }
+        d.flush_equip();
+        take_sent(&mut d)
+    }
+}
+
+pub fn use_item_marked_into<D: EventDispatch, W: WorldHost<D>>(
+    sim: &mut SimGame<D, W>,
+    dst: &mut Vec<(UnitId, Vec<u8>)>,
+    player: UnitId,
+    guid: u32,
+    kind: u8,
+) {
+    let (game, events) = (&mut sim.game, &mut sim.events);
+    let Some(sent) = sim
+        .world
+        .moves(game, events, UseItemRun { player, guid, kind })
+    else {
+        return;
+    };
+    for (unit, bytes) in sent {
+        if let Some(u) = unit {
+            dst.push((u, bytes));
+        }
+    }
+}
+
+pub fn use_item_marked<D: EventDispatch, W: WorldHost<D>>(
+    sim: &mut SimGame<D, W>,
+    out: &mut dyn MessageSink,
+    player: UnitId,
+    guid: u32,
+    kind: u8,
+) {
+    let mut dst = Vec::new();
+    use_item_marked_into(sim, &mut dst, player, guid, kind);
+    for (u, bytes) in dst {
+        if let Some(c) = sim.client_of(u) {
+            if let Err(e) = out.queue(c, &bytes) {
+                sim.tick_faults.push((c, WorldError::from(e)));
+            }
+        }
+    }
+}
+
+pub fn auto_pickup_marked_into<D: EventDispatch, W: WorldHost<D>>(
+    sim: &mut SimGame<D, W>,
+    dst: &mut Vec<(UnitId, Vec<u8>)>,
+    player: UnitId,
+    guid: u32,
+) {
+    let Some(player_guid) = sim.game.lists.unit(player).map(|e| e.guid) else {
+        return;
+    };
+    let (game, events) = (&mut sim.game, &mut sim.events);
+    let Some((faults, sent)) = sim.world.moves(
+        game,
+        events,
+        PickupRun {
+            picks: vec![(Owner::player(player_guid), guid)],
+        },
+    ) else {
+        return;
+    };
+    if let Some(c) = sim.client_of(player) {
+        for e in faults {
+            sim.tick_faults.push((c, WorldError::Move(e)));
+        }
+    }
+    for (unit, bytes) in sent {
+        let Some(u) = unit else { continue };
+        if bytes.len() == 6 && bytes[0] == 0x0A && matches!(bytes[1], 0 | 4) {
+            if let Some(c) = sim.client_of(u) {
+                sim.deferred_room_deletes.push((c, bytes));
+            }
+        } else {
+            dst.push((u, bytes));
+        }
+    }
+}
+
+pub fn auto_pickup_marked<D: EventDispatch, W: WorldHost<D>>(
+    sim: &mut SimGame<D, W>,
+    out: &mut dyn MessageSink,
+    player: UnitId,
+    guid: u32,
+) {
+    let mut dst = Vec::new();
+    auto_pickup_marked_into(sim, &mut dst, player, guid);
+    for (u, bytes) in dst {
+        if let Some(c) = sim.client_of(u) {
+            if let Err(e) = out.queue(c, &bytes) {
+                sim.tick_faults.push((c, WorldError::from(e)));
+            }
+        }
+    }
+}
+
+struct AttackCleanupRun {
+    player: UnitId,
+}
+
+impl MoveCall for AttackCleanupRun {
+    type Out = ();
+    fn call<H: LifecycleHooks>(self, econ: &mut Economy<'_, H>, parts: &mut InvParts) -> Self::Out {
+        parts.desk(econ).attack_cleanup(self.player);
+    }
+}
+
+pub fn attack_cleanup_marked<D: EventDispatch, W: WorldHost<D>>(
+    sim: &mut SimGame<D, W>,
+    player: UnitId,
+) {
+    let (game, events) = (&mut sim.game, &mut sim.events);
+    let _ = sim.world.moves(game, events, AttackCleanupRun { player });
+}
+
+struct WeaponCleanupRun {
+    player: UnitId,
+}
+
+impl MoveCall for WeaponCleanupRun {
+    type Out = ();
+    fn call<H: LifecycleHooks>(self, econ: &mut Economy<'_, H>, parts: &mut InvParts) -> Self::Out {
+        parts.desk(econ).weapon_cleanup(self.player);
+    }
+}
+
+pub fn weapon_cleanup_marked<D: EventDispatch, W: WorldHost<D>>(
+    sim: &mut SimGame<D, W>,
+    player: UnitId,
+) {
+    let (game, events) = (&mut sim.game, &mut sim.events);
+    let _ = sim.world.moves(game, events, WeaponCleanupRun { player });
+}
+
+struct ItemReplenishRun {
+    item: UnitId,
+}
+
+impl MoveCall for ItemReplenishRun {
+    type Out = ();
+    fn call<H: LifecycleHooks>(self, econ: &mut Economy<'_, H>, parts: &mut InvParts) -> Self::Out {
+        parts.desk(econ).run_item_replenish(self.item);
+    }
+}
+
+pub fn item_replenish_marked<D: EventDispatch, W: WorldHost<D>>(
+    sim: &mut SimGame<D, W>,
+    guid: u32,
+) {
+    use d2_sim::units::UnitType;
+    let Some(item) = sim.game.lists.find_unit(UnitType::Item, guid) else {
+        return;
+    };
+    let (game, events) = (&mut sim.game, &mut sim.events);
+    let _ = sim.world.moves(game, events, ItemReplenishRun { item });
+}
+
 /// A key a locked chest or door took, used up from the player's inventory.
 struct KeyUseRun {
     player: UnitId,
@@ -1281,4 +1481,159 @@ pub fn player_marked<D: EventDispatch, W: WorldHost<D>>(
         Err(e) => sim.tick_faults.push((c, WorldError::Move(e))),
     }
     sim.walk_player_items.push((c, player));
+}
+
+#[cfg(test)]
+mod bug_319_tests {
+    use super::*;
+    use crate::adapters::handlers::world::PreviewMoveRest;
+    use d2_data::tables::Record;
+    use d2_sim::items::inventory::tables::{GridRec, InvItemRec, InvTables, InvTypeRec};
+    use d2_sim::items::inventory::UnitKind;
+    use d2_sim::items::moves::{ground, MovePending};
+    use d2_sim::items::tables::ItemRec;
+    use d2_sim::items::{ItemRequest, ItemTables};
+    use d2_sim::rng::Seed;
+    use d2_sim::stats::{StatData, StatLists};
+    use d2_sim::units::hooks::{Sim, UnitData, UnitHooks};
+    use d2_sim::units::lifecycle::{allocate, AllocRequest};
+    use d2_sim::units::record::Units;
+    use d2_sim::units::UnitType;
+    use d2_sim::wiring::economy::{GameFields, ItemSpawn, ItemStore};
+
+    #[derive(Default)]
+    struct DummyHooks;
+    impl d2_sim::stats::StatHost for DummyHooks {}
+    impl UnitHooks for DummyHooks {}
+    impl LifecycleHooks for DummyHooks {}
+
+    #[test]
+    fn refused_ground_pickup_suppresses_remove_unit_but_real_pickup_keeps_it() {
+        let mut game = Game::new();
+        game.lists.ensure_act(0).unwrap();
+        let room = game.lists.create_room(0).unwrap();
+        let mut units = Units::new();
+        let mut stats = StatLists::new(StatData::default().into());
+        let data = UnitData::default();
+        let mut hooks = DummyHooks;
+        let mut fields = GameFields::new(Seed::init_low(1), true);
+        let mut tables = ItemTables::default();
+        tables.items.push(ItemRec {
+            code: *b"uar ",
+            type_: 3,
+            level: 1,
+            invwidth: 2,
+            invheight: 3,
+            ..ItemRec::default()
+        });
+        tables.itemtypes =
+            vec![d2_data::tables::Itemtypes::decode(&[0u8; d2_data::tables::Itemtypes::SIZE]); 16];
+        let mut items = ItemStore::new();
+        let mut sim = Sim {
+            game: &mut game,
+            units: &mut units,
+            stats: &mut stats,
+            data: &data,
+        };
+        let player = allocate(
+            &mut sim,
+            &mut hooks,
+            &mut fields.seed,
+            &AllocRequest {
+                ty: UnitType::Player,
+                class: 4,
+                room: Some(room),
+                add: true,
+                fixed_guid: None,
+                mode: 1,
+                allied: true,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        let pguid = units.get(player).unwrap().guid;
+
+        let mut econ = Economy {
+            game: &mut game,
+            units: &mut units,
+            stats: &mut stats,
+            data: &data,
+            hooks: &mut hooks,
+            fields: &mut fields,
+            tables: &tables,
+            items: &mut items,
+        };
+        let mut rq = ItemRequest {
+            item: 0,
+            ilvl: 1,
+            format: 101,
+            quality: 2,
+            ..ItemRequest::default()
+        };
+        let item_u = econ
+            .create_item(
+                &mut rq,
+                false,
+                ItemSpawn {
+                    room: Some(room),
+                    mode: 3,
+                    init_flags: 1,
+                },
+            )
+            .unwrap();
+        let iguid = econ.units.get(item_u).unwrap().guid;
+
+        let inv_tables = InvTables {
+            grids: vec![
+                GridRec {
+                    grid_x: 1,
+                    grid_y: 1
+                };
+                16
+            ],
+            items: vec![InvItemRec {
+                code: *b"uar ",
+                type_: 3,
+                invwidth: 2,
+                invheight: 3,
+                ..InvItemRec::default()
+            }],
+            itemtypes: vec![InvTypeRec::default(); 16],
+            ..InvTables::default()
+        };
+        let mut state = InvState::default();
+        state.add_inventory(player, UnitKind::Player { class: 4 }, pguid);
+        let p_owner = Owner::player(pguid);
+        let mut rest: Box<dyn MoveRest + Send + Sync> = Box::new(PreviewMoveRest::default());
+        rest.stage(
+            &[StagedPlace {
+                owner: p_owner,
+                pos: (10, 10),
+                room: Some(room),
+                used_skill: false,
+            }],
+            101,
+        );
+        let mut d = InvDesk::new(&mut econ, &inv_tables, &mut state, rest.as_mut());
+
+        // Refused pickup (1x1 backpack cannot hold 2x3 armor): 0x0A must be suppressed.
+        let out = ground::pickup_auto(&mut d, p_owner, iguid).unwrap();
+        assert_eq!(out, sim_moves::Outcome::NOTHING);
+        assert_eq!(d.mode(iguid), GROUND);
+        assert!(d.in_room(iguid));
+        let sent = take_sent(&mut d);
+        assert!(
+            !sent.iter().any(|(_, b)| b.first() == Some(&0x0A)),
+            "refused pickup must not emit S->C 0x0A: {sent:?}"
+        );
+
+        // Actual room leave (item picked up off ground): 0x0A must still be emitted.
+        ground::leave_room(&mut d, iguid);
+        let sent = take_sent(&mut d);
+        assert!(
+            sent.iter()
+                .any(|(_, b)| b.len() == 6 && b[0] == 0x0A && b[1] == 4),
+            "real ground leave must still emit S->C 0x0A: {sent:?}"
+        );
+    }
 }

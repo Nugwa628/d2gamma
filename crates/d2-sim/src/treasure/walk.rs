@@ -193,7 +193,7 @@ pub fn select_entry(tc: &TreasureClass, r: i32, expansion: bool) -> Option<usize
                 return Some(m);
             }
         }
-        // An empty TC never gets here (its slot ends on total 0); D2RUST
+        // An empty TC never gets here (its slot ends on total 0); D2Gamma
         // selects none rather than index 0 of nothing.
         (!e.is_empty()).then(|| lo.saturating_sub(1))
     } else {

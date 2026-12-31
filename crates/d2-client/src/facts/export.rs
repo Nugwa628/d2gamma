@@ -1,4 +1,4 @@
-//! The D2RUST side of a rendering fact set: one built frame's draw list as `draws.tsv`,
+//! The D2Gamma side of a rendering fact set: one built frame's draw list as `draws.tsv`,
 //! `frame.tsv` and `sprites.tsv`.
 //!
 //! Each draw item of the frame becomes one row named after the draw call a classic renderer would
@@ -66,12 +66,12 @@ pub struct ExportContext<'a> {
 
 /// The frame-set path prefix of the UI rectangles
 /// (`world_view::ui_bind::rect_key`).
-const UI_RECT_PREFIX: &str = "d2rust/ui/rect/";
+const UI_RECT_PREFIX: &str = "d2gamma/ui/rect/";
 /// The frame set of a UI line's first pixel (frame = palette index): one `DrawLine` row per
 /// line. The line's other pixels come from a set without rows ([`UI_LINE_REST`]).
-pub const UI_LINE_START: &str = "d2rust/ui/line/start";
+pub const UI_LINE_START: &str = "d2gamma/ui/line/start";
 /// The frame set of a UI line's other pixels (no row).
-pub const UI_LINE_REST: &str = "d2rust/ui/line/rest";
+pub const UI_LINE_REST: &str = "d2gamma/ui/line/rest";
 
 /// `draws.tsv` and `sprites.tsv` rows (without the header and column row).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -578,7 +578,7 @@ pub fn draw_rows(items: &[DrawItem], cx: &ExportContext<'_>) -> Result<Rows, Fac
                 };
                 row[3] = d.to_string();
                 row[4] = index.to_string();
-                // A unit shadow is drawn from the unit's own cel; D2RUST composes it from a
+                // A unit shadow is drawn from the unit's own cel; D2Gamma composes it from a
                 // derived `#shadow` set of sheared frames. The row names the cel's file and
                 // size, and the call's X, Y read back from the derived image's placement.
                 let (f, xy) = match key.path().strip_suffix(SHADOW_SUFFIX) {
@@ -693,7 +693,7 @@ pub fn add_cycle_rows(rows: &mut Rows, blank_screen: bool, clear_after: bool) {
     }
 }
 
-/// The `frame.tsv` input cells D2RUST has: the player's client position (the camera anchor),
+/// The `frame.tsv` input cells D2Gamma has: the player's client position (the camera anchor),
 /// the light quality replayed from the frame schedule (a host input), the level's `Rain` /
 /// `Mud` flags.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -706,7 +706,7 @@ pub struct FrameInputs {
     pub weather: Option<(bool, bool)>,
 }
 
-/// The `frame.tsv` values D2RUST knows; keys it does not measure are written as `?`.
+/// The `frame.tsv` values D2Gamma knows; keys it does not measure are written as `?`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrameState {
     /// Dump sequence number (informational; never compared).
@@ -725,7 +725,7 @@ pub struct FrameState {
     pub camera: Option<Camera>,
     /// The open panel mode, if known.
     pub open_mode: Option<u8>,
-    /// The inputs of the frame D2RUST runs on (`frame.tsv` `player_x`, `player_y`,
+    /// The inputs of the frame D2Gamma runs on (`frame.tsv` `player_x`, `player_y`,
     /// `light_quality`, `rain`, `snow`).
     pub inputs: FrameInputs,
     /// Number of `draws.tsv` rows.
@@ -762,7 +762,7 @@ pub fn frame_rows(s: &FrameState) -> Vec<Vec<String>> {
             "draws" => s.draws.to_string(),
             "index_sha256" => s.index_sha256.clone().unwrap_or_else(|| UNKNOWN.into()),
             "palette_sha256" => s.palette_sha256.clone(),
-            // Keys D2RUST does not measure.
+            // Keys D2Gamma does not measure.
             _ => UNKNOWN.to_owned(),
         }
     };
@@ -816,7 +816,7 @@ impl DumpRequest {
         Header {
             tool: format!("d2-client {v} play --dump-draws"),
             command: self.command.clone(),
-            game: format!("D2RUST {v}"),
+            game: format!("D2Gamma {v}"),
         }
     }
 }

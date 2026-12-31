@@ -34,8 +34,6 @@ pub trait QuestRest {
     fn quests(&mut self, player: UnitId) -> Option<&mut PlayerQuests>;
     fn player_byte_4c(&self, player: UnitId) -> u8;
     fn set_player_byte_4c(&mut self, player: UnitId, v: u8);
-    /// The unit's quest chain (not in the unit record yet).
-    fn quest_chain(&mut self, unit: UnitId) -> Option<&mut QuestChain>;
     /// Room level and act (DRLG).
     fn unit_act(&self, unit: UnitId) -> Option<u8>;
     fn unit_level(&self, unit: UnitId) -> Option<u32>;
@@ -476,10 +474,35 @@ impl<H: LifecycleHooks, R: QuestRest> QuestWorld for EconomyQuests<'_, '_, H, R>
         self.rest.set_player_byte_4c(player, v)
     }
     fn quest_chain(&mut self, unit: UnitId) -> Option<&mut QuestChain> {
-        self.rest.quest_chain(unit)
+        self.econ.units.get_mut(unit).map(|r| &mut r.quest_chain)
     }
     fn unit_kind(&self, unit: UnitId) -> UnitKind {
-        self.rest.unit_kind(unit)
+        let shenk = self
+            .econ
+            .units
+            .get(unit)
+            .filter(|r| r.ty == UnitType::Monster && r.quest_chain.0.contains(&31))
+            .map(|r| r.class);
+        match self.rest.unit_kind(unit) {
+            UnitKind::Monster {
+                class,
+                superunique,
+                owner,
+            } => UnitKind::Monster {
+                class,
+                superunique: superunique.or(shenk.map(|_| 42)),
+                owner,
+            },
+            UnitKind::Other => match shenk {
+                Some(class) => UnitKind::Monster {
+                    class,
+                    superunique: Some(42),
+                    owner: None,
+                },
+                None => UnitKind::Other,
+            },
+            other => other,
+        }
     }
     fn monster_by_guid(&self, guid: u32) -> Option<(UnitId, u16)> {
         let u = self.econ.game.lists.find_unit(UnitType::Monster, guid)?;

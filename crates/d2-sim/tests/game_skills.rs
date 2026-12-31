@@ -1,4 +1,4 @@
-//! Checks D2RUST skill, missile and vitals APIs against expected table
+//! Checks D2Gamma skill, missile and vitals APIs against expected table
 //! columns and vectors, then sweeps loaded rows for formula, event,
 //! missile and level-up constraints. The player's extracted tables come
 //! from `D2_GAME_DIR` through `game_common`; tests are ignored by default.

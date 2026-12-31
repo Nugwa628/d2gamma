@@ -261,7 +261,7 @@ fn menu_config(data: &GameData, dir: &std::path::Path, choice: &StartChoice) -> 
         data: data.clone(),
         seed: single_player::DEFAULT_SEED,
         rules: d2_sim::rules::Ruleset::Original,
-        saves: single_player::Saves::d2rust(),
+        saves: single_player::Saves::d2gamma(),
         mods: d2_client::mods::ClientMods::default(),
         character: start.character,
         exit_after: None,
@@ -300,7 +300,7 @@ fn main_menu_games_open_the_shared_stash() {
     use d2_client::ui::front_end::screens::difficulty::{STATUS_EXPANSION, STATUS_HARDCORE};
     use d2_client::ui::states::id;
     let data = app_support::game_data();
-    let dir = std::env::temp_dir().join(format!("d2rust-menu-stash-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("d2gamma-menu-stash-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let ms = Arc::new(AtomicU32::new(1000));

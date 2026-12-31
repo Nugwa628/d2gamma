@@ -265,6 +265,7 @@ fn inv_tables() -> InvTables {
         item_use: d2_sim::items::inventory::ItemUseTables {
             code: vec![0x07, 30, 0x00, 0x08, 192, 0, 0x00],
             maxstat: Vec::new(),
+            cstate: Vec::new(),
         },
     }
 }

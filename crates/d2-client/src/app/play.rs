@@ -365,7 +365,7 @@ pub use super::front_session::{run_front_end, FrontEndConfig};
 
 /// What `d2-client play` runs, and what a mod game's binary hands the
 /// window ([`run`]): D2Gamma's exe passes its own rules
-/// (`Ruleset::Original`), saves (`Saves::d2rust`) and no client hooks; a
+/// (`Ruleset::Original`), default saves and no client hooks; a
 /// mod game sets its rules, its save folder and format and its client
 /// hooks. Its tables and art come in through `data`, opened with its
 /// layers ([`GameData::open`] on a `GameSource::Native` layer list or
@@ -379,7 +379,7 @@ pub struct PlayConfig {
     /// The game's rules, set once at creation (`Ruleset::Original` for
     /// D2Gamma; only a mod game passes `Ruleset::Mod`).
     pub rules: Ruleset,
-    /// The game's save folder and character format (`Saves::d2rust` for
+    /// The game's save folder and character format (D2Gamma's default for
     /// D2Gamma): `save_path` is a file in it, written with its codec.
     pub saves: single_player::Saves,
     /// A mod game's client hooks (`crate::mods`, seams MS14); empty for
@@ -433,7 +433,7 @@ pub struct PlayConfig {
     /// `--send "<f> <Name> f=v..."`: C→S messages injected on the server
     /// thread after frame f − 1.
     pub sends: Vec<super::send::SendEntry>,
-    /// Dev tools asked for (no `--no-dev`, `D2RUST_DEV` not off);
+    /// Dev tools asked for (no `--no-dev`, `D2GAMMA_DEV` not off);
     /// [`PlayConfig::dev_tools_on`] says whether they run.
     pub dev: bool,
     /// The game's difficulty (0–2), for the dev tools' slots and reports.
@@ -743,6 +743,7 @@ pub fn install_live_client(
         state.object_labels = ObjectLabels::new(object_labels, level_names.clone(), level_warps);
         state.monster_labels = crate::world_view::monster_label::MonsterLabels {
             rows: single_player::client_monster_labels(&data),
+            unique_names: d2_server::game::client_tables::client_unique_names(&data),
         };
     }
     let skills = single_player::client_skill_rows(archives.as_ref())?;
@@ -799,7 +800,9 @@ pub fn install_live_client(
     let tiles = TileAssets::new(Some(archives.source()), Some(palettes.pl2.clone()));
     let lights = crate::world_view::light_sources::load(archives.as_ref())
         .map_err(|e| {
-            warn!("light rows (D2RUST's own, unverified): {e}; level ambients from the environment")
+            warn!(
+                "light rows (D2Gamma's own, unverified): {e}; level ambients from the environment"
+            )
         })
         .ok();
     let shifts = crate::world_view::palshift::ShiftRows::live(archives.as_ref())
@@ -817,9 +820,10 @@ pub fn install_live_client(
             archives.source(),
             Some(crate::world_view::background_view::summit_seed_now()),
         );
-        // `D2RUST_STARS_SEED` pins the star seed, so a test sees the same
+        // `D2GAMMA_STARS_SEED` pins the star seed, so a test sees the same
         // sky every run.
-        if let Some(v) = crate::launch::env("D2RUST_STARS_SEED").and_then(|v| v.parse::<u32>().ok())
+        if let Some(v) =
+            crate::launch::env("D2GAMMA_STARS_SEED").and_then(|v| v.parse::<u32>().ok())
         {
             view = view
                 .with_stars_seed(d2_sim::rng::Seed::init_low(v))
@@ -855,7 +859,7 @@ pub fn install_live_client(
                 )));
             item_parts.tips = Some(t);
         }
-        Err(e) => warn!("item tips (D2RUST's own, unverified): {e}; no tool tips"),
+        Err(e) => warn!("item tips (D2Gamma's own, unverified): {e}; no tool tips"),
     }
     // The equip-box click's tables (`ui::panels::inv_items` `equip`).
     match d2_sim::items::inventory::InvTables::from_fixed(&d.tables.fixed) {
@@ -885,6 +889,9 @@ pub fn install_live_client(
     ui::set_waypoint_map(app, waypoint_map);
     ui::set_level_names(app, level_names);
     ui::set_shop_prices(app, c.prices);
+    if let Ok(pt) = super::shop_prices::PriceTables::live(&d.tables) {
+        ui::set_price_tables(app, std::sync::Arc::new(pt));
+    }
     super::hire_stats::install_hire_stats(app, hire_rows, true, c.request.difficulty());
     match d.tables.rows::<d2_data::tables::Pettype>() {
         Ok(rows) => {
@@ -1211,7 +1218,7 @@ pub fn install_play(
     };
     let (link, control) = match (config.control, server) {
         (Some(t), Some(server)) => {
-            let (link, c) = super::control::open(link, server, t)?;
+            let (link, c) = super::control::open(link, server, t, live.clone())?;
             (link, Some(c))
         }
         _ => (link, None),
@@ -1500,7 +1507,7 @@ fn run_inner(config: PlayConfig) -> anyhow::Result<PlayEnd> {
 mod fresh_folder_tests {
     #[test]
     fn the_key_file_of_a_new_character_makes_the_save_folder() {
-        let root = std::env::temp_dir().join(format!("d2rust-play-key-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("d2gamma-play-key-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let save = root.join("saves").join("Hero.d2s");
         super::write_key_file(&save);

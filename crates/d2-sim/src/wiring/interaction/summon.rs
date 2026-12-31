@@ -4,7 +4,7 @@
 //! provider of its own. The lists are [`ActionHooks::pet_lists`], the
 //! rules [`crate::player::pets`] over [`PetView`].
 //!
-//! D2RUST's own, a preview: a summon is placed on the aimed point
+//! D2Gamma's own, a preview: a summon is placed on the aimed point
 //! itself (no spread search yet); a pet that dies or vanishes leaves its list on the next
 //! seam); a pet that dies or vanishes leaves its list on the next
 //! [`UseView::pet_sweep`]. The lists' maxima resync
@@ -286,6 +286,16 @@ impl<X: Pending + UseRest> UseView<'_, X> {
             // f1 / f2 ≠ 0 also restart the AI: the seam's.
             return (a != 0 || b != 0).then_some(e);
         }
+        if let BodyEffect::PetRemove { owner, guid, kill } = e {
+            if let Err(err) = pets::remove(&mut PetView { u: self }, owner, guid, kill) {
+                self.cv
+                    .v
+                    .h
+                    .errors
+                    .push(crate::wiring::action::WiringError::Pet(err));
+            }
+            return None;
+        }
         let BodyEffect::PetAdd { owner, pet, t, max } = e else {
             return Some(e);
         };
@@ -379,7 +389,7 @@ impl<X: Pending + UseRest> UseView<'_, X> {
 impl<X: Pending> View<'_, X> {
     /// Pets that died or left the game leave their lists (unlink
     /// with kill 0), each with a 0x7A remove to every player.
-    /// D2RUST's own: a sweep rather than a removal at the kill.
+    /// D2Gamma's own: a sweep rather than a removal at the kill.
     pub fn pet_sweep(&mut self, game: &Game) {
         let owners: Vec<UnitId> = self.h.pet_lists.keys().copied().collect();
         for p in owners {

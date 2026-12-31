@@ -1,4 +1,4 @@
-//! d2rust-native asset formats: plain, moddable files that hold exactly what
+//! d2gamma-native asset formats: plain, moddable files that hold exactly what
 //! the game's packed formats hold. The converter decodes each file of the
 //! player's own install, writes its native form (PNG pictures, TOML
 //! sidecars, TSV tables), reads that form straight back and compares the

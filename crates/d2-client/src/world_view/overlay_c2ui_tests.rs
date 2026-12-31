@@ -22,7 +22,7 @@ fn overlay_light_rules() {
 fn kind6_clock_is_real_time_per_update() {
     assert_eq!(kind6_clock_ms(0, TickRate::BASE), 0);
     assert_eq!(kind6_clock_ms(25, TickRate::BASE), 1000);
-    // The same second at the game's 60 Hz.
+    // The same second at 60 Hz.
     let r = TickRate::new(60).unwrap();
     assert_eq!(kind6_clock_ms(60, r), 1000);
     assert_eq!(kind6_clock_ms(90, r), 1500);

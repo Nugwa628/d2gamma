@@ -5,7 +5,7 @@
 //! personalized, runeword, socketed, set lists; identified or not) and
 //! random values, including values outside their field widths (clamps).
 //! The two sides are written separately, so a misread rule on either side
-//! shows as a mismatch. Both ends are D2RUST code: this test is what keeps
+//! shows as a mismatch. Both ends are D2Gamma code: this test is what keeps
 //! the server's item records and the client's item parser in step.
 //!
 //! Default case counts are small so `cargo test` stays fast; set
@@ -458,7 +458,7 @@ proptest! {
             Ok((bytes, _)) => {
                 // The reader fails a full record whose stream quality is
                 // outside 1–9 (the writer sends it before its rewrite to
-                // 2) and reads on misaligned; D2RUST's reader
+                // 2) and reads on misaligned; D2Gamma's reader
                 // reports a read past the end as `Short`. Nothing more is
                 // compared.
                 let full = !item.compact && !item.alt;

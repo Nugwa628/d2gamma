@@ -120,6 +120,9 @@ pub fn update_pass_steps(
             if let Err(error) = super::critter_path::server_update(world, inputs, key) {
                 log.rejected.push(Rejected { id: 0, error });
             }
+            if let Err(error) = super::client_do::active_state_effects(world, inputs, key) {
+                log.rejected.push(Rejected { id: 0, error });
+            }
         }
         // The item update: a dropping item (mode 5) steps
         // its frame by the speed and lands (mode 3) once the next step
@@ -176,6 +179,9 @@ pub fn update_pass_steps(
             // animated-tile phase.
             if let Some(prev) = world.room_units.take_change(key) {
                 anim_room_change(world, local.then_some(key), prev);
+            }
+            if let Err(error) = super::client_do::active_state_effects(world, inputs, key) {
+                log.rejected.push(Rejected { id: 0, error });
             }
         }
         // Looked up again: an earlier unit's messages or its own update
@@ -253,7 +259,7 @@ pub fn update_pass_steps(
 }
 
 /// A walk to a unit keeps the local player's path target on the unit's
-/// point while it walks; the point stays when the walk ends (D2RUST's own
+/// point while it walks; the point stays when the walk ends (D2Gamma's own
 /// bookkeeping). Once per client update,
 /// after the units' updates.
 /// The item update (item update). Mode
@@ -517,7 +523,7 @@ mod tests {
     }
 
     /// F5: the drop speed is per base-rate tick, so a dropping item lands
-    /// after the same real time at 25 Hz and at the game's 60 Hz (20
+    /// after the same real time at 25 Hz and at 60 Hz (20
     /// frames at one a base tick: 800 ms, within one base tick).
     #[test]
     fn a_dropping_item_lands_after_the_same_real_time_at_every_rate() {

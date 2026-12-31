@@ -304,7 +304,7 @@ pub fn add_unit_states(w: &mut ClientWorld, msg: &Message<'_>) -> Result<(), Han
     loop {
         let s = r.read(8);
         if r.overflow {
-            // Step 3 (D2RUST): a stream without its closing 0xFF.
+            // Step 3 (D2Gamma): a stream without its closing 0xFF.
             return Err(HandlerError::Invalid(
                 "0xAA: the state stream ran past its end (no closing 0xFF)",
             ));

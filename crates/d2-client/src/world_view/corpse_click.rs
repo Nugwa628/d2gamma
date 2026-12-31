@@ -5,7 +5,7 @@
 //! the server decides everything (owner test, what moves, the corpse's
 //! removal). step 7: this module only asks.
 //!
-//! D2RUST's own, unverified (the play preview): the base game hovers the unit
+//! D2Gamma's own, unverified (the play preview): the base game hovers the unit
 //! (no hover model) and interacts with it;
 //! the preview picks the corpse whose feet are nearest the
 //! press ([`crate::bridge::hover`] box), asks at once and, like the
@@ -20,7 +20,7 @@ use crate::bridge::{items, Bridge, BridgeError};
 use crate::rules::camera::{Camera, FrameSize};
 use crate::ui::{PointerButton, UiEvent};
 
-use super::ground_items::{PICK_RETRIES, PICK_WAIT_FRAMES};
+use super::ground_items::{PICK_RETRIES, PICK_WAIT_MS};
 
 /// Unit type of a player.
 const PLAYER: u8 = 0;
@@ -132,6 +132,7 @@ impl CorpseClicks {
             return Ok(());
         };
         p.frames += 1;
+        let wait = bridge.world().tick_rate.ticks_for_ms(PICK_WAIT_MS);
         if !p.walked {
             p.walked = true;
             p.frames = 0;
@@ -139,7 +140,7 @@ impl CorpseClicks {
         } else if walking {
             p.seen_walk = true;
             p.frames = 0;
-        } else if p.frames >= PICK_WAIT_FRAMES || p.seen_walk {
+        } else if p.frames >= wait || p.seen_walk {
             if p.retries >= PICK_RETRIES {
                 self.pending = None;
                 return Ok(());

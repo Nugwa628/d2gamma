@@ -1,10 +1,10 @@
-// D2RUST's own: the market browser's filters.
+// D2Gamma's own: the market browser's filters.
 //! The left column of the browser: the name box, the quality groups (any
 //! number of them; none picked means all), one node of the type tree, the
 //! three flags (any / yes / no) and the price chips. Together with the
 //! sort and the page they make the search ([`Filters::query`]).
 //!
-//! The type tree is D2RUST's own grouping of the game's item type codes.
+//! The type tree is D2Gamma's own grouping of the game's item type codes.
 //! A node sends its codes (a code matches its descendants), a parent
 //! without codes of its own its children's; its count is the sum of the
 //! realm's facet counts of those codes ([`Facets::types`], counted at

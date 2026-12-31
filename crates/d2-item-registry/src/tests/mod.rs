@@ -11,14 +11,14 @@ use rusqlite::Connection;
 
 use crate::{Config, Registry, SaveItems, SaveVerdict, Split, UnknownIds};
 
-/// A fresh in-memory realm database with the `d2rust` registry.
+/// A fresh in-memory realm database with the `d2gamma` registry.
 fn realm() -> (Connection, Registry) {
     realm_with(Config::default())
 }
 
 fn realm_with(config: Config) -> (Connection, Registry) {
     let conn = Connection::open_in_memory().expect("in-memory database");
-    let reg = Registry::open(&conn, "d2rust", config).expect("registry");
+    let reg = Registry::open(&conn, "d2gamma", config).expect("registry");
     (conn, reg)
 }
 

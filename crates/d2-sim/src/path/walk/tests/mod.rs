@@ -1054,6 +1054,7 @@ fn a_corner_graze_slide_never_outruns_the_step() {
     let d = (0x6000, 0x1200);
     let start = ((100 << 16) + 0x2000, (100 << 16) + 0xF000);
     let (t, mut c) = setup(200, 200, 100, 100);
+    c.g.tick_rate = crate::tick::TickRate::new(60).unwrap();
     c.w.wall(99, 101);
     let mut p = c.w.paths[&P].clone();
     (p.precise_x, p.precise_y) = start;
@@ -1081,10 +1082,28 @@ fn a_corner_graze_slide_never_outruns_the_step() {
     // The diagonal cell's plus meets a wall at (102, 101): refused at
     // the start cell's centre.
     let (t, mut c) = setup(200, 200, 100, 100);
+    c.g.tick_rate = crate::tick::TickRate::new(60).unwrap();
     c.w.wall(99, 101);
     c.w.wall(102, 101);
     let mut p = c.w.paths[&P].clone();
     (p.precise_x, p.precise_y) = start;
     let r = Walk { t: &t, c: &mut c }.cell_walk(P, &mut p, d).unwrap();
     assert_eq!(r, Err((centre(100), centre(100))));
+}
+
+/// At the base rate a step into a blocked corner ends the walk on the centre
+/// of the last free cell, even when the line only clips that corner.
+#[test]
+fn a_clipped_corner_stops_the_walk_at_the_base_rate() {
+    let step = |hz: u32| {
+        let (t, mut c) = setup(200, 200, 100, 100);
+        c.g.tick_rate = crate::tick::TickRate::new(hz).unwrap();
+        c.w.wall(99, 101);
+        let mut p = c.w.paths[&P].clone();
+        (p.precise_x, p.precise_y) = ((100 << 16) + 0x2000, (100 << 16) + 0xF000);
+        let d = (0x6000, 0x1200);
+        Walk { t: &t, c: &mut c }.cell_walk(P, &mut p, d).unwrap()
+    };
+    assert_eq!(step(25), Err((centre(100), centre(100))));
+    assert!(step(60).is_ok(), "faster rates slide past it");
 }

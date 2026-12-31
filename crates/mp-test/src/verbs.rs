@@ -221,7 +221,7 @@ pub const TOPO_VERBS: &[Verb] = &[
     verb("kill-node", "setup", Action, true, "ID: kills that game-server process at once (a crash)"),
     verb("stop-node", "setup", Action, true, "ID: stops it cleanly (SIGTERM where there is one)"),
     verb("start-node", "setup", Action, true,
-        "ID [version=V] [update=off]: starts it again (as version V: D2RUST_TEST_VERSION; update=off: without its updater) and waits for its ready line; one that exits for a swap first starts again as the staged version"),
+        "ID [version=V] [update=off]: starts it again (as version V: D2GAMMA_TEST_VERSION; update=off: without its updater) and waits for its ready line; one that exits for a swap first starts again as the staged version"),
     verb("pause-node", "setup", Action, true,
         "ID: freezes the process (SIGSTOP; Unix only): it answers nothing until resumed or killed"),
     verb("resume-node", "setup", Action, true, "ID: lets a paused process run on (SIGCONT)"),

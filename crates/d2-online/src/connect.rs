@@ -23,7 +23,7 @@ use crate::{GameLink, OnlineError};
 pub struct ServerSpec {
     pub id: String,
     pub name: String,
-    /// `d2rust`, or a mod game's id.
+    /// `d2gamma`, or a mod game's id.
     pub game: String,
     /// `host:port`.
     pub address: String,
@@ -40,7 +40,7 @@ pub struct ClientInfo {
     pub mod_identity: Option<d2_net::mod_identity::ModIdentity>,
     /// `d2_proto::PROTOCOL_VERSION`.
     pub protocol: u32,
-    /// `d2rust`, or a mod game's id.
+    /// `d2gamma`, or a mod game's id.
     pub game: String,
     /// The four-part game version.
     pub build: String,

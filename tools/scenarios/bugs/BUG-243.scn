@@ -1,0 +1,53 @@
+scenario 2
+tick_rate 25
+# BUG-243: Khalim's Will smashes the Compelling Orb, and the stairs to the
+# Durance of Hate open and stay open when the player goes away and comes back.
+name bug-243-orb-and-stairs
+seed 1234
+end 1660
+char class 4
+char level 80
+char area 2 83
+at 0 dev god on
+# To the orb in hops.
+at 12 poke hop @player 4494 1808
+at 18 poke hop @player 4494 1808
+at 24 poke hop @player 4494 1808
+at 30 poke hop @player 4494 1808
+at 36 poke hop @player 4494 1808
+at 42 poke hop @player 4494 1808
+at 48 poke hop @player 4494 1808
+at 54 poke hop @player 4494 1808
+at 60 poke hop @player 4494 1808
+at 66 poke hop @player 4494 1808
+at 72 poke hop @player 4494 1808
+at 78 poke hop @player 4494 1808
+at 90 dev item qf2
+at 95 msg RemoveItemFromBuffer item=@4:174
+at 100 msg EquipItem item=@4:174 bodyloc=4
+at 130 msg InteractWithEntity type=2 id=@2:404
+at 150 check unit(object, 386).mode_id == 0
+at 170 msg InteractWithEntity type=2 id=@2:404
+at 210 msg InteractWithEntity type=2 id=@2:404
+at 270 check unit(object, 404).mode_id != 0
+at 270 check quest(18, 0) == true
+# The orb's mist drifts to them first.
+by 800 check unit(object, 386).mode_id == 2
+at 800 check unit(object, 386).mode_id == 2
+# Far away long enough for Travincal's rooms to go quiet.
+at 810 poke warp 75
+at 1450 poke warp 83
+at 1460 poke hop @player 4494 1808
+at 1466 poke hop @player 4494 1808
+at 1472 poke hop @player 4494 1808
+at 1478 poke hop @player 4494 1808
+at 1484 poke hop @player 4494 1808
+at 1490 poke hop @player 4494 1808
+at 1496 poke hop @player 4494 1808
+at 1502 poke hop @player 4494 1808
+at 1508 poke hop @player 4494 1808
+at 1514 poke hop @player 4494 1808
+at 1520 poke hop @player 4494 1808
+at 1526 poke hop @player 4494 1808
+at 1650 check unit(object, 404).mode_id == 2
+at 1650 check unit(object, 386).mode_id == 2

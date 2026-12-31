@@ -221,7 +221,7 @@ fn state() -> MarketState {
         req: 4,
         on: true,
         off_reason: OffReason::On,
-        mod_id: "d2rust".into(),
+        mod_id: "d2gamma".into(),
         hardcore: false,
         ladder: 3,
         expansion: true,

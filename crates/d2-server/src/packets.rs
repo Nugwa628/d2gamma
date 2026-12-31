@@ -1,4 +1,4 @@
-//! The packet recorder of D2RUST: an optional observer on [`crate::host::Host`]
+//! The packet recorder of D2Gamma: an optional observer on [`crate::host::Host`]
 //! that sees every client → server message where the server takes it,
 //! every dispatch and result, the tick markers, every server → client
 //! message as queued, every direct send and every flushed buffer, in the

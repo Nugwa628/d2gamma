@@ -1,6 +1,6 @@
 //! The market window on the real game over the control channel
 //! (`play --offscreen --control stdio`), against the in-process fake
-//! market (`D2RUST_MARKET=fake`): Ctrl+I opens it and not the inventory;
+//! market (`D2GAMMA_MARKET=fake`): Ctrl+I opens it and not the inventory;
 //! the filter counts follow a quality filter; the grid / table switch;
 //! Buy opens the confirm with the exact price and the confirm buys; the
 //! Offers tab answers and counters, the Deliveries tab groups by sale and
@@ -11,7 +11,7 @@
 //! Real data (`D2_GAME_DIR`) and a GPU, so `#[ignore]`. The window is
 //! hidden and never takes focus; nothing reads or moves the real mouse.
 //! Shots show game art: they go to the build's own temporary folder, or
-//! to `D2RUST_MARKET_SHOTS` when set.
+//! to `D2GAMMA_MARKET_SHOTS` when set.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -60,12 +60,12 @@ impl Game {
             .args(who)
             .arg("--no-sound")
             .args(["--offscreen", "--size", "1280x720", "--control", "stdio"])
-            .env_remove("D2RUST_MARKET")
+            .env_remove("D2GAMMA_MARKET")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(std::fs::File::create(&errors).expect("the stderr log"));
         if fake {
-            cmd.env("D2RUST_MARKET", "fake");
+            cmd.env("D2GAMMA_MARKET", "fake");
         }
         let mut child = cmd.spawn().expect("the game starts");
         let input = child.stdin.take().expect("stdin");
@@ -134,7 +134,7 @@ impl Game {
     }
 
     fn shot(&mut self, name: &str) {
-        let dir = std::env::var_os("D2RUST_MARKET_SHOTS")
+        let dir = std::env::var_os("D2GAMMA_MARKET_SHOTS")
             .map(PathBuf::from)
             .unwrap_or_else(|| tmp().join("shots"));
         std::fs::create_dir_all(&dir).expect("the shot folder");

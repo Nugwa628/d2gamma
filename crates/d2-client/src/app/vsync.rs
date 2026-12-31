@@ -17,7 +17,7 @@
 //! when the choice changes, and the renderer reconfigures the surface on
 //! the next frame (no restart).
 //!
-//! Every window D2RUST opens takes its present mode from this module
+//! Every window D2Gamma opens takes its present mode from this module
 //! ([`present_mode`]), and a test below fails if any other source names a
 //! present mode. Each window also asks for [`FRAME_LATENCY`] queued frames
 //! at most, for low input lag.

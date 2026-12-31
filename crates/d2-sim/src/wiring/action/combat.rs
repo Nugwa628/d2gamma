@@ -58,16 +58,60 @@ impl<X: Pending> CombatView<'_, X> {
     /// takes none (a dual-capable class's weapsel 4, the kicks); `None`
     /// when the host does not answer.
     fn skill_weapon(&self, u: UnitId) -> Option<Option<UnitId>> {
-        let h = &self.v.h;
-        let r = h
-            .used_skill_of(u)
-            .and_then(|e| h.tables.skills.skill(e.skill))?;
-        let flag = h
-            .skill_lists
-            .get(&u)
-            .and_then(|l| l.entries.get(l.current?))
-            .is_some_and(|e| e.flags & 0x2000 != 0);
-        h.x.damage_weapon(u, r.weapsel, flag)
+        self.v.h.skill_weapon_of(u)
+    }
+
+    fn primary_and_secondary_weapon(&self, u: UnitId) -> (Option<UnitId>, Option<UnitId>) {
+        let primary = self.v.h.x.weapon_in_use(u).or_else(|| self.v.h.x.weapon(u));
+        let secondary = primary.and_then(|p| {
+            [4u8, 5]
+                .into_iter()
+                .filter_map(|loc| self.v.h.x.item_at(u, loc))
+                .find(|&i| i != p && self.v.h.x.item_is(i, 45))
+        });
+        (primary, secondary)
+    }
+
+    fn set_weapon_stat_active(&mut self, u: UnitId, item: UnitId, active: bool) {
+        if let Some(l) = self.v.stats.unit_list(item) {
+            if self.v.stats.attached_unit(l) == Some(u) {
+                self.v
+                    .stats
+                    .equip(&mut *self.v.h, u, Some(l), false, active);
+            }
+        }
+    }
+
+    fn is_dual_capable(&self, u: UnitId) -> bool {
+        self.v.units.get(u).is_some_and(|r| match r.ty {
+            UnitType::Player => matches!(r.class, 4 | 6),
+            UnitType::Monster => matches!(r.class, 417 | 418),
+            _ => false,
+        })
+    }
+
+    fn apply_dual_wield_active(&mut self, u: UnitId) {
+        if !self.is_dual_capable(u) {
+            return;
+        }
+        let (primary, secondary) = self.primary_and_secondary_weapon(u);
+        let chosen = self.v.h.attack_weapon_of(u);
+        match (chosen, primary) {
+            (None, Some(p)) => self.set_weapon_stat_active(u, p, true),
+            (Some(c), Some(p)) if c == p => {
+                self.set_weapon_stat_active(u, p, true);
+                if let Some(s) = secondary {
+                    self.set_weapon_stat_active(u, s, false);
+                }
+            }
+            (Some(c), p) => {
+                self.set_weapon_stat_active(u, c, true);
+                if let Some(p) = p {
+                    self.set_weapon_stat_active(u, p, false);
+                }
+            }
+            (None, None) => {}
+        }
     }
 }
 
@@ -292,12 +336,12 @@ impl<X: Pending> CombatWorld for CombatView<'_, X> {
     fn is_prime_evil(&self, u: UnitId) -> bool {
         self.v.h.is_prime_evil(u)
     }
-    /// Unit flag bit 31 (set by the summon finish), else the host's.
+    /// Unit flag bit 31 (set by the summon finish).
     fn is_revived(&self, u: UnitId) -> bool {
-        match self.v.units.get(u) {
-            Some(r) => r.flags & 0x8000_0000 != 0,
-            None => self.v.h.x.is_revived(u),
-        }
+        self.v
+            .units
+            .get(u)
+            .is_some_and(|r| r.flags & 0x8000_0000 != 0)
     }
     fn alignment(&self, u: UnitId) -> i32 {
         i32::from(self.v.h.x.alignment(u))
@@ -404,7 +448,14 @@ impl<X: Pending> CombatWorld for CombatView<'_, X> {
         self.v.item_has_durability(item)
     }
     fn player_count_bonus(&self, players: i32) -> i32 {
-        self.v.h.x.player_count_bonus(players)
+        const TABLE: [i32; 9] = [0, 0, 50, 100, 150, 200, 250, 300, 350];
+        if players < 0 {
+            0
+        } else if (players as usize) < TABLE.len() {
+            TABLE[players as usize]
+        } else {
+            (players - 2).saturating_mul(50)
+        }
     }
 
     fn set_stat(&mut self, u: UnitId, stat: u16, value: i32) {
@@ -539,7 +590,19 @@ impl<X: Pending> CombatWorld for CombatView<'_, X> {
         self.v.h.x.refresh_anim_rate(u);
     }
     fn set_last_attacker(&mut self, d: UnitId, a: UnitId) {
-        self.v.h.x.set_last_attacker(d, a);
+        let link = self.v.units.get(a).map(|r| (r.ty.index() as u32, r.guid));
+        if let Some(r) = self.v.units.get_mut(d) {
+            match link {
+                Some(l) => {
+                    r.last_attacker = l;
+                    r.flags2 |= crate::units::record::flags2::STORE_LAST_ATTACKER;
+                }
+                None => {
+                    r.last_attacker = (0, 0);
+                    r.flags2 &= !crate::units::record::flags2::STORE_LAST_ATTACKER;
+                }
+            }
+        }
     }
     /// The umod dispatcher in mode 3 on the lent monster world;
     /// without one, [`Pending::monster_hit_hook`].
@@ -555,10 +618,45 @@ impl<X: Pending> CombatWorld for CombatView<'_, X> {
         }
     }
     fn monster_damaged_hook(&mut self, d: UnitId) {
-        self.v.h.x.monster_damaged_hook(d);
+        const REMHIT_GROUP: usize = 6;
+        if !self.v.stats.has_group(d, REMHIT_GROUP) {
+            return;
+        }
+        let count = self.v.stats.data().states.count() as u32;
+        let to_clear: Vec<u32> = (0..count)
+            .filter(|&s| {
+                self.v.stats.data().states.has_flag(s, REMHIT_GROUP) && self.v.stats.has_state(d, s)
+            })
+            .collect();
+        for s in to_clear {
+            self.v.stats.free_state_list(&mut *self.v.h, d, s);
+            if let Ok(s16) = u16::try_from(s) {
+                self.v.set_state(d, s16, false);
+            }
+        }
+        let _ = self.game.lists.queue_update(d);
     }
     fn dual_wield_switch(&mut self, a: UnitId, offhand: bool, on: bool) {
-        self.v.h.x.dual_wield_switch(a, offhand, on);
+        if on {
+            if offhand {
+                let (primary, secondary) = self.primary_and_secondary_weapon(a);
+                if let Some(p) = primary {
+                    self.set_weapon_stat_active(a, p, false);
+                }
+                if let Some(s) = secondary {
+                    self.set_weapon_stat_active(a, s, false);
+                }
+            }
+            self.apply_dual_wield_active(a);
+        } else if offhand {
+            let (primary, secondary) = self.primary_and_secondary_weapon(a);
+            if let Some(p) = primary {
+                self.set_weapon_stat_active(a, p, true);
+            }
+            if let Some(s) = secondary {
+                self.set_weapon_stat_active(a, s, false);
+            }
+        }
     }
     fn combat_list(&mut self, u: UnitId) -> &mut Vec<CombatEntry> {
         self.v.h.combat_lists.entry(u).or_default()
@@ -615,7 +713,26 @@ impl<X: Pending> CombatWorld for CombatView<'_, X> {
         self.v.h.x.send(owner, &msg);
     }
     fn thorns(&mut self, a: UnitId, d: UnitId, record: &mut DamageRecord) {
-        self.v.h.x.thorns(a, d, record);
+        const THORNS_PERCENT: u16 = 131;
+        let mut pct = self.v.stats.unit_total(d, THORNS_PERCENT, 0);
+        if pct <= 0 {
+            return;
+        }
+        if self.ty(a) == UnitType::Player || self.is_hireling(a) {
+            pct = pct.wrapping_add(4) / 8;
+        }
+        if pct <= 0 {
+            return;
+        }
+        let mut refl = DamageRecord {
+            physical: crate::combat::pct(record.physical, pct, 100),
+            hit_class: 0x8D,
+            result: 0x4021,
+            ..DamageRecord::default()
+        };
+        let ct = self.v.h.tables.combat.clone();
+        crate::combat::damage::apply(self, &ct, d, a, true, &mut refl);
+        CombatWorld::reaction(self, d, a, &mut refl);
     }
     /// The hit reaction ([`super::reaction::reaction`]).
     fn reaction(&mut self, a: UnitId, d: UnitId, record: &mut DamageRecord) {
@@ -630,8 +747,10 @@ impl<X: Pending> SetupWorld for CombatView<'_, X> {
     /// [`Pending::attack_weapon`]).
     fn setup_weapon(&self, owner: UnitId) -> Option<UnitId> {
         match self.ty(owner) {
-            UnitType::Player => self.v.h.x.attack_weapon(owner),
-            UnitType::Monster if self.v.h.x.has_inventory(owner) => self.v.h.x.attack_weapon(owner),
+            UnitType::Player => self.v.h.attack_weapon_of(owner),
+            UnitType::Monster if self.v.h.x.has_inventory(owner) => {
+                self.v.h.attack_weapon_of(owner)
+            }
             _ => None,
         }
     }
@@ -645,6 +764,228 @@ impl<X: Pending> SetupWorld for CombatView<'_, X> {
         self.v.stats.unit_set(&mut *self.v.h, u, stat, value, layer);
     }
     fn dual_wield_toggle(&mut self, owner: UnitId) {
-        self.v.h.x.dual_wield_toggle(owner);
+        self.apply_dual_wield_active(owner);
+    }
+}
+
+#[cfg(test)]
+mod dual_wield_tests {
+    use super::*;
+    use crate::combat::{damage, DamageRecord};
+    use crate::skills::SkillEntry;
+    use crate::units::lifecycle::AllocRequest;
+    use crate::wiring::action::{ActionHooks, ActionSim};
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    #[derive(Default)]
+    struct DualPending {
+        weapons: BTreeMap<UnitId, UnitId>,
+        in_use: BTreeMap<UnitId, UnitId>,
+        items_at: BTreeMap<(UnitId, u8), UnitId>,
+        item_types: BTreeMap<UnitId, i32>,
+        damage_weapons: BTreeMap<(UnitId, u8, bool), Option<UnitId>>,
+        used: BTreeMap<UnitId, SkillEntry>,
+    }
+
+    impl Pending for DualPending {
+        fn weapon(&self, u: UnitId) -> Option<UnitId> {
+            self.weapons.get(&u).copied()
+        }
+        fn weapon_in_use(&self, u: UnitId) -> Option<UnitId> {
+            self.in_use.get(&u).copied()
+        }
+        fn current_weapon(&self, u: UnitId) -> Option<UnitId> {
+            self.weapons.get(&u).copied()
+        }
+        fn item_at(&self, u: UnitId, loc: u8) -> Option<UnitId> {
+            self.items_at.get(&(u, loc)).copied()
+        }
+        fn item_is(&self, item: UnitId, itype: i32) -> bool {
+            self.item_types.get(&item) == Some(&itype)
+        }
+        fn damage_weapon(&self, u: UnitId, weapsel: u8, flag: bool) -> Option<Option<UnitId>> {
+            self.damage_weapons.get(&(u, weapsel, flag)).copied()
+        }
+        fn used_skill(&self, u: UnitId) -> Option<SkillEntry> {
+            self.used.get(&u).copied()
+        }
+    }
+
+    #[test]
+    fn offhand_attack_rolls_damage_from_offhand_weapon_stats() {
+        let fx = crate::wiring::action::tests::Fx::new();
+        let mut tables = (*fx.sim.sys.hooks.tables).clone();
+        tables.skills.skills[0].weapsel = 1;
+        let hooks = ActionHooks::new(
+            Arc::new(tables),
+            fx.sim.sys.hooks.drlg,
+            Seed::init_low(1234),
+            DualPending::default(),
+        );
+        let mut sim = ActionSim::new(crate::stats::tests::data(), fx.sim.sys.data, hooks);
+        let mut game = fx.game;
+        let room = fx.a;
+        let spawn =
+            |game: &mut Game, sim: &mut ActionSim<DualPending>, ty: UnitType, class: u32| {
+                let req = AllocRequest {
+                    ty,
+                    class,
+                    room: Some(room),
+                    add: true,
+                    fixed_guid: None,
+                    mode: 1,
+                    allied: ty == UnitType::Player,
+                };
+                sim.with(game, |g, v| {
+                    if ty != UnitType::Player {
+                        return v.allocate(g, &req, 10, 10);
+                    }
+                    let u = v.allocate_unadded(g, &req)?;
+                    v.units.get_mut(u).unwrap().mode = 1;
+                    v.add_allocated(g, u, &req, 10, 10).then_some(u)
+                })
+                .expect("allocated")
+            };
+        let barb = spawn(&mut game, &mut sim, UnitType::Player, 4);
+        let mon = spawn(&mut game, &mut sim, UnitType::Monster, 0);
+        let main_w = spawn(&mut game, &mut sim, UnitType::Item, 0);
+        let off_w = spawn(&mut game, &mut sim, UnitType::Item, 1);
+        sim.sys.stats.unit_set(&mut sim.sys.hooks, main_w, 21, 2, 0);
+        sim.sys.stats.unit_set(&mut sim.sys.hooks, main_w, 22, 2, 0);
+        sim.sys
+            .stats
+            .unit_set(&mut sim.sys.hooks, off_w, 21, 100, 0);
+        sim.sys
+            .stats
+            .unit_set(&mut sim.sys.hooks, off_w, 22, 100, 0);
+        let ml = sim.sys.stats.unit_list(main_w);
+        let ol = sim.sys.stats.unit_list(off_w);
+        sim.sys
+            .stats
+            .equip(&mut sim.sys.hooks, barb, ml, false, true);
+        sim.sys
+            .stats
+            .equip(&mut sim.sys.hooks, barb, ol, false, false);
+        assert_eq!(sim.sys.stats.unit_total(barb, 21, 0), 2);
+        sim.sys.hooks.x.weapons.insert(barb, main_w);
+        sim.sys.hooks.x.in_use.insert(barb, main_w);
+        sim.sys.hooks.x.items_at.insert((barb, 4), main_w);
+        sim.sys.hooks.x.items_at.insert((barb, 5), off_w);
+        sim.sys.hooks.x.item_types.insert(main_w, 45);
+        sim.sys.hooks.x.item_types.insert(off_w, 45);
+        sim.sys
+            .hooks
+            .x
+            .damage_weapons
+            .insert((barb, 1, false), Some(off_w));
+        sim.sys.hooks.x.used.insert(
+            barb,
+            SkillEntry {
+                skill: 0,
+                base: 1,
+                owner_guid: -1,
+                ..SkillEntry::default()
+            },
+        );
+        let mut rec = DamageRecord::default();
+        let st = sim.sys.hooks.tables.skills.clone();
+        let ct = sim.sys.hooks.tables.combat.clone();
+        sim.combat(&mut game, |w, _| {
+            damage::fill(w, &st, &ct, barb, mon, &mut rec, false, 128);
+        });
+        assert!(
+            (100 << 8..=101 << 8).contains(&rec.physical),
+            "expected off-hand physical damage 100..=101, got {}",
+            rec.physical >> 8
+        );
+        // Switching back to main hand restores main-hand stats.
+        sim.sys
+            .hooks
+            .x
+            .damage_weapons
+            .insert((barb, 1, false), Some(main_w));
+        sim.combat(&mut game, |w, _| {
+            SetupWorld::dual_wield_toggle(w, barb);
+        });
+        assert_eq!(sim.sys.stats.unit_total(barb, 21, 0), 2);
+    }
+
+    #[test]
+    fn thorns_reflects_physical_damage_with_pvp_penalty() {
+        let mut fx = crate::wiring::action::tests::Fx::new();
+        let pal = fx.spawn(UnitType::Player, 3, fx.a, 10, 10);
+        let mon = fx.spawn(UnitType::Monster, 0, fx.a, 11, 10);
+        let p2 = fx.spawn(UnitType::Player, 4, fx.a, 11, 10);
+        // Paladin has 200% thorns (stat 131); monster and player2 have 1000 life (256000).
+        fx.stats(pal, &[(6, 256_000), (7, 256_000), (131, 200)]);
+        fx.stats(mon, &[(6, 256_000), (7, 256_000)]);
+        fx.stats(p2, &[(6, 256_000), (7, 256_000)]);
+        let mut rec = DamageRecord {
+            physical: 100 << 8,
+            ..DamageRecord::default()
+        };
+        fx.sim.combat(&mut fx.game, |w, _| {
+            CombatWorld::thorns(w, mon, pal, &mut rec);
+        });
+        // Monster takes 200% of 100 = 200 life lost (51200).
+        assert_eq!(
+            fx.stat(mon, 6),
+            256_000 - (200 << 8),
+            "monster attacker must take full thorns reflection"
+        );
+        // Player attacker takes (200 + 4) / 8 = 25% of 100 = 25, then 17% PvP scaling = 1088.
+        fx.sim.combat(&mut fx.game, |w, _| {
+            CombatWorld::thorns(w, p2, pal, &mut rec);
+        });
+        assert_eq!(
+            fx.stat(p2, 6),
+            256_000 - crate::combat::pct(25 << 8, 17, 100),
+            "player attacker must take 1/8 thorns reflection with PvP scaling"
+        );
+    }
+
+    #[test]
+    fn player_count_bonus_scales_crushing_blow() {
+        let mut fx = crate::wiring::action::tests::Fx::new();
+        let got: Vec<i32> = fx.sim.combat(&mut fx.game, |w, _| {
+            (1..=9)
+                .map(|n| CombatWorld::player_count_bonus(w, n))
+                .collect()
+        });
+        assert_eq!(got, vec![0, 50, 100, 150, 200, 250, 300, 350, 350]);
+    }
+
+    #[test]
+    fn monster_damaged_hook_clears_remhit_charge_states() {
+        use std::sync::Arc;
+
+        use crate::stats::{StatLists, StateTable};
+
+        let mut fx = crate::wiring::action::tests::Fx::new();
+        let mut data = (*crate::stats::tests::data()).clone();
+        data.states = StateTable::synthetic(185, &[(134, 6)]);
+        fx.sim.sys.stats = StatLists::new(Arc::new(data));
+        let m = fx.spawn(UnitType::Monster, 0, fx.a, 10, 10);
+        let l = fx.sim.sys.stats.alloc(0, 0, 1, 0);
+        fx.sim.sys.stats.set_state(l, 134);
+        fx.sim
+            .sys
+            .stats
+            .set(&mut fx.sim.sys.hooks, l, 31, 40, 0, None);
+        fx.sim.sys.stats.attach(&mut fx.sim.sys.hooks, m, l, true);
+        fx.sim.with(&mut fx.game, |_, v| {
+            v.set_state(m, 134, true);
+            v.set_state(m, 50, true);
+        });
+        assert!(fx.sim.sys.stats.has_state(m, 134));
+        assert_eq!(fx.stat(m, 31), 40);
+
+        fx.sim
+            .combat(&mut fx.game, |w, _| CombatWorld::monster_damaged_hook(w, m));
+
+        assert!(!fx.sim.sys.stats.has_state(m, 134), "remhit state cleared");
+        assert_eq!(fx.stat(m, 31), 0, "remhit stat list detached");
+        assert!(fx.sim.sys.stats.has_state(m, 50), "non-remhit state kept");
     }
 }

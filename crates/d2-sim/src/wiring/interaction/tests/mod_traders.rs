@@ -92,7 +92,7 @@ struct Restated;
 
 impl NpcProvider for Restated {
     fn roles(&self, class: u16) -> Option<NpcRoles> {
-        Some(NpcRoles::d2rust(class))
+        Some(NpcRoles::d2gamma(class))
     }
 }
 

@@ -1,0 +1,21 @@
+scenario 2
+tick_rate 25
+# BUG-319: a click on an item the full inventory has no room for leaves it on the ground, still shown.
+name bug-319-full-inventory-pickup
+seed 1234
+end 120
+char class 4
+char level 80
+char area 0 1
+at 1 dev item uar
+at 2 dev item uar
+at 3 dev item uar
+at 4 dev item uar
+at 5 dev item uar
+at 6 dev item uar
+at 30 check ground_item(uar).label != null
+at 40 input clickunit 4 *
+# GroundItems retries PickItem (1 + PICK_RETRIES) while the item remains on the ground.
+at 100 check sent(0x16) >= 1
+at 100 check received(0x0A) == 0
+at 100 check ground_item(uar).label != null

@@ -264,7 +264,7 @@ fn walk(
             if ui["screen"] == "game" {
                 size
             } else {
-                FrameSize::D2RUST
+                FrameSize::D2GAMMA
             },
         ));
         if ui["screen"] == "exit" || ui["terminal"] == true {
@@ -386,7 +386,7 @@ fn walk(
     let mut signatures = BTreeSet::new();
     findings.retain(|v| signatures.insert(v["signature"].to_string()));
     Ok(
-        json!({"format":"explore 1","tick_rate":60,"resolution":[size.width,size.height],
+        json!({"format":"explore 1","tick_rate":d2_sim::tick::TickRate::GAME.hz(),"resolution":[size.width,size.height],
         "states":seen.len(),"screens":screens.len(),"limited":limited,"complete":limited==0,
         "findings":findings,"edges":edges,"visited":states}),
     )
@@ -776,7 +776,7 @@ pub fn main(args: &[String]) -> Result<()> {
     if offscreen && options.front {
         bail!("--offscreen captures in-game routes; run --front without it")
     }
-    let size = options.res.unwrap_or(FrameSize::D2RUST);
+    let size = options.res.unwrap_or(FrameSize::D2GAMMA);
     FrameSize::set_play(size)?;
     let dir = options
         .game_dir
@@ -929,13 +929,13 @@ fn capture_routes(options: &HostArgs, out: &std::path::Path, report: &Value) -> 
             ])
             .arg(format!(
                 "{}x{}",
-                options.res.unwrap_or(FrameSize::D2RUST).width,
-                options.res.unwrap_or(FrameSize::D2RUST).height
+                options.res.unwrap_or(FrameSize::D2GAMMA).width,
+                options.res.unwrap_or(FrameSize::D2GAMMA).height
             ))
             .arg("--save-dir")
             .arg(&folder)
-            .env("D2RUST_HOME", folder.join("user"))
-            .env("D2RUST_NO_DIALOG", "1")
+            .env("D2GAMMA_HOME", folder.join("user"))
+            .env("D2GAMMA_NO_DIALOG", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(std::fs::File::create(folder.join("stderr.log"))?);
@@ -1055,7 +1055,7 @@ mod tests {
     }
     #[test]
     fn bfs_reports_planted_unreachable_close_even_when_escape_works() {
-        let report = walk(&mut Planted { page: false }, FrameSize::D2RUST, 10, 2).unwrap();
+        let report = walk(&mut Planted { page: false }, FrameSize::D2GAMMA, 10, 2).unwrap();
         assert_eq!(report["states"], 2);
         assert!(report["findings"]
             .as_array()
@@ -1074,12 +1074,12 @@ mod tests {
                 panic!("terminal state expanded")
             }
         }
-        let report = walk(&mut Terminal, FrameSize::D2RUST, 10, 2).unwrap();
+        let report = walk(&mut Terminal, FrameSize::D2GAMMA, 10, 2).unwrap();
         assert!(report["edges"].as_array().unwrap().is_empty());
     }
     #[test]
     fn bounded_walk_does_not_claim_completion() {
-        let report = walk(&mut Planted { page: false }, FrameSize::D2RUST, 1, 2).unwrap();
+        let report = walk(&mut Planted { page: false }, FrameSize::D2GAMMA, 1, 2).unwrap();
         assert_eq!(report["complete"], false);
         assert_eq!(report["limited"], 1);
         assert_eq!(report["visited"].as_array().unwrap().len(), 1);
@@ -1129,7 +1129,7 @@ mod tests {
                 open: false,
                 esc_closes,
             };
-            let report = walk(&mut d, FrameSize::D2RUST, 10, 2).unwrap();
+            let report = walk(&mut d, FrameSize::D2GAMMA, 10, 2).unwrap();
             let escapes = report["findings"]
                 .as_array()
                 .unwrap()
@@ -1175,7 +1175,7 @@ mod tests {
                     "digest":self.value,"sent":self.sent})
             }
         }
-        let report = walk(&mut Art::default(), FrameSize::D2RUST, 10, 2).unwrap();
+        let report = walk(&mut Art::default(), FrameSize::D2GAMMA, 10, 2).unwrap();
         let quiet: Vec<_> = report["findings"]
             .as_array()
             .unwrap()
@@ -1233,7 +1233,7 @@ mod tests {
                     "digest":self.on || self.pointing})
             }
         }
-        let report = walk(&mut Globe::default(), FrameSize::D2RUST, 10, 2).unwrap();
+        let report = walk(&mut Globe::default(), FrameSize::D2GAMMA, 10, 2).unwrap();
         let quiet: Vec<_> = report["findings"]
             .as_array()
             .unwrap()
@@ -1254,7 +1254,7 @@ mod tests {
                 .count(),
             2
         );
-        let rules: Vec<_> = layout(&ui, FrameSize::D2RUST)
+        let rules: Vec<_> = layout(&ui, FrameSize::D2GAMMA)
             .into_iter()
             .map(|v| v["rule"].as_str().unwrap().to_owned())
             .collect();

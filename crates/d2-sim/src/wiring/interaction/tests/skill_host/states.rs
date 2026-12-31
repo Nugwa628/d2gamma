@@ -166,7 +166,7 @@ fn a_mod_removed_list_reaches_the_mod_when_cleared_and_when_it_expires() {
 }
 
 #[test]
-fn a_default_removed_list_keeps_d2rusts_callback_under_a_mod() {
+fn a_default_removed_list_keeps_d2gammas_callback_under_a_mod() {
     let (mut fx, p) = fixture();
     let pr = install(&mut fx, |w, u, _, _| {
         let s = StateSpec {

@@ -1,6 +1,6 @@
 //! The player's table set for `game_items.rs` and `game_treasure.rs`:
 //! the `.bin` set of the install in `D2_GAME_DIR`, loaded and fixed up
-//! through D2RUST (`d2_data::bin::load`, `d2_data::fixup::apply`,
+//! through D2Gamma (`d2_data::bin::load`, `d2_data::fixup::apply`,
 //! as `d2-data`'s `fixups_on_live_set`). Tests only: the sim never reads
 //! files.
 

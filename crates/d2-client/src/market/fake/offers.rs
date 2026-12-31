@@ -1,4 +1,4 @@
-// D2RUST's own: the fake market's offers, Deliveries and claims.
+// D2Gamma's own: the fake market's offers, Deliveries and claims.
 //! The trading side of [`super::FakeSource`], with the contract's rules
 //! (`docs/plans/server/market-contract.md` 3, 3.3 and 5): offers are paid
 //! into escrow from the account's stash and checked against it; the seller
@@ -10,7 +10,7 @@
 //! listings and offers, and the state is pushed when its counts change.
 //!
 //! The asker's character is [`ME`]; its own listings ([`Trade::own`]) are
-//! not in the search. Everything is made up in D2RUST's own words; game
+//! not in the search. Everything is made up in D2Gamma's own words; game
 //! data, when there is some, names the base items and the runes.
 
 use crate::market::source::{

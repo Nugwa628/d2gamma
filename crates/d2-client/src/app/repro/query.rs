@@ -25,8 +25,13 @@
 //! | `ui.open(NAME)` | whether a UI state is open ([`UI_NAMES`] or a number) |
 //! | `sent(ID)`, `received(ID)` | how many C→S / S→C messages of that id |
 //! | `hud.NAME` | a HUD number ([`HUD_NAMES`]) |
+//! | `saved.NAME`, `saved.quest(SLOT, BIT)` | the character's file on disk ([`SAVED_NAMES`]) |
 //! | `server.PATH`, `client.PATH` | any field of the snapshot or the client view, by path |
 //! | `anim_rate(TYPE, CLASS, MODE).FIELD` | how fast the first such unit's animation was drawn in MODE (`*`: its mode now) ([`ANIM_FIELDS`]) |
+//! | `client_missile(CLASS).FIELD` | the first live client missile of that class (`*`: any) ([`CLIENT_MISSILE_FIELDS`]) |
+//! | `client_missiles(CLASS)` | how many live client missiles match (`*`: any) |
+//! | `overlay(ID)`, `overlay(TYPE, ID)` | how many active overlays match (`*`: any) |
+//! | `sound(ID)` | how many times sound `ID` (`*`: any) was requested |
 //!
 //! A check is `NAME`, `NAME OP VALUE` or `NAME changes`:
 //!
@@ -109,6 +114,21 @@ pub const GROUND_FIELDS: &[(&str, &str, &str)] = &[
     ("y", "y", "sub-tile y"),
 ];
 
+/// The fields of `client_missile(CLASS).*`, read from the client view's `missiles` list.
+pub const CLIENT_MISSILE_FIELDS: &[(&str, &str, &str)] = &[
+    ("guid", "g", "client missile GUID"),
+    ("class", "class", "missiles.txt row"),
+    ("pos", "pos", "sub-tile position [x, y]"),
+    ("x", "x", "sub-tile x"),
+    ("y", "y", "sub-tile y"),
+    ("dir", "dir", "direction (0..63)"),
+    ("skill", "skill", "skill id"),
+    ("owner", "owner", "owner GUID"),
+    ("frame", "frame", "animation frame"),
+    ("current", "current", "frames remaining"),
+    ("flat", "flat", "whether drawn flat in the shadow pass"),
+];
+
 /// The fields of `anim_rate(TYPE, CLASS, MODE).*`: the unit's latest
 /// stretch in that mode as the world view drew it
 /// (`world_view::anim_clock`), against the server's speed for the unit.
@@ -122,9 +142,9 @@ pub const ANIM_FIELDS: &[(&str, &str)] = &[
 ];
 
 /// Ticks a drawn stretch needs before `anim_rate(..).fps` reads (a third
-/// of a second at 60 Hz, shorter than an attack): a frame more or less then
-/// moves the usual rates by about a tenth.
-pub const ANIM_MIN_TICKS: u64 = 20;
+/// of a second, shorter than an attack): a frame more or less then moves
+/// the usual rates by about a tenth.
+pub const ANIM_MIN_TICKS: u64 = d2_sim::tick::TickRate::GAME.hz() as u64 / 3;
 
 /// The rate the game's speed tables are written in: speeds are 1/256
 /// frames per base tick of 25 Hz.
@@ -141,6 +161,12 @@ pub const HUD_NAMES: &[(&str, &str)] = &[
     ("gold", "gold carried"),
     ("level", "character level"),
     ("exp", "experience"),
+];
+
+/// The `saved.*` names, read from the character's file on disk.
+pub const SAVED_NAMES: &[(&str, &str)] = &[
+    ("progression", "the acts completed across the difficulties"),
+    ("difficulties", "how many difficulties the front end offers"),
 ];
 
 /// The fields of `superunique(ROW)`: the client's `superuniques` list.
@@ -289,7 +315,17 @@ enum Kind {
     /// The unit of a type and class nearest the local player: a unit field,
     /// or (`Err`) a field of [`NEAR_FIELDS`].
     Near(u64, Option<u64>, Result<Read, &'static str>),
-    /// A path in the reply: the top key (`snap`, `client`, `hud`), then
+    /// A quest flag bit in the save file: slot and bit.
+    SavedQuest(u8, u8),
+    /// The first live client missile of a class (`None`: any) and a field key.
+    ClientMissile(Option<u64>, &'static str),
+    /// Count of live client missiles of a class (`None`: any).
+    ClientMissiles(Option<u64>),
+    /// Count of active overlays matching an optional unit type and optional overlay id.
+    Overlay(Option<u64>, Option<u64>),
+    /// Cumulative requested count for a sound id (`None`: total across all ids).
+    Sound(Option<u64>),
+    /// A path in the reply: the top key (`snap`, `client`, `hud`, `saved`), then
     /// keys or list indices.
     Path(&'static str, Vec<String>),
 }
@@ -359,20 +395,30 @@ fn unit_field(f: &str) -> Result<Read, String> {
         })
 }
 
+fn unit_type_arg(ty: &str) -> Result<u64, String> {
+    UNIT_TYPES
+        .iter()
+        .find(|(n, _)| *n == ty)
+        .map(|(_, t)| *t)
+        .or_else(|| number(ty).filter(|t| *t <= 5))
+        .ok_or_else(|| format!("unit type `{ty}`: player, monster, object, missile, item, tile"))
+}
+
+fn opt_number_arg(arg: &str, what: &str) -> Result<Option<u64>, String> {
+    match arg {
+        "*" => Ok(None),
+        c => Ok(Some(
+            number(c).ok_or_else(|| format!("{what} `{c}`: a number or `*`"))?,
+        )),
+    }
+}
+
 fn unit_args(args: &[&str]) -> Result<(u64, Option<u64>), String> {
     let [ty, class] = args else {
         return Err("`unit(TYPE, CLASS)`: two arguments".into());
     };
-    let ty = UNIT_TYPES
-        .iter()
-        .find(|(n, _)| n == ty)
-        .map(|(_, t)| *t)
-        .or_else(|| number(ty).filter(|t| *t <= 5))
-        .ok_or_else(|| format!("unit type `{ty}`: player, monster, object, missile, item, tile"))?;
-    let class = match *class {
-        "*" => None,
-        c => Some(number(c).ok_or_else(|| format!("unit class `{c}`: a number or `*`"))?),
-    };
+    let ty = unit_type_arg(ty)?;
+    let class = opt_number_arg(class, "unit class")?;
     Ok((ty, class))
 }
 
@@ -513,6 +559,64 @@ pub fn parse_name(s: &str) -> Result<Name, String> {
             })?;
             Kind::Path("hud", vec![(*n).to_owned()])
         }
+        ("saved", true) => match rest.first().map(|s| call(s)).transpose()? {
+            Some(("quest", args)) if rest.len() == 1 => {
+                let [slot, bit] = args[..] else {
+                    return Err(format!("`{text}`: `saved.quest(SLOT, BIT)`"));
+                };
+                Kind::SavedQuest(byte(slot, "quest slot")?, byte(bit, "quest bit")?)
+            }
+            _ => {
+                let f = field("saved")?;
+                let (n, _) = SAVED_NAMES.iter().find(|(n, _)| *n == f).ok_or_else(|| {
+                    let all: Vec<&str> = SAVED_NAMES.iter().map(|(n, _)| *n).collect();
+                    format!(
+                        "unknown saved name `{f}`: quest(SLOT, BIT), {}",
+                        all.join(", ")
+                    )
+                })?;
+                Kind::Path("saved", vec![(*n).to_owned()])
+            }
+        },
+        ("client_missile", false) => {
+            let [class] = args.as_slice() else {
+                return Err("`client_missile(CLASS)`: one missile class or `*`".into());
+            };
+            let class = opt_number_arg(class, "missile class")?;
+            let f = field("client_missile(CLASS)")?;
+            let key = CLIENT_MISSILE_FIELDS
+                .iter()
+                .find(|(n, _, _)| *n == f)
+                .map(|(_, k, _)| *k)
+                .ok_or_else(|| {
+                    let all: Vec<&str> = CLIENT_MISSILE_FIELDS.iter().map(|(n, _, _)| *n).collect();
+                    format!("unknown client_missile field `{f}`: {}", all.join(", "))
+                })?;
+            Kind::ClientMissile(class, key)
+        }
+        ("client_missiles", false) if rest.is_empty() => {
+            let [class] = args.as_slice() else {
+                return Err("`client_missiles(CLASS)`: one missile class or `*`".into());
+            };
+            Kind::ClientMissiles(opt_number_arg(class, "missile class")?)
+        }
+        ("overlay", false) if rest.is_empty() => match args.as_slice() {
+            [id] => Kind::Overlay(None, opt_number_arg(id, "overlay id")?),
+            [ty, id] => {
+                let ty = match *ty {
+                    "*" => None,
+                    t => Some(unit_type_arg(t)?),
+                };
+                Kind::Overlay(ty, opt_number_arg(id, "overlay id")?)
+            }
+            _ => return Err("`overlay(ID)` or `overlay(TYPE, ID)`".into()),
+        },
+        ("sound", false) if rest.is_empty() => {
+            let [id] = args.as_slice() else {
+                return Err("`sound(ID)`: one sound id or `*`".into());
+            };
+            Kind::Sound(opt_number_arg(id, "sound id")?)
+        }
         ("server", true) | ("client", true) if !rest.is_empty() => Kind::Path(
             if head == "server" { "snap" } else { "client" },
             rest.iter().map(|s| (*s).to_owned()).collect(),
@@ -521,7 +625,8 @@ pub fn parse_name(s: &str) -> Result<Name, String> {
             return Err(format!(
                 "unknown name `{text}`: player.F, unit(T, C).F, count(T, C), \
                  superunique(ROW).F, near(T, C).F, ground_item(CODE).F, ui.open(N), sent(ID), \
-                 received(ID), hud.N, anim_rate(T, C, MODE).F, server.PATH or client.PATH"
+                 received(ID), hud.N, anim_rate(T, C, MODE).F, client_missile(C).F, \
+                 client_missiles(C), overlay([T, ]ID), sound(ID), saved.N, server.PATH or client.PATH"
             ))
         }
     };
@@ -691,6 +796,11 @@ fn count_of(map: &Value, id: u8) -> Value {
 }
 
 impl Name {
+    /// Whether the name reads the save file.
+    pub fn reads_save(&self) -> bool {
+        matches!(self.kind, Kind::SavedQuest(..) | Kind::Path("saved", _))
+    }
+
     /// The name's value in one `state` reply (`null` when it reads
     /// nothing).
     pub fn eval(&self, state: &Value) -> Value {
@@ -744,10 +854,54 @@ impl Name {
             Kind::Quest(slot, bit) => {
                 json!(quest_word(state, *slot).is_some_and(|w| w & (1 << u16::from(*bit & 15)) != 0))
             }
+            Kind::SavedQuest(slot, bit) => state["saved"]["quests"][usize::from(*slot)]
+                .as_u64()
+                .map_or(Value::Null, |w| json!(w & (1 << (bit & 15)) != 0)),
             Kind::QuestWord(slot) => json!(quest_word(state, *slot).unwrap_or(0)),
             Kind::Sent(id) => count_of(&state["client"]["sent"], *id),
             Kind::AnimRate(ty, class, mode, field) => anim_rate(state, *ty, *class, *mode, field),
             Kind::Received(id) => count_of(&state["client"]["received"], *id),
+            Kind::ClientMissile(class, key) => state["client"]["missiles"]
+                .as_array()
+                .and_then(|ms| {
+                    ms.iter()
+                        .find(|m| class.is_none_or(|c| m["class"].as_u64() == Some(c)))
+                })
+                .map_or(Value::Null, |m| {
+                    if *key == "pos" {
+                        match (m.get("x"), m.get("y")) {
+                            (Some(x), Some(y)) => json!([x, y]),
+                            _ => Value::Null,
+                        }
+                    } else {
+                        m.get(*key).cloned().unwrap_or(Value::Null)
+                    }
+                }),
+            Kind::ClientMissiles(class) => {
+                json!(state["client"]["missiles"].as_array().map_or(0, |ms| ms
+                    .iter()
+                    .filter(|m| class.is_none_or(|c| m["class"].as_u64() == Some(c)))
+                    .count()))
+            }
+            Kind::Overlay(ty, id) => {
+                json!(state["client"]["overlays"].as_array().map_or(0, |os| os
+                    .iter()
+                    .filter(|o| {
+                        ty.is_none_or(|t| o["unit_type"].as_u64() == Some(t))
+                            && id.is_none_or(|i| o["id"].as_u64() == Some(i))
+                    })
+                    .count()))
+            }
+            Kind::Sound(id) => match state["client"]["sounds"].as_object() {
+                Some(map) => match id {
+                    Some(id) => json!(map
+                        .get(&id.to_string())
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0)),
+                    None => json!(map.values().filter_map(Value::as_u64).sum::<u64>()),
+                },
+                None => json!(0),
+            },
             Kind::Path(top, path) => path
                 .iter()
                 .try_fold(&state[*top], |v, k| step(v, k))
@@ -993,10 +1147,25 @@ mod tests {
                 ],
                 "anim": [{"t": 1, "g": 7, "class": 19, "mode": 2, "frame": 3, "frames": 8, "modes": {
                     "2": {"frames": 8, "ticks": 60, "advances": 25, "fps": 25.0},
-                    "1": {"frames": 8, "ticks": 10, "advances": 4, "fps": 24.0},
+                    "1": {"frames": 8, "ticks": 5, "advances": 4, "fps": 24.0},
                 }}],
+                "missiles": [
+                    {"g": 51, "class": 148, "x": 5125, "y": 3402, "dir": 8, "skill": 57,
+                     "owner": 1, "owner_type": 0, "frame": 2, "current": 15, "flat": false},
+                    {"g": 52, "class": 148, "x": 5126, "y": 3403, "dir": 16, "skill": 57,
+                     "owner": 1, "owner_type": 0, "frame": 1, "current": 14, "flat": true},
+                    {"g": 53, "class": 63, "x": 5130, "y": 3404, "dir": 0, "skill": 47,
+                     "owner": 7, "owner_type": 1, "frame": 0, "current": 10, "flat": false},
+                ],
+                "overlays": [
+                    {"id": 65, "unit_type": 0, "unit": 1, "kind": 3, "frame": 2},
+                    {"id": 65, "unit_type": 1, "unit": 7, "kind": 2, "frame": 0},
+                    {"id": 91, "unit_type": 1, "unit": 7, "kind": 8, "frame": 1},
+                ],
+                "sounds": {"1834": 3, "42": 1},
             },
             "hud": {"life": 146, "life_max": 146, "mana": 50},
+            "saved": {"progression": 5, "difficulties": 2, "quests": [0, 0x401]},
         })
     }
 
@@ -1065,7 +1234,7 @@ mod tests {
         // Too short a stretch reads no rate; the server unit is walking,
         // so there is no speed for neutral either.
         assert_eq!(eval("anim_rate(monster, 19, neutral).fps"), Value::Null);
-        assert_eq!(eval("anim_rate(monster, 19, neutral).ticks"), json!(10));
+        assert_eq!(eval("anim_rate(monster, 19, neutral).ticks"), json!(5));
         assert_eq!(eval("anim_rate(monster, 19, neutral).ratio"), Value::Null);
         assert_eq!(eval("anim_rate(monster, 20, walk).fps"), Value::Null);
         assert_eq!(eval("anim_rate(player, *, walk).fps"), Value::Null);
@@ -1113,6 +1282,18 @@ mod tests {
         assert_eq!(eval("hud.life"), json!(146));
         assert_eq!(eval("hud.stamina"), Value::Null);
         assert_eq!(eval("client.player.pos.0"), json!(5121));
+    }
+
+    #[test]
+    fn saved_names_read_the_file() {
+        assert_eq!(eval("saved.progression"), json!(5));
+        assert_eq!(eval("saved.difficulties"), json!(2));
+        assert_eq!(eval("saved.quest(1, 10)"), json!(true));
+        assert_eq!(eval("saved.quest(1, 9)"), json!(false));
+        let name = parse_name("saved.quest(1, 0)").unwrap();
+        assert!(name.reads_save() && !parse_name("quest(1, 0)").unwrap().reads_save());
+        assert_eq!(name.eval(&json!({"saved": null})), Value::Null);
+        assert!(parse_name("saved.gold").is_err());
     }
 
     #[test]
@@ -1190,6 +1371,44 @@ mod tests {
         assert!(!c.eval(&now, Some(&prev)).0);
         prev["snap"]["units"][1]["fr"] = json!(256);
         assert_eq!(c.eval(&now, Some(&prev)), (true, json!(2)));
+    }
+
+    #[test]
+    fn client_effect_names_read_missiles_overlays_and_sounds() {
+        assert_eq!(eval("client_missiles(*)"), json!(3));
+        assert_eq!(eval("client_missiles(148)"), json!(2));
+        assert_eq!(eval("client_missiles(0x3F)"), json!(1));
+        assert_eq!(eval("client_missiles(999)"), json!(0));
+        assert_eq!(eval("client_missile(148).guid"), json!(51));
+        assert_eq!(eval("client_missile(148).pos"), json!([5125, 3402]));
+        assert_eq!(eval("client_missile(148).skill"), json!(57));
+        assert_eq!(eval("client_missile(148).owner"), json!(1));
+        assert_eq!(eval("client_missile(148).flat"), json!(false));
+        assert_eq!(eval("client_missile(*).class"), json!(148));
+        assert_eq!(eval("client_missile(999).guid"), Value::Null);
+        assert_eq!(eval("overlay(*)"), json!(3));
+        assert_eq!(eval("overlay(65)"), json!(2));
+        assert_eq!(eval("overlay(player, 65)"), json!(1));
+        assert_eq!(eval("overlay(monster, 65)"), json!(1));
+        assert_eq!(eval("overlay(monster, *)"), json!(2));
+        assert_eq!(eval("overlay(*, 91)"), json!(1));
+        assert_eq!(eval("overlay(object, 65)"), json!(0));
+        assert_eq!(eval("sound(1834)"), json!(3));
+        assert_eq!(eval("sound(0x2A)"), json!(1));
+        assert_eq!(eval("sound(9999)"), json!(0));
+        assert_eq!(eval("sound(*)"), json!(4));
+        for bad in [
+            "client_missile(148)",
+            "client_missile(148).nope",
+            "client_missiles(148).guid",
+            "client_missiles(bad)",
+            "overlay(1, 2, 3)",
+            "overlay(ghost, 65)",
+            "sound(bad)",
+            "sound(1, 2)",
+        ] {
+            assert!(parse_name(bad).is_err(), "{bad:?} parsed");
+        }
     }
 
     #[test]

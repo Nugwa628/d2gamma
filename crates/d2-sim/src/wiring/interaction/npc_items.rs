@@ -5,10 +5,6 @@
 //! call sees it (the pattern of
 //! [`crate::wiring::economy::QuestInventory`]); [`NpcInv`] is it on an
 //! [`InvDesk`]. Without one the desk keeps answering from the rest.
-//!
-//! D2RUST's own, unverified: `put_back` leaves the refused item on the
-//! cursor (the put-back routine is not settled);
-//! `nameable` is never set.
 
 use super::Desk;
 use crate::items::inventory::InvTables;
@@ -39,6 +35,14 @@ pub trait NpcInventory<H> {
     /// Places `item` in the player's backpack at a free spot; false when
     /// there is none.
     fn place(&mut self, econ: &mut Economy<'_, H>, player: UnitId, item: UnitId) -> bool;
+    /// Duplicates `item` (with socketed fillers) into a new unlinked item unit.
+    fn duplicate(&mut self, econ: &mut Economy<'_, H>, item: UnitId) -> Option<UnitId>;
+    /// Drops `item` on the ground near `player`.
+    fn drop_near(&mut self, econ: &mut Economy<'_, H>, player: UnitId, item: UnitId) -> bool;
+    /// Drops `item` from `player`'s cursor onto the ground near `player`.
+    fn drop_cursor(&mut self, econ: &mut Economy<'_, H>, player: UnitId, item: UnitId) -> bool;
+    /// Frees an item removed from the player's cursor.
+    fn free_item(&mut self, econ: &mut Economy<'_, H>, item: UnitId);
     /// Places a store item in the NPC's grid; false when its page has no
     /// room.
     fn store_place(&mut self, econ: &mut Economy<'_, H>, npc: UnitId, item: UnitId) -> bool;
@@ -108,6 +112,18 @@ impl<H: LifecycleHooks, R: InvRest + ?Sized> NpcInventory<H> for NpcInv<'_, R> {
             true,
         )
     }
+    fn duplicate(&mut self, econ: &mut Economy<'_, H>, item: UnitId) -> Option<UnitId> {
+        InvDesk::new(econ, self.tables, self.state, self.rest).copy_of(item, true)
+    }
+    fn drop_near(&mut self, econ: &mut Economy<'_, H>, player: UnitId, item: UnitId) -> bool {
+        InvDesk::new(econ, self.tables, self.state, self.rest).drop_item_near(player, item)
+    }
+    fn drop_cursor(&mut self, econ: &mut Economy<'_, H>, player: UnitId, item: UnitId) -> bool {
+        InvDesk::new(econ, self.tables, self.state, self.rest).drop_cursor_near(player, item)
+    }
+    fn free_item(&mut self, econ: &mut Economy<'_, H>, item: UnitId) {
+        InvDesk::new(econ, self.tables, self.state, self.rest).free(item);
+    }
 }
 
 impl<H: LifecycleHooks, R> Desk<'_, '_, H, R> {
@@ -118,6 +134,9 @@ impl<H: LifecycleHooks, R> Desk<'_, '_, H, R> {
         let t = self.econ.tables;
         let rec = t.item(i.record)?;
         let ty = t.itemtype(rec.type_);
+        let mut probe = crate::items::Item::new(i.record, i.format, super::NoStats);
+        probe.ilvl = i.ilvl;
+        let max_sockets = crate::items::create::max_sockets(t, &probe) as u32;
         Some(ItemFacts {
             gold: rec.type_ == crate::items::ty::GOLD as i16,
             flags: i.flags,
@@ -129,9 +148,9 @@ impl<H: LifecycleHooks, R> Desk<'_, '_, H, R> {
             has_socketed: self.inv.as_ref().is_some_and(|v| v.has_fillers(item)),
             quality: i.quality,
             item_type: rec.type_.max(0) as u16,
-            max_sockets: 0,
+            max_sockets,
             stat194: self.econ.stats.unit_total(item, 194, 0),
-            nameable: false,
+            nameable: rec.nameable != 0,
             ethereal: i.flags & flag::ETHEREAL != 0,
         })
     }

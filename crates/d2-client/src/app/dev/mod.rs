@@ -1,4 +1,4 @@
-// D2RUST's own: dev tools.
+// D2Gamma's own: dev tools.
 //! In-game developer tools for playtests: when they are on, the
 //! name catalog, and the install of the server end ([`server`]) and the
 //! overlay ([`overlay`]). Only `play::run` (the interactive window)
@@ -21,9 +21,9 @@ use server::{DevCatalog, DevChannel, DevQueue, DevServer};
 
 /// The environment variable that turns the tools off (`0`, `off`,
 /// `false`).
-pub const ENV: &str = "D2RUST_DEV";
+pub const ENV: &str = "D2GAMMA_DEV";
 
-/// Whether `D2RUST_DEV`'s value turns the tools off.
+/// Whether `D2GAMMA_DEV`'s value turns the tools off.
 pub fn env_off(value: Option<&str>) -> bool {
     value.is_some_and(|v| {
         let v = v.trim();
@@ -31,7 +31,7 @@ pub fn env_off(value: Option<&str>) -> bool {
     })
 }
 
-/// On unless `--no-dev`, `D2RUST_DEV` off, or a check run.
+/// On unless `--no-dev`, `D2GAMMA_DEV` off, or a check run.
 pub fn enabled(no_dev_flag: bool, env: Option<&str>, check_run: bool) -> bool {
     !no_dev_flag && !env_off(env) && !check_run
 }

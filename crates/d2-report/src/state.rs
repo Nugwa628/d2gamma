@@ -13,7 +13,7 @@
 use crate::{FileKind, ReportError, MAX_STATE_BYTES};
 
 /// The dump's first line: its layout and version.
-pub const STATE_HEADER: &str = "d2rust-state 1";
+pub const STATE_HEADER: &str = "d2gamma-state 1";
 /// Lines after the header.
 pub const MAX_STATE_LINES: usize = 64;
 /// Characters per line.

@@ -8,7 +8,7 @@
 //!
 //! Scripts click the topic box by id (`npc.topic(N)`, listed by
 //! [`NpcMenuUi`]) and skip the dialog with `dialog.skip`.
-// D2RUST's own choices:
+// D2Gamma's own choices:
 // - the topic captions and the intro table with its text records come
 //   from `tables/ui/npc-talk-*.tsv` (`messages::npc_facts`); "gossip"
 //   plays the record the gossip index picks with a seed copied from the
@@ -32,8 +32,7 @@
 //   speech is not waited for (no speech playback yet);
 // - the imbue dialog opens from the menu's Imbue row: ui 8 goes off first
 //   (ui 8 refuses 0x0E), the cursor item stays on the model's cursor
-//   while placed, the NPC accept check is the server's, and the placed
-//   item is not drawn.
+//   while placed, and the NPC accept check is the server's.
 
 use d2_sim::rng::Seed;
 
@@ -64,7 +63,7 @@ use crate::ui::panels::npc::{
     msg_chat_end, msg_quest, next_message, talk_end, TalkEnd, PLAYED_MAX,
 };
 use crate::ui::panels::PanelOutput;
-use crate::ui::states::id;
+use crate::ui::states::{id, UiStateError};
 use crate::ui::text::TextOpts;
 use crate::ui::ui_ids::UiElement;
 use crate::ui::PointerButton;
@@ -94,12 +93,10 @@ pub struct TalkState {
     /// The intro table, loaded from the facts at the
     /// first use.
     intro: Option<IntroTable>,
-    /// The local unit seed copied at the first gossip (D2RUST's own).
+    /// The local unit seed copied at the first gossip (D2Gamma's own).
     seed: Option<Seed>,
-    /// 0x28's dialog branch B2 asked for the dialog line `m` of the NPC
-    /// `guid`; opened
-    /// at the next poll (it needs the strings).
-    pub pending_open: Option<(u32, u16)>,
+    /// The dialog text a message asked for, opened at the next poll.
+    pub pending_open: Option<DialogOpen>,
     /// The menu the B2 dialog's end callback opens: NPC
     /// guid, class, level, unidentified count.
     pub menu_after: Option<(u32, u32, i32, u32)>,
@@ -140,6 +137,13 @@ impl TalkState {
             self.dialog.x = (screen.w - crate::ui::messages::dialog::PANEL_W) / 2;
             self.dialog.y = 12;
         }
+    }
+
+    /// The held item lies in the item-socket dialog, not on the cursor.
+    pub(super) fn item_placed(&self) -> bool {
+        self.socket
+            .as_ref()
+            .is_some_and(|d| matches!(d.step, Step::Placed | Step::Waiting))
     }
 
     /// The intro table, loaded from the facts on first use.
@@ -581,7 +585,7 @@ impl NpcMenuState {
 
     /// What the B2 dialog's end callback returns: 1 when it plays
     /// the next line or rebuilds the menu. `skip` is EDX, `mouse` the stack
-    /// argument. The topic talk's callback is D2RUST's own (module doc) and
+    /// argument. The topic talk's callback is D2Gamma's own (module doc) and
     /// returns 0. The B2 line is the greeting before the menu, so its end
     /// rebuilds the menu for every class: the classes whose talk-topic end
     /// ends the interaction keep that rule for the topic, not the greeting.
@@ -646,7 +650,10 @@ impl NpcMenuState {
         if next != 0xFFFF && present {
             // Right after this step
             // ([`Self::open_pending`]).
-            self.talk.pending_open = Some((guid, next));
+            self.talk.pending_open = Some(DialogOpen::Npc {
+                unit: Some(guid),
+                id: u32::from(next),
+            });
             if self.talk.played.len() < PLAYED_MAX {
                 self.talk.played.push(next);
             }
@@ -669,8 +676,7 @@ impl NpcMenuState {
         }
     }
 
-    /// Opens the dialog line asked for (`pending_open`): B2's first line
-    /// and each next line of the B2 chain, with the end callback.
+    /// Opens the text in `pending_open`; only an NPC's line has the end callback.
     pub(super) fn open_pending(
         &mut self,
         strings: &dyn StringLookup,
@@ -678,24 +684,17 @@ impl NpcMenuState {
         sy: i32,
         world: &ClientWorld,
     ) -> Vec<PanelOutput> {
-        let Some((guid, m)) = self.talk.pending_open.take() else {
+        let Some(open) = self.talk.pending_open.take() else {
             return Vec::new();
         };
-        let text = strings_of(strings)(m);
+        let (DialogOpen::Npc { id, .. } | DialogOpen::Quest { id, .. }) = open;
+        let text = strings_of(strings)(id as u16);
+        let of_npc = matches!(open, DialogOpen::Npc { .. });
+        if of_npc || self.talk.dialog.panel.is_none() {
+            self.talk.dialog.end_callback = of_npc;
+        }
         let (w, h) = self.screen;
-        let fx = self.talk.dialog.open(
-            DialogOpen::Npc {
-                unit: Some(guid),
-                id: u32::from(m),
-            },
-            &text,
-            w,
-            h,
-            sx,
-            sy,
-            now(world),
-        );
-        self.talk.dialog.end_callback = true;
+        let fx = self.talk.dialog.open(open, &text, w, h, sx, sy, now(world));
         self.dialog_effects(fx, world)
     }
 }
@@ -773,17 +772,38 @@ impl OriginalUi {
         self.npcm.borrow_mut().talk.list = list;
     }
 
-    /// A delivered S→C 0x58 (the item-socket result): codes other than 0 reach the open
-    /// dialog; its effects leave at the next poll.
-    pub(super) fn imbue_output(&mut self, o: &crate::bridge::output::Output) {
+    /// S→C 0x58 code 0: the window an object's item goes into.
+    fn open_object_socket(&mut self, object: u32, world: &ClientWorld) -> Result<(), UiStateError> {
+        self.close_all(false)?;
+        self.set_ui(u32::from(UI_SOCKET), 0, false)?;
+        let accepted = self.is_open(UI_SOCKET);
+        let player = world.local().map(|u| u.key.guid);
+        let now = self.shared.borrow().ui_ms32(world.frames);
+        let mut d = SocketDialog::new();
+        let fx = d.open(Mode::Object, object, (0, 0), player, accepted, now);
+        let mut st = self.npcm.borrow_mut();
+        st.talk.socket = accepted.then_some(d);
+        st.push_pending(socket_effects(fx, 0));
+        Ok(())
+    }
+
+    /// S→C 0x58: code 0 opens the window for an object, the others reach the open dialog.
+    pub(super) fn imbue_output(
+        &mut self,
+        o: &crate::bridge::output::Output,
+        world: &ClientWorld,
+    ) -> Result<(), UiStateError> {
         let crate::bridge::output::Output::OpenUi {
             guid: msg_guid,
             code,
             arg,
         } = *o
         else {
-            return;
+            return Ok(());
         };
+        if code == 0 {
+            return self.open_object_socket(msg_guid, world);
+        }
         let mut st = self.npcm.borrow_mut();
         let Some(d) = st.talk.socket.as_mut() else {
             // Codes 6 and 7 run the socket dialog's close (nothing
@@ -796,7 +816,7 @@ impl OriginalUi {
                 let out = socket_effects(vec![SocketEffect::EndInteractionFull], npc);
                 st.push_pending(out);
             }
-            return;
+            return Ok(());
         };
         let guid = d.npc_guid;
         let fx = d.code(code, u32::from(arg));
@@ -810,6 +830,7 @@ impl OriginalUi {
             st.talk.socket = None;
         }
         st.push_pending(out);
+        Ok(())
     }
 
     /// Places `guid` in the open item-socket dialog (headless-test seam:
@@ -963,6 +984,9 @@ impl Panel for SocketUi {
         let out = &mut out;
         let m = Measure(sh.fonts.as_ref());
         let strings = strings_of(ctx.strings);
+        let item_size = items::cursor_item(ctx.world)
+            .and_then(|it| sh.items.cursor_graphic_size(&sh.tables.files, &it))
+            .map(|(w, h)| (w as i32, h as i32));
         let frame = {
             let mut st = self.st.borrow_mut();
             let Some(d) = st.talk.socket.as_mut() else {
@@ -973,7 +997,7 @@ impl Panel for SocketUi {
                 h: sh.config.screen.h,
                 mouse: (sh.mouse.x - ox, sh.mouse.y),
                 player_dead_or_absent: ctx.world.local().is_none_or(|u| u.is_dead()),
-                item_size: None,
+                item_size,
                 strings: &strings,
             };
             d.draw(&env, &m)
@@ -1014,10 +1038,36 @@ impl Panel for SocketUi {
                     opts: TextOpts::default(),
                     clip,
                 })),
-                // The placed item's cel (module doc: not drawn).
-                SocketDraw::Item { .. } => {}
+                SocketDraw::Item { x, y } => {
+                    let (w, h) = item_size.expect("the dialog places only a sized item");
+                    let centre = Point::new(x + w / 2, y + h / 2);
+                    sh.items
+                        .draw_cursor(ctx.world, &sh.tables.files, (29, 29), centre, out);
+                }
             }
         }
+    }
+
+    /// The item's place and the two buttons, while the dialog takes clicks.
+    fn ui_elements(&self, _: &UiCtx) -> Vec<UiElement> {
+        let st = self.st.borrow();
+        let step = st.talk.socket.as_ref().map(|d| d.step);
+        if !matches!(step, Some(Step::Open | Step::Placed)) {
+            return Vec::new();
+        }
+        let ox = self.sh.borrow().config.screen.frame_left();
+        let (l, t, r, b) = SocketDialog::ITEM_AREA;
+        let place = Rect::new(l + ox, t, (r - l) as u16, (b - t) as u16);
+        let button = |i: usize| {
+            let r = SocketDialog::hit_rect(i);
+            Rect::new(r.l + ox, r.t, (r.r - r.l) as u16, (r.b - r.t) as u16)
+        };
+        vec![
+            UiElement::new("socket.item", place),
+            UiElement::new("socket.ok", button(0))
+                .idle_if(step == Some(Step::Open), "no item is placed"),
+            UiElement::new("socket.close", button(1)),
+        ]
     }
 
     fn hit(&self, p: Point) -> Option<WidgetId> {
@@ -1062,6 +1112,15 @@ impl Panel for SocketUi {
                 d.left_up((at.x, at.y), player, &strings, &m)
             }
             UiEvent::Press { .. } | UiEvent::Release { .. } => Vec::new(),
+            UiEvent::Action(a)
+                if [Action::GameMenu, Action::ClearScreen]
+                    .iter()
+                    .any(|k| a == ActionId(k.index() as u16)) =>
+            {
+                let mut st = self.st.borrow_mut();
+                let d = st.talk.socket.as_mut().expect("checked above");
+                d.esc_or_space(player)
+            }
             _ => return UiResponse::Ignored,
         };
         self.apply(fx);

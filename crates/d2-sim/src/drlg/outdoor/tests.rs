@@ -780,7 +780,7 @@ fn jitter_draws() {
     };
     let s0 = e.seed();
     assert!(e.gen().jitter(&ends, Vec::new()).is_empty());
-    assert_eq!(e.seed(), stepped(s0, 1));
+    assert_eq!(e.seed(), s0);
     let s0 = e.seed();
     let p = e.gen().jitter(&ends, vec![(5, 5), (4, 5), (3, 5), (2, 5)]);
     assert_eq!(e.seed(), stepped(s0, 1 + 2 * 2));
@@ -1399,13 +1399,13 @@ fn link_midpoints() {
     g.polygon().unwrap();
     g.borders().unwrap();
     assert_eq!(g.g(2, 0, 2) & 0xF0400, 0x40400);
-    // Act II: the desert pair (373, 372) at the midpoint and the next
-    // cell; the corner at (0, 1) overwrites the second.
+    // Act II: the desert pair (373, 372) lands at the midpoint and one cell south.
     let mut e = west_link(41, 16);
     let mut g = e.gen();
     g.polygon().unwrap();
     g.borders().unwrap();
     assert_eq!(g.g(0, 0, 2), 373);
+    assert_eq!(g.g(0, 0, 3), 372);
     // Act III: nothing at the midpoint.
     let mut e = west_link(76, 16);
     let mut g = e.gen();

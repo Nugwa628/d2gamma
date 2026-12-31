@@ -1,6 +1,6 @@
 //! `d2-games`: running games (contracts section 6). Every game the lobby
 //! creates runs on its own looped [`GameThread`] at the server tick, with a
-//! hub of the players' game streams. The game server (`d2rust-node`) runs
+//! hub of the players' game streams. The game server (`d2gamma-node`) runs
 //! its games here; it holds no accounts, no database and no character folder: a
 //! seat brings its character's record, saves go to a [`SaveSink`], and a
 //! game's seed and its first block of realm item IDs come from a
@@ -177,7 +177,7 @@ pub struct GamesConfig {
 }
 
 /// The game every game of a server plays: its ruleset and its character
-/// save format. D2RUST's own ([`GameRules::default`]): [`Ruleset::Original`]
+/// save format. D2Gamma's own ([`GameRules::default`]): [`Ruleset::Original`]
 /// and `.d2s`; a mod game's server passes its own ([`Games::with_rules`]),
 /// so its games run the mod game's rules and its seats' records are the
 /// mod game's saves.
@@ -254,7 +254,7 @@ struct Shared {
 }
 
 impl Games {
-    /// The games of a server on `data` under D2RUST's rules, saving to
+    /// The games of a server on `data` under D2Gamma's rules, saving to
     /// `sink`, seeded by `seeds`.
     pub fn new(
         cfg: GamesConfig,

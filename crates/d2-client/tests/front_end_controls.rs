@@ -181,8 +181,8 @@ fn edit_cell_blinks() {
 
 #[test]
 fn bindings_round_trip_through_controls_toml() {
-    let dir = std::env::temp_dir().join(format!("d2rust-cfg-{}", std::process::id()));
-    let path = dir.join("d2rust").join("controls.toml");
+    let dir = std::env::temp_dir().join(format!("d2gamma-cfg-{}", std::process::id()));
+    let path = dir.join("d2gamma").join("controls.toml");
     let mut c = on_inventory();
     c.key_down(ENTER, false, 0);
     c.key_down(0x43, false, 0);
@@ -253,7 +253,7 @@ fn flow_returns_to_the_main_menu() {
 
 #[test]
 fn screen_click_key_accept_persists_and_cancel_does_not() {
-    let dir = std::env::temp_dir().join(format!("d2rust-cfg-s-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("d2gamma-cfg-s-{}", std::process::id()));
     let path = dir.join("controls.toml");
     let mut flow = FlowCtx::default();
     let mut ctx = FrontCtx {

@@ -33,6 +33,9 @@ pub mod flags {
 pub mod flags2 {
     /// Disguised.
     pub const DISGUISE: u32 = 0x8;
+    /// A body made by a death this tick; the room clean-up clears it.
+    pub const NEW_BODY: u32 = 0x1000;
+    pub const STORE_LAST_ATTACKER: u32 = 0x2_0000;
     /// Expansion game.
     pub const EXPANSION: u32 = 0x0200_0000;
     /// Server unit (every allocation).
@@ -173,6 +176,7 @@ pub struct UnitRecord {
     /// +0x94 / +0x98: the source-unit link's owner type and GUID, valid
     /// while +0xC8 bit 0x400 is set.
     pub source: (u32, u32),
+    pub last_attacker: (u32, u32),
     /// +0xD0.
     pub node_index: u32,
     /// +0x64 / +0x68 / +0x6C ([`InteractInfo`]).
@@ -180,6 +184,7 @@ pub struct UnitRecord {
     /// +0xB0: the hit class of the last hit taken, read by the hit and
     /// mode messages.
     pub hit_class: u32,
+    pub quest_chain: crate::world::quests::QuestChain,
 }
 
 impl UnitRecord {
@@ -200,11 +205,13 @@ impl UnitRecord {
             flags: 0,
             flags2: 0,
             source: (0, 0),
+            last_attacker: (0, 0),
             node_index: INITIAL_NODE_INDEX,
             // The zeroed allocation leaves
             // GUID 0, type 0, inactive; nothing in the unit creation writes them.
             interact: InteractInfo::default(),
             hit_class: 0,
+            quest_chain: crate::world::quests::QuestChain::default(),
         }
     }
 

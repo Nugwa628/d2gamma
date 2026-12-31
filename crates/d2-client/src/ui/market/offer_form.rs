@@ -1,4 +1,4 @@
-// D2RUST's own: the market's offer and counter-offer form.
+// D2Gamma's own: the market's offer and counter-offer form.
 //! A bundle of gold, currencies and stash items, built in a box over the
 //! window: Offer... on a listing that takes offers (paid from the
 //! account's shared stash into escrow: only what the stash holds, at most

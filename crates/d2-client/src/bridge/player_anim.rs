@@ -513,18 +513,19 @@ pub fn step(w: &mut ClientWorld, inputs: &ModelInputs, key: UnitKey) -> Result<(
     let Some(u) = w.units.get_mut(&key) else {
         return Ok(());
     };
-    // Not complete: the frame advance, its
-    // sequence branch with a sequence. Without one the frame does not
-    // reach the count, so the advance never wraps and the bonus is not
-    // read.
-    if !complete(u) {
+    // Recovery modes (GH, BL, S1) are uninterruptible until server END_ANIM, so end on the next tick after the last frame.
+    let hold_last = matches!(u.mode, 4 | 9 | 13);
+    let mut done = complete(u);
+    if !done {
         advance(u);
     }
-    // The client motion record's update: a Leap Attack's arc.
     if let Some(a) = u.leap_arc.as_mut() {
         let _ = a.update_at(false, None, rate, frame);
     }
-    if complete(u) {
+    if !hold_last {
+        done = complete(u);
+    }
+    if done {
         // The skill end: E-flag bit 0 → bit 1 and the do;
         // else a player other than the local one with flag 0x40 clear →
         // the do.
@@ -890,5 +891,57 @@ mod tests {
         inputs.tables.skills = rows;
         assert!(step(&mut w, &inputs, key).is_err());
         assert_eq!(w.units[&key].mode, 1, "the sequence returned to neutral");
+    }
+
+    #[test]
+    fn hit_and_block_recovery_modes_match_server_end_anim_tick() {
+        use d2_sim::tick::TickRate;
+        use d2_sim::units::anim::{schedule_at, Events, Form};
+        let zero = [0u8; d2_formats::animdata::EVENTS];
+        let events = Events::Record {
+            byte_0f: 0,
+            events: &zero,
+        };
+        for hz in [25u32, 60] {
+            let rate = TickRate::new(hz).unwrap();
+            for &(frames, speed) in &[(4u32, 128i32), (5, 204), (4, 256)] {
+                let frame_count = (frames << 8) as i32;
+                let sched = schedule_at(
+                    rate,
+                    Form::Main { bonus: 0 },
+                    0,
+                    speed,
+                    frame_count,
+                    0,
+                    events,
+                )
+                .unwrap()
+                .unwrap();
+                let end_tick = sched.events.last().unwrap().expire;
+                for mode in [4u32, 9, 13] {
+                    let (mut w, key) = world();
+                    w.tick_rate = rate;
+                    let u = w.units.get_mut(&key).unwrap();
+                    u.mode = mode;
+                    u.frame = 0;
+                    u.frame_count = frame_count;
+                    u.speed = Some(speed);
+                    for tick in 1..end_tick {
+                        w.server_frame = Some(tick);
+                        step(&mut w, &ModelInputs::default(), key).unwrap();
+                        assert_eq!(
+                            w.units[&key].mode, mode,
+                            "hz={hz} mode={mode} frames={frames} speed={speed} tick={tick}/{end_tick}"
+                        );
+                    }
+                    w.server_frame = Some(end_tick);
+                    step(&mut w, &ModelInputs::default(), key).unwrap();
+                    assert_eq!(
+                        w.units[&key].mode, 1,
+                        "hz={hz} mode={mode} frames={frames} speed={speed} end_tick={end_tick}"
+                    );
+                }
+            }
+        }
     }
 }

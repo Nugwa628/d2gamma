@@ -316,7 +316,7 @@ pub trait HirelingWorld {
     fn difficulty(&self) -> u8;
     fn expansion(&self) -> bool;
     /// The rules the game runs under (a mod game's hire offer, hireling
-    /// experience and growth). Default: D2RUST's own.
+    /// experience and growth). Default: D2Gamma's own.
     fn rules(&self) -> &crate::rules::Ruleset {
         &crate::rules::ORIGINAL
     }

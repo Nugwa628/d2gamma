@@ -1,4 +1,4 @@
-//! `goto` on D2RUST: a target in the player's active rooms is reached in
+//! `goto` on D2Gamma: a target in the player's active rooms is reached in
 //! one step (the player placed by the free-point search next to it, the
 //! target's GUID as the result); a target that exists nowhere ends
 //! `failed (none in level N)` after the walk has seen every room of the

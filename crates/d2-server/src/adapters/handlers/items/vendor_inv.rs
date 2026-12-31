@@ -79,7 +79,7 @@ where
 }
 
 /// A character without start items has no inventory yet (`world.rs` adds
-/// it with the first item, D2RUST's own): the buy's equip and auto-place need it.
+/// it with the first item, D2Gamma's own): the buy's equip and auto-place need it.
 fn ensure_inventory<H: LifecycleHooks>(
     d: &mut InvDesk<'_, '_, H, dyn MoveRest + Send + Sync>,
     player: UnitId,
@@ -175,7 +175,12 @@ where
         self.inner.stash_cap(player)
     }
     fn drop_gold(&mut self, player: UnitId, amount: i32) {
-        self.inner.drop_gold(player, amount)
+        let dropped = self
+            .with_desk(|d| !d.drop_gold_piles(player, amount).is_empty())
+            .unwrap_or(false);
+        if !dropped {
+            self.inner.drop_gold(player, amount);
+        }
     }
     fn last_bought(&self, player: UnitId) -> u32 {
         self.inner.last_bought(player)

@@ -61,6 +61,9 @@ pub trait ActionEvents: EventDispatch {
     /// nothing reads it.
     fn set_player_count(&mut self, _players: i32) {}
 
+    /// The single-player `/players N` setting (1..=8).
+    fn set_players_x(&mut self, _players: i32) {}
+
     /// Game creation's fields from `fields`: the game seed and the
     /// creation fields (difficulty, expansion, game type and ladder; the
     /// item format follows from the expansion) written to their home, `ActionHooks::game_seed`,
@@ -136,6 +139,11 @@ impl<X: WorldPending> ActionEvents for WorldSim<X> {
     /// Monster init's player count (`WorldState::init_info`).
     fn set_player_count(&mut self, players: i32) {
         self.world.init_info.players = players;
+    }
+
+    /// Monster init's `/players N` floor (`WorldState::init_info.players_x`).
+    fn set_players_x(&mut self, players: i32) {
+        self.world.init_info.players_x = players;
     }
 
     /// Also the world-generation copies (`WorldState::pop_info`,
@@ -325,5 +333,156 @@ where
 
     fn fault(&mut self, fault: WorldFault) {
         self.faults.push(fault);
+    }
+}
+
+#[cfg(test)]
+mod players_x_tests {
+    use super::*;
+    use crate::adapters::handlers::player::{self, HostFacts, Run};
+    use d2_sim::combat::CombatTables;
+    use d2_sim::items::ItemTables;
+    use d2_sim::rng::Seed;
+    use d2_sim::skills::SkillTables;
+    use d2_sim::stats::StatData;
+    use d2_sim::tick::timer::TimerRun;
+    use d2_sim::treasure::TreasureClasses;
+    use d2_sim::units::hooks::UnitData;
+    use d2_sim::units::UnitId;
+    use d2_sim::wiring::action::{ActionHooks, ActionSim, ActionTables};
+    use d2_sim::wiring::economy::{DeathDrops, DropTables, GameFields};
+    use std::sync::Arc;
+
+    #[derive(Default)]
+    struct CapturePending {
+        sent: Vec<(UnitId, Vec<u8>)>,
+    }
+
+    impl Pending for CapturePending {
+        fn position(&self, _: UnitId) -> (i32, i32) {
+            (0, 0)
+        }
+        fn place(&mut self, _: UnitId, _: i32, _: i32) {}
+        fn send(&mut self, player: UnitId, msg: &[u8]) {
+            self.sent.push((player, msg.to_vec()));
+        }
+        fn warp(&mut self, _: &mut Game, _: UnitId, _: u32, _: u8) {}
+        fn set_player_mode_arrival(&mut self, _: &mut Game, _: UnitId) {}
+    }
+
+    struct SpyEvents {
+        action: ActionSim<CapturePending>,
+        players_x: i32,
+    }
+
+    impl EventDispatch for SpyEvents {
+        fn run_event(&mut self, game: &mut Game, run: &TimerRun) {
+            self.action.run_event(game, run);
+        }
+    }
+
+    impl ActionEvents for SpyEvents {
+        type X = CapturePending;
+        fn action(&mut self) -> &mut ActionSim<CapturePending> {
+            &mut self.action
+        }
+        fn set_players_x(&mut self, players: i32) {
+            self.players_x = players;
+        }
+    }
+
+    fn empty_action_tables() -> ActionTables {
+        ActionTables {
+            missiles: Vec::new(),
+            skills: SkillTables {
+                skills: Vec::new(),
+                skilldesc: Vec::new(),
+                missiles: Vec::new(),
+                skills_code: Vec::new(),
+                miss_code: Vec::new(),
+                level_cap: 0,
+                stat_count: 0,
+                data_rules: d2_data::bin::DataRules::Original,
+            },
+            combat: CombatTables {
+                charstats: Vec::new(),
+                difficultylevels: Vec::new(),
+                monstats: Vec::new(),
+                monstats2: Vec::new(),
+                hitclass: Vec::new(),
+            },
+            levels: Vec::new(),
+            skill_modes: Vec::new(),
+            overlay_count: 0,
+            monequip: Vec::new(),
+            arena: Vec::new(),
+        }
+    }
+
+    fn empty_drop_tables() -> DropTables {
+        DropTables {
+            items: ItemTables::default(),
+            tcs: TreasureClasses {
+                tcs: Vec::new(),
+                group_offset: 0,
+                chest: [None; 45],
+                notes: Vec::new(),
+            },
+            treasure_items: Vec::new(),
+            superuniques: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn slash_players_chat_command_updates_players_x_and_drops() {
+        let mut game = Game::new();
+        let mut hooks = ActionHooks::new(
+            Arc::new(empty_action_tables()),
+            crate::adapters::handlers::world::tests::waypoints::field_drlg(),
+            Seed::init_low(1),
+            CapturePending::default(),
+        );
+        hooks.object_drops = Some(Box::new(DeathDrops::new(
+            Arc::new(empty_drop_tables()),
+            GameFields::new(Seed::init_low(1), false),
+        )));
+        let mut events = SpyEvents {
+            action: ActionSim::new(Arc::new(StatData::default()), UnitData::default(), hooks),
+            players_x: 1,
+        };
+        let p = UnitId(1);
+        let mut msg = vec![0x15, 0x01, 0x00];
+        msg.extend_from_slice(b"/players 8\0\0");
+        let r = Run {
+            player: p,
+            msg: &msg,
+            target: 0,
+            clients: &[(p, [0; 16])],
+        };
+        let _ = player::action::run(&mut game, &mut events, &r, HostFacts::default());
+        assert_eq!(events.players_x, 8);
+        let d = events.action.hooks().object_drops.as_ref().unwrap();
+        assert_eq!(d.players_setting, 8);
+        assert!(
+            events
+                .action
+                .hooks()
+                .x
+                .sent
+                .iter()
+                .any(|(_, b)| b.windows(14).any(|w| w == b"players set to")),
+            "expected players set to confirmation chat message"
+        );
+
+        let mut bad = vec![0x15, 0x01, 0x00];
+        bad.extend_from_slice(b"/players 99\0\0");
+        let r2 = Run {
+            player: p,
+            msg: &bad,
+            target: 0,
+            clients: &[(p, [0; 16])],
+        };
+        let _ = player::action::run(&mut game, &mut events, &r2, HostFacts::default());
+        assert_eq!(events.players_x, 8);
     }
 }

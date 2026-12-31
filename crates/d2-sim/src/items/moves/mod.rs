@@ -210,7 +210,7 @@ pub const DROP_MASK2: u32 = 0x801;
 /// Total size limit of 0x9C / 0x9D (≥ 0xFD is fatal).
 pub const MAX_ITEM_MSG: usize = 0xFD;
 
-/// Fatal asserts: the base game exits; D2RUST returns them.
+/// Fatal asserts: the base game exits; D2Gamma returns them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum MoveFatal {
     /// An unlink found the item missing or in another inventory.

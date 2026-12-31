@@ -2,7 +2,7 @@
 //! synthetic provider: chain 0 (Warriv's gossip) gets the mod's own text
 //! and is never active, chain 3 reports quest-log state 7, chain 1's
 //! sequence fails, and Flavie's records report their event 0 unhandled.
-//! Every other chain stays D2RUST's.
+//! Every other chain stays D2Gamma's.
 
 use std::sync::Arc;
 
@@ -148,7 +148,7 @@ fn the_mod_status_function_runs_first() {
     assert_ne!(original, Some(7));
     let mut f = modded();
     assert_eq!(act1::status_fn(&ctl, &mut f, i3, P1, &pf, 0), Some(7));
-    // Chain 0 is left to D2RUST: no status.
+    // Chain 0 is left to D2Gamma: no status.
     let i0 = ctl.find(0).unwrap();
     assert_eq!(act1::status_fn(&ctl, &mut f, i0, P1, &pf, 0), None);
 }
@@ -157,11 +157,11 @@ fn the_mod_status_function_runs_first() {
 fn the_mod_sequence_function_runs_first() {
     let (mut ctl, _) = control();
     let mut o = Fake::new();
-    // Chain 1 at state 1, not its pass state: D2RUST's walk stops, true.
+    // Chain 1 at state 1, not its pass state: D2Gamma's walk stops, true.
     assert!(act1::sequence(&mut ctl, &mut o, 1));
     let mut f = modded();
     assert!(!act1::sequence(&mut ctl, &mut f, 1));
-    // Chain 2 (state 0, not-intro) is D2RUST's: state 0 → 1, true.
+    // Chain 2 (state 0, not-intro) is D2Gamma's: state 0 → 1, true.
     assert!(act1::sequence(&mut ctl, &mut f, 2));
     assert_eq!(ctl.record(2).unwrap().state, 1);
 }

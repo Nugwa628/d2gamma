@@ -1,14 +1,14 @@
 //! A mod game's store stock ([`super::provider::StoreProvider::stock`]): the
-//! items a store generation makes, in place of D2RUST's column lists.
+//! items a store generation makes, in place of D2Gamma's column lists.
 //!
 //! A mod's stores may rotate their stock by tier (base, magic, set, rare,
 //! unique), each tier with its own item levels and a requirement the
 //! player must meet. The provider reads the player through [`StockHost`]
 //! (stats and quest slots, for its requirement checks) and draws only from
 //! the NPC-control seed it is handed. Each [`StockItem`] then goes through
-//! D2RUST's store item making (the upgrade roll, the cracked-item retries,
+//! D2Gamma's store item making (the upgrade roll, the cracked-item retries,
 //! the store page and placing, the vendor marks), so a mod's stock looks
-//! like D2RUST's in the store.
+//! like D2Gamma's in the store.
 
 use super::{VendorTables, VendorWorld};
 use crate::units::UnitId;
@@ -26,7 +26,7 @@ pub struct StockRequest {
     pub player_level: i32,
     /// The game's difficulty (0-based).
     pub difficulty: u8,
-    /// D2RUST's store item level for this player, act and difficulty.
+    /// D2Gamma's store item level for this player, act and difficulty.
     pub ilvl: i32,
 }
 

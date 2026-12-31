@@ -7,7 +7,7 @@
 /// formulas read them (its damage is in the unit's damage stats).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WeaponView {
-    /// The base item is two-handed (`2handed`): D2RUST then rolls the
+    /// The base item is two-handed (`2handed`): D2Gamma then rolls the
     /// two-handed damage stats.
     pub two_handed: bool,
     /// The base item may be wielded in one or two hands (`1or2handed`).
@@ -22,11 +22,11 @@ pub struct WeaponView {
 /// ([`super::FormulaHooks::block_or_avoid`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AvoidTerms {
-    /// The defender's block chance in percent (D2RUST's formula or the
+    /// The defender's block chance in percent (D2Gamma's formula or the
     /// [`super::FormulaHooks::block_chance`] hook); 0 when the attack
     /// can't be blocked.
     pub block: i32,
-    /// D2RUST would block at a third of `block`: a moving player not
+    /// D2Gamma would block at a third of `block`: a moving player not
     /// walking.
     pub block_third: bool,
     /// The hit is a missile's: avoid instead of dodge.

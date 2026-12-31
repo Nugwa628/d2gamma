@@ -112,7 +112,7 @@ fn grid_size_and_origin() {
 fn grid_of_camera_uses_the_view_rectangle() {
     // Mode 1 shifts the view; Wv stays W.
     let cam = Camera::new(
-        FrameSize::D2RUST,
+        FrameSize::D2GAMMA,
         OpenMode::new(1).unwrap(),
         pos(1000, 2000),
         (0, 0),
@@ -808,7 +808,7 @@ fn wall_fade_runs_through_the_frame() {
 #[test]
 fn open_mode_3_and_level_backgrounds() {
     let cam = Camera::new(
-        FrameSize::D2RUST,
+        FrameSize::D2GAMMA,
         OpenMode::new(3).unwrap(),
         pos(1000, 2000),
         (0, 0),
@@ -915,14 +915,18 @@ fn art(t: &OrderedTile) -> Result<TileArt, ViewError> {
             set: tile_key("t"),
             index: t.record,
         },
-        blocks: Vec::new(),
+        blocks: std::sync::Arc::default(),
         shade: ShadeChain::EMPTY,
         blend: BlendOp::Opaque,
+        look: crate::rules::TileLook {
+            alpha: Some(t.alpha),
+            ..Default::default()
+        },
     })
 }
 
 fn camera() -> Camera {
-    Camera::new(FrameSize::D2RUST, OpenMode::NONE, pos(1000, 2000), (0, 0))
+    Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, pos(1000, 2000), (0, 0))
 }
 
 #[test]
@@ -1106,7 +1110,7 @@ fn ordered_source_wraps_the_feed() {
         weather: None,
         sky: None,
     };
-    let cam = Camera::new(FrameSize::D2RUST, OpenMode::NONE, at, (0, 0));
+    let cam = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, at, (0, 0));
     let assets = ViewAssets::new(palette());
     let source = ordered_source(&world, &cam, OpenMode::NONE, &mut feed, &assets)
         .unwrap()
@@ -1130,6 +1134,56 @@ fn ordered_source_wraps_the_feed() {
     // A room unit the world does not hold is an error.
     feed.near.rooms[0].units.push(unit(7, MONSTER, 1));
     assert!(ordered_source(&world, &cam, OpenMode::NONE, &mut feed, &assets).is_err());
+}
+
+/// The wider picture beside the frame changes nothing of the frame, the
+/// near rooms or the seed.
+#[test]
+fn a_margin_leaves_the_frame_as_it_is() {
+    use crate::world_view::feed::build_frame_and_margin;
+    let at = UnitPosition::Static { sx: 187, sy: 62 }.client();
+    let mut near_room = room();
+    near_room.walls.push(record((17, 2), 1, 1));
+    let cam = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, at, (0, 0));
+    let mut assets = ViewAssets::new(palette());
+    let image = crate::frames::IndexFrame::new(1, 1, 0, 0, vec![1]).unwrap();
+    let build = |assets: &ViewAssets, margin| {
+        let mut feed = MapFeed {
+            near: near(vec![near_room.clone()]),
+            seed: Seed::new(1, 0),
+            weather: None,
+            sky: None,
+        };
+        let built = build_frame_and_margin(
+            &ClientWorld::default(),
+            &[],
+            &crate::world_view::Unspecified,
+            &mut feed,
+            assets,
+            Some((cam, OpenMode::NONE)),
+            margin,
+        );
+        built.map(|(frame, wide)| (frame, wide.unwrap(), feed.near, feed.seed))
+    };
+    // A tile without art fails the frame, not the thread beside it.
+    assert!(build(&assets, Some(64)).is_err());
+    let key = tile_key("t");
+    let frames = vec![crate::frames::IndexFrame {
+        anchor: crate::frames::FrameAnchor::Top,
+        ..image
+    }];
+    assets
+        .frames
+        .insert(key, crate::frames::FrameSet { frames })
+        .unwrap();
+    let alone = build(&assets, None).unwrap();
+    let beside = build(&assets, Some(64)).unwrap();
+    assert_eq!(alone.0, beside.0);
+    assert_eq!((alone.2, alone.3), (beside.2, beside.3));
+    assert!(alone.1.is_none());
+    let wide = beside.1.unwrap();
+    assert_eq!(wide.camera, Some(cam.with_margin(64)));
+    assert_eq!(wide.items.len() + wide.calls.len(), 1);
 }
 
 // ------------------------------------------------- implementation answers
@@ -1424,7 +1478,7 @@ fn water_floor_draws_the_player_seed_through_the_feed() {
     let mut water = record((tx - 20, ty - 10), 1, 0);
     water.dt1.material = 0x2;
     r.floors.push(water);
-    let cam = Camera::new(FrameSize::D2RUST, OpenMode::NONE, at, (0, 0));
+    let cam = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, at, (0, 0));
     let assets = ViewAssets::new(palette());
     // No weather state: the frame fails, never skips the draw.
     let mut feed = MapFeed {
@@ -1462,7 +1516,7 @@ fn water_floor_draws_the_player_seed_through_the_feed() {
 fn ordered_source_runs_passes_4_and_9() {
     let world = ClientWorld::default();
     let at = UnitPosition::Static { sx: 187, sy: 62 }.client();
-    let cam = Camera::new(FrameSize::D2RUST, OpenMode::NONE, at, (0, 0));
+    let cam = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, at, (0, 0));
     let assets = ViewAssets::new(palette());
     let level = LevelWeather {
         level_id: 2,

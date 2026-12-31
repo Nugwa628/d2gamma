@@ -67,7 +67,7 @@ pub enum Packet {
     /// its own messages here instead of changing the protocol: each
     /// channel belongs to one extension of the game (see
     /// `d2-server`'s `extension` module), and the bytes are that
-    /// extension's own format. D2RUST's own game uses no channel.
+    /// extension's own format. D2Gamma's own game uses no channel.
     Ext {
         /// The channel: which extension the message is for.
         channel: u16,

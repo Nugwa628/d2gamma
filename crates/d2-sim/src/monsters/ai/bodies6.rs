@@ -746,7 +746,7 @@ pub fn evil_hole<W: AiHost + ?Sized>(
                         cx.world.set_unit_flag(c, 0x0402_0000);
                         if cx.world.class(u) == DEMONHOLE {
                             cx.world.set_state(game, c, STATE_UBERMINION, true);
-                            cx.world.start_overlay(c, OVERLAY_UBERMINION);
+                            cx.world.start_overlay(game, c, OVERLAY_UBERMINION);
                         }
                     }
                 }

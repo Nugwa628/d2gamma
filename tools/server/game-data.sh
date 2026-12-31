@@ -1,23 +1,23 @@
 #!/bin/sh
 # game-data.sh: the game data folder the server needs, and nothing else.
 #
-#   sh tools/server/game-data.sh <game install> <out dir>
+#   sh scratch/remote.sh sh tools/server/game-data.sh <game install> <out dir>
 #
 # Converts the install to a native folder (d2-convert), marks every file unread, runs the
 # game server's --probe on it (one game, a new character of every class joins and is saved), and
 # copies only the files the probe read into <out dir>, keeping the folder layout. The result
-# is probed again on its own, then packed as <out dir>.tar.xz for the server, where it
-# goes to the server's game/ folder. Needs a file system that records
+# is probed again on its own, then packed as <out dir>.tar.xz for the server box, where it
+# goes to ~/d2gamma-server/game/ (tools/server/README.md). Needs a file system that records
 # reads (relatime or strictatime, the default on Linux). Low CPU priority.
 #
 # <out dir> is cleaned before it is made: an earlier run's folder is replaced. To make that
 # clean safe, the script refuses an empty or relative path, `/`, `$HOME`, and any existing
-# folder it did not make itself (it marks its folder with .d2rust-game-data).
+# folder it did not make itself (it marks its folder with .d2gamma-game-data).
 set -eu
 [ $# -eq 2 ] || { sed -n 2,4p "$0" | sed 's/^# //'; exit 2; }
 INSTALL=$1
 OUT=$2
-MARKER=.d2rust-game-data
+MARKER=.d2gamma-game-data
 T=${CARGO_TARGET_DIR:-target}
 
 die() { printf 'game-data: %s\n' "$*" >&2; exit 1; }
@@ -40,8 +40,8 @@ guard_out() {
     fi
 }
 guard_out
-# D2RUST_GAME_DATA_GUARD_ONLY=1 (test-server-ctl.sh) checks the guard without running the conversion.
-if [ "${D2RUST_GAME_DATA_GUARD_ONLY:-}" = 1 ]; then
+# The test (test-server-ctl.sh) checks the guard without running the conversion.
+if [ "${D2GAMMA_GAME_DATA_GUARD_ONLY:-}" = 1 ]; then
     printf 'out ok: %s\n' "$OUT"
     exit 0
 fi
@@ -50,7 +50,7 @@ fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-nice -n 10 cargo build -q --locked --release -p d2-convert -p d2rust-node
+nice -n 10 cargo build -q --locked --release -p d2-convert -p d2gamma-node
 "$T/release/d2-convert" convert --install "$INSTALL" --out "$WORK/native" --quiet
 
 # Every file looks unread: an access time older than its change time.
@@ -60,7 +60,7 @@ touch "$WORK/marker"
 probe() {
     # The probe reads no bundle; the game server's config names one all the same.
     printf 'bundle = %s/none.bundle\ngame_data = %s\nlogs = %s/logs\n' "$WORK" "$1" "$WORK" >"$WORK/probe.cfg"
-    "$T/release/d2rust-node" --config "$WORK/probe.cfg" --probe
+    "$T/release/d2gamma-node" --config "$WORK/probe.cfg" --probe
 }
 probe "$WORK/native"
 

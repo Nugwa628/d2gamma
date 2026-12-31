@@ -1,4 +1,4 @@
-// D2RUST's own: what the shared stash holds, for the market window.
+// D2Gamma's own: what the shared stash holds, for the market window.
 //! The offer form offers what the account's shared stash holds
 //! ([`super::source::MarketSource::holdings`]). Online the realm's market
 //! sends no holdings: they come from the online stash's own answers (plan

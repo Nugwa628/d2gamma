@@ -1,5 +1,4 @@
-//! Crowd-control numbers and animation breakpoints. Durations use 25 Hz data frames;
-//! the host continues to simulate at 60 Hz, including the optional classic animation feel.
+//! Crowd-control numbers and animation breakpoints. Durations use 25 Hz data frames.
 
 use serde::Deserialize;
 
@@ -85,7 +84,6 @@ impl ControlRules {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AnimationRules {
-    pub classic_25hz: bool,
     pub diminishing: [i32; 5],
     pub attack_percent: [i32; 2],
     pub cast_base_percent: i32,
@@ -113,7 +111,6 @@ impl Default for AnimationRules {
 impl AnimationRules {
     pub const fn defaults() -> Self {
         Self {
-            classic_25hz: false,
             diminishing: [120, 120, 120, 120, 150],
             attack_percent: [15, 175],
             cast_base_percent: 100,

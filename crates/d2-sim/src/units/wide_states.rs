@@ -2,7 +2,7 @@
 //! table may have.
 //!
 //! The state messages (S→C 0xA7 DelayedState, 0xA8 SetState, 0xA9
-//! EndState, and 0xAA's state stream) name a state in one byte. D2RUST's
+//! EndState, and 0xAA's state stream) name a state in one byte. D2Gamma's
 //! own `states` table has at most 255 rows, so its states always fit. A mod
 //! game's table may have more (`d2_data::bin::DataRules::Mod`): a state
 //! from [`FIRST_WIDE_STATE`] up changes in the wide state message

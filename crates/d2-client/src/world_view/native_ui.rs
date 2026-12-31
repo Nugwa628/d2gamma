@@ -20,9 +20,8 @@
 //!   ([`TableKinds`]);
 //! - the two output-sized images the pass writes ([`NativeUiTargets`]);
 //! - the presenting material ([`NativeUiMaterial`], `native_ui.wgsl`): it
-//!   shows the scene exactly as the sharp material shows the frame (or the
-//!   smooth camera's world and screen layers between ticks) and lays the
-//!   UI over it, per output pixel.
+//!   shows the scene exactly as the sharp material shows the frame and lays
+//!   the UI over it, per output pixel.
 //!
 //! The game frame, its hashes and the mouse mapping never depend on any of
 //! this: the frame is composed with its UI as always, and every UI item is
@@ -42,7 +41,7 @@ use d2_formats::palette::Palette;
 use std::sync::Arc;
 
 use crate::frames::AtlasSlot;
-use crate::gpu_compositor::pack::{Packed, LAYER_SCREEN, LAYER_UI, LAYER_WORLD};
+use crate::gpu_compositor::pack::Packed;
 use crate::gpu_compositor::ui_pass::{
     fit_alpha, pack_ui, ui_blend, TableKind, UiDraw, UiPlacement,
 };
@@ -248,9 +247,7 @@ pub fn new_targets(images: &mut Assets<Image>, size: UVec2) -> NativeUiTargets {
 }
 
 /// The presented picture with the native UI over it. The picture is the
-/// frame image (the scene: the frame without its UI) or, while the camera
-/// or a unit is between two ticks, the smooth camera's world layer
-/// (shifted) under its screen layer; either is scaled exactly as
+/// frame image (the scene: the frame without its UI), scaled exactly as
 /// [`super::sharp::SharpMaterial`] does. The UI images are read per output
 /// pixel and applied in the palette's own units.
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -259,33 +256,18 @@ pub struct NativeUiMaterial {
     #[sampler(1)]
     pub frame: Handle<Image>,
     #[texture(2)]
-    pub world: Handle<Image>,
-    #[texture(3)]
-    pub screen: Handle<Image>,
-    #[texture(4)]
     pub cover: Handle<Image>,
-    #[texture(5)]
+    #[texture(3)]
     pub add: Handle<Image>,
     /// The presentation's scale, picture options and scaling filter
     /// ([`super::sharp::scale`]).
-    #[uniform(6)]
+    #[uniform(4)]
     pub scale: super::sharp::PresentScale,
-    /// The world layer's `uv_rect` (`super::smooth::shifted_uv`).
-    #[uniform(7)]
-    pub world_uv: Vec4,
-    /// x: 1 to show the world and screen layers, 0 the frame; y: 1 while
-    /// the post pass runs (the picture alone: the pass lays the UI,
-    /// `super::post`); z: an exponent on the picture under the UI (the
+    /// y: 1 while the post pass runs (the picture alone: the pass lays the
+    /// UI, `super::post`); z: an exponent on the picture under the UI (the
     /// realm lobby's picture, `crate::app::lobby_picture`), 0 for none.
-    #[uniform(8)]
+    #[uniform(5)]
     pub flags: Vec4,
-    /// The tick before's world layer, read where the shifted world
-    /// layer has no picture (`super::smooth::prev_uv`).
-    #[texture(9)]
-    pub prev: Handle<Image>,
-    /// Its `uv_rect`; zero-sized: no fill.
-    #[uniform(10)]
-    pub prev_uv: Vec4,
 }
 
 impl Material2d for NativeUiMaterial {
@@ -320,19 +302,6 @@ pub fn add_native_ui(app: &mut App) {
 /// The quad that presents the picture with the native UI.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct NativeUiQuad;
-
-/// The layer of a frame item for the compositor (`gpu_compositor::pack`):
-/// UI, fixed on screen while the camera blends between ticks (the local
-/// player, the screen fade: `super::smooth::on_screen_layer`), or world.
-pub fn item_layer(item: &DrawItem, local_player: Option<u32>) -> u32 {
-    if is_ui(item) {
-        LAYER_UI
-    } else if super::smooth::on_screen_layer(item, local_player) {
-        LAYER_SCREEN
-    } else {
-        LAYER_WORLD
-    }
-}
 
 /// The native UI pass of a frame: its UI items (in draw order) packed at
 /// `place`, each blended as its draw mode does and drawn with the art
@@ -447,6 +416,7 @@ mod tests {
 
     #[test]
     fn the_pass_is_used_only_when_the_output_is_larger_than_the_frame() {
+        let _guard = crate::ui::ui_space::test_lock();
         let p = |w, h, fw, fh| Presentation::with_mode(w, h, fw, fh, ScaleMode::Fit).unwrap();
         // 1x: an 800 x 600 window shows the frame as it is.
         assert_eq!(placement_if(&p(800, 600, 800, 600), true), None);
@@ -467,7 +437,8 @@ mod tests {
     /// floor never forces it.
     #[test]
     fn a_floor_above_the_frame_forces_the_pass_at_1x() {
-        use crate::ui::ui_space::{set_ui_floor, MIN_UI};
+        use crate::ui::ui_space::{set_ui_floor, test_lock, MIN_UI};
+        let _guard = test_lock();
         let q = Presentation::with_mode(1280, 720, 1280, 720, ScaleMode::Fit).unwrap();
         assert_eq!(placement(&q), None);
         assert_eq!(view_placement(&q, false), None);
@@ -486,6 +457,7 @@ mod tests {
 
     #[test]
     fn the_game_view_lays_its_ui_at_1x_too_while_a_post_effect_is_on() {
+        let _guard = crate::ui::ui_space::test_lock();
         let p = |w, h, fw, fh, mode| Presentation::with_mode(w, h, fw, fh, mode).unwrap();
         // 1x (a window of the frame's size, or Integer on a screen less
         // than twice it): the effects must not touch the UI, so the pass

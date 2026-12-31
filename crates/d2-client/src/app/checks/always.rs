@@ -135,7 +135,8 @@ const STATE_ATTACHED: u16 = 143;
 const RIDING_MODE: u32 = 7;
 
 /// Limits in server ticks. Movement may last indefinitely while making
-/// progress; consecutive casts are distinguished by their mode requests.
+/// progress; consecutive casts are distinguished by their mode requests, and
+/// an animation makes progress until it has shown its last frame.
 pub fn mode_limit(ty: u8, mode: u32) -> Option<u32> {
     match (ty, mode) {
         (PLAYER, 0 | 1 | 5 | 17) | (MONSTER, 0 | 1 | 12) => None,
@@ -159,6 +160,8 @@ struct Progress {
     ticks: u32,
     position: Option<(u16, u16)>,
     requests: u32,
+    /// The furthest animation frame of the mode so far.
+    frame: i32,
 }
 
 impl Always {
@@ -241,11 +244,13 @@ impl Always {
                 ticks: 0,
                 position: unit.position,
                 requests: unit.mode_requests,
+                frame: unit.frame,
             };
             let entry = self.modes.entry(*key).or_insert_with(progress);
             if entry.mode != unit.mode
                 || entry.position != unit.position
                 || entry.requests != unit.mode_requests
+                || unit.frame > entry.frame
             {
                 *entry = progress();
             }
@@ -543,6 +548,24 @@ mod tests {
         for mode in [0, 1, 12] {
             assert_eq!(mode_limit(MONSTER, mode), None);
         }
+    }
+
+    #[test]
+    fn a_long_animation_is_stuck_only_when_it_stops_or_repeats() {
+        let ticks_to_stuck = |frame: fn(i32) -> i32| {
+            let mut checks = Always::default();
+            let mut world = actor();
+            (0..600).find(|&t| {
+                world.units.get_mut(&UnitKey::new(PLAYER, 7)).unwrap().frame = frame(t);
+                let (server, view) = (ServerView::default(), View::default());
+                !checks
+                    .observe(&world, &server, &view, &Value::Null)
+                    .is_empty()
+            })
+        };
+        assert_eq!(ticks_to_stuck(|t| t), None);
+        assert_eq!(ticks_to_stuck(|_| 0), Some(125));
+        assert_eq!(ticks_to_stuck(|t| t % 200), Some(324));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-// D2RUST's own: the realm's market behind the window's seam.
+// D2Gamma's own: the realm's market behind the window's seam.
 //! [`RealmSource`]: the window's [`MarketSource`] on a realm, over the
 //! online client's [`MarketClient`] and the account's main-server session
 //! (contract section 8). It never waits on the realm: in a game it reads

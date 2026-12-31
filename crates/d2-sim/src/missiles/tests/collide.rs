@@ -1,5 +1,5 @@
 //! Collide types past the engine's table ([`crate::missiles::collide`]):
-//! a mod game's own entries, D2RUST's table unchanged, and the area
+//! a mod game's own entries, D2Gamma's table unchanged, and the area
 //! search with a collide mask.
 
 use std::sync::Arc;
@@ -9,7 +9,7 @@ use crate::missiles::collide::{area_units_in_sight, collide_entry, LAST_COLLIDE_
 use crate::rules::{MissileProvider, ModRules, Ruleset};
 
 /// Type 9: monsters, mask 0x180. Type 10: no callback, mask 0x2080. Type
-/// 3 is left to D2RUST.
+/// 3 is left to D2Gamma.
 #[derive(Debug)]
 struct ModCollide;
 
@@ -43,7 +43,7 @@ fn mod_rules() -> Ruleset {
 }
 
 #[test]
-fn d2rust_table_is_unchanged_and_past_it_reads_as_eight() {
+fn d2gamma_table_is_unchanged_and_past_it_reads_as_eight() {
     let o = Ruleset::Original;
     for mode in 0..=LAST_COLLIDE_TYPE {
         assert_eq!(collide_entry(&o, mode), collide_mode(mode), "mode {mode}");
@@ -58,7 +58,7 @@ fn mod_entries_answer_first() {
     let r = mod_rules();
     assert_eq!(collide_entry(&r, 9).map(|c| c.mask), Some(0x180));
     assert_eq!(collide_entry(&r, 10).map(|c| c.mask), Some(0x2080));
-    // Types the mod leaves: D2RUST's, past the table as 8.
+    // Types the mod leaves: D2Gamma's, past the table as 8.
     assert_eq!(collide_entry(&r, 3), collide_mode(3));
     assert_eq!(collide_entry(&r, 11), collide_mode(8));
 }
@@ -91,7 +91,7 @@ fn flight_uses_the_mod_entry() {
     assert_eq!(w.fake.logged("event0"), 1);
 
     // Type 10 has no callback in the mod: the contact removes the missile
-    // without a hit (as type 4), where D2RUST's rules read it as type 8
+    // without a hit (as type 4), where D2Gamma's rules read it as type 8
     // and hit.
     let mut r = row();
     r.collidetype = 10;

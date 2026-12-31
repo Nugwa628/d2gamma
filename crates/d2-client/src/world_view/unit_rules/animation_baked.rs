@@ -91,6 +91,9 @@ pub fn index_problem(index: Option<&BakeIndex>) -> Option<String> {
     None
 }
 
+/// World and pose revision key for skipping redundant [`BakedAnimations`] scans.
+pub type BakedScanRev = (u64, u64, Option<(UnitKey, u32)>);
+
 #[derive(Resource)]
 pub struct BakedAnimations {
     pub frames: SharedPackFrames,
@@ -112,6 +115,7 @@ pub struct BakedAnimations {
     jobs: Option<mpsc::Sender<PackRef>>,
     loaded: Mutex<mpsc::Receiver<Loaded>>,
     logged_skip: bool,
+    last_scan_rev: Option<BakedScanRev>,
 }
 
 impl BakedAnimations {
@@ -199,6 +203,7 @@ impl BakedAnimations {
             jobs,
             loaded: Mutex::new(done_rx),
             logged_skip: false,
+            last_scan_rev: None,
         }
     }
 
@@ -215,6 +220,31 @@ impl BakedAnimations {
     /// Takes in loaded packs and asks for the packs of drawn units the
     /// view has not asked for yet. No generation happens here.
     pub fn update(&mut self, world: &ClientWorld, art: &SharedUnitArt, assets: &mut ViewAssets) {
+        let scan_rev = (world.state_rev != 0).then(|| {
+            let pose_mode = art.read().unwrap_or_else(|e| e.into_inner()).pose_mode;
+            (world.state_rev, world.local_rev, pose_mode)
+        });
+        self.update_inner(world, art, assets, scan_rev);
+    }
+
+    /// Drains completed packs and skips the unit scan when `scan_rev` matches the last scan.
+    pub fn update_for_rev(
+        &mut self,
+        world: &ClientWorld,
+        art: &SharedUnitArt,
+        assets: &mut ViewAssets,
+        scan_rev: BakedScanRev,
+    ) {
+        self.update_inner(world, art, assets, Some(scan_rev));
+    }
+
+    fn update_inner(
+        &mut self,
+        world: &ClientWorld,
+        art: &SharedUnitArt,
+        assets: &mut ViewAssets,
+        scan_rev: Option<BakedScanRev>,
+    ) {
         let mut loaded = Vec::new();
         {
             let rx = self.loaded.lock().unwrap_or_else(|e| e.into_inner());
@@ -229,7 +259,13 @@ impl BakedAnimations {
         if self.jobs.is_none() || self.frames.mode() != AnimationMode::Smooth {
             return;
         }
+        if let Some(rev) = scan_rev {
+            if self.last_scan_rev == Some(rev) {
+                return;
+            }
+        }
         let art = art.read().unwrap_or_else(|e| e.into_inner());
+        let mut missed_cof = false;
         for key in candidates(world) {
             let Some(unit) = world.units.get(&key) else {
                 continue;
@@ -251,7 +287,7 @@ impl BakedAnimations {
                 continue;
             }
             let Some(cof) = art.cofs.get(&path) else {
-                // The COF is not resident yet; look again next frame.
+                missed_cof = true;
                 continue;
             };
             self.seen.insert(identity);
@@ -280,6 +316,7 @@ impl BakedAnimations {
             }
             self.wait_for_look(look);
         }
+        self.last_scan_rev = if missed_cof { None } else { scan_rev };
     }
 
     /// Notes a look's component packs: they are installed together once
@@ -476,6 +513,7 @@ mod tests {
             jobs: None,
             loaded: Mutex::new(jobs),
             logged_skip: false,
+            last_scan_rev: None,
         }
     }
 
@@ -533,5 +571,141 @@ mod tests {
             Some(value) => std::env::set_var(key, value),
             None => std::env::remove_var(key),
         }
+    }
+
+    #[test]
+    fn update_for_rev_drains_loaded_and_skips_unchanged_scan() {
+        use crate::assets::path::CanonicalPath;
+        use crate::bridge::ClientUnit;
+        use crate::rules::unit_composite::code;
+
+        let mut cof_bytes = vec![1, 1, 1, 20, 0, 0, 0, 0];
+        for x in [-10i32, 10, -20, 0] {
+            cof_bytes.extend_from_slice(&x.to_le_bytes());
+        }
+        cof_bytes.extend_from_slice(&256u32.to_le_bytes());
+        cof_bytes.extend_from_slice(&[1, 0, 1, 0, 0]);
+        cof_bytes.extend_from_slice(b"hth\0");
+        cof_bytes.push(0);
+        cof_bytes.push(1);
+        let cof = d2_formats::cof::Cof::parse(&cof_bytes).unwrap();
+
+        let looks = Arc::new(UnitLooks {
+            player_tokens: vec![code(b"QA")],
+            player_modes: vec![code(b"QD"), code(b"QN"), code(b"QW"), code(b"QR")],
+            components: vec![code(b"QH"), code(b"QT")],
+            ..Default::default()
+        });
+        let art = SharedUnitArt::default();
+        {
+            let mut w = art.write().unwrap();
+            w.cofs.insert(
+                CanonicalPath::new("data\\global\\chars\\QA\\cof\\QAQNhth.cof").unwrap(),
+                cof.clone(),
+            );
+            w.cofs.insert(
+                CanonicalPath::new("data\\global\\chars\\QA\\cof\\QAQWhth.cof").unwrap(),
+                cof.clone(),
+            );
+            w.cofs.insert(
+                CanonicalPath::new("data\\global\\chars\\QA\\cof\\QAQRhth.cof").unwrap(),
+                cof,
+            );
+        }
+        let make_key = |mode: [u8; 4]| {
+            FrameKey {
+                kind: 0,
+                token: code(b"QA"),
+                mode,
+                component: 1,
+                component_token: code(b"QT"),
+                armor_class: code(b"lit"),
+                weapon_class: code(b"hth"),
+                direction: 0,
+                frame: 0,
+                sub_frame: 0,
+            }
+            .file_key()
+        };
+        let qn_key = make_key(code(b"QN"));
+        let qw_key = make_key(code(b"QW"));
+        let qr_key = make_key(code(b"QR"));
+        let mut packs = BTreeMap::new();
+        for key in [&qn_key, &qw_key, &qr_key] {
+            packs.insert(
+                key.clone(),
+                PackRef {
+                    key: key.clone(),
+                    pack: PathBuf::from("synthetic.pack"),
+                    source: "synthetic.dcc".into(),
+                    format: FileFormat::Dcc,
+                },
+            );
+        }
+        let (job_tx, job_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let frames = SharedPackFrames::default();
+        frames.set_mode(AnimationMode::Smooth);
+        let mut baked = BakedAnimations {
+            frames: frames.clone(),
+            looks,
+            packs,
+            requested: BTreeSet::new(),
+            answered: 0,
+            ready: BTreeMap::new(),
+            settled: BTreeSet::new(),
+            looks_waiting: Vec::new(),
+            seen: BTreeSet::new(),
+            jobs: Some(job_tx),
+            loaded: Mutex::new(done_rx),
+            logged_skip: false,
+            last_scan_rev: None,
+        };
+        let mut world = ClientWorld::default();
+        let player_key = UnitKey::new(PLAYER, 1);
+        let mut player = ClientUnit::new(player_key);
+        player.mode = 1;
+        world.units.insert(player_key, player);
+        world.local_player = Some(player_key);
+        let mut assets = ViewAssets::new(Palette {
+            colors: [Default::default(); 256],
+        });
+
+        baked.update_for_rev(&world, &art, &mut assets, (1, 0, None));
+        assert_eq!(job_rx.try_recv().unwrap().key, qn_key);
+        assert!(job_rx.try_recv().is_err());
+        assert_eq!(baked.waiting(), 1);
+
+        let mut qn_frame = qn_key.clone();
+        qn_frame.sub_frame = 64;
+        let qn_pack = FramePack {
+            input_hash: [1; 32],
+            frames: [(
+                qn_frame,
+                crate::frames::IndexFrame::new(1, 1, 0, 0, vec![7]).unwrap(),
+            )]
+            .into(),
+        };
+        done_tx.send(Loaded::Pack(qn_key, qn_pack)).unwrap();
+        world.units.get_mut(&player_key).unwrap().mode = 2;
+
+        baked.update_for_rev(&world, &art, &mut assets, (1, 0, None));
+        assert_eq!(frames.len(), 1);
+        assert_eq!(baked.waiting(), 0);
+        assert!(job_rx.try_recv().is_err());
+
+        baked.update_for_rev(&world, &art, &mut assets, (1, 1, None));
+        assert_eq!(job_rx.try_recv().unwrap().key, qw_key);
+        assert!(job_rx.try_recv().is_err());
+        assert_eq!(baked.waiting(), 1);
+
+        world.units.get_mut(&player_key).unwrap().mode = 3;
+        baked.update_for_rev(&world, &art, &mut assets, (1, 1, None));
+        assert!(job_rx.try_recv().is_err());
+
+        baked.update_for_rev(&world, &art, &mut assets, (2, 1, None));
+        assert_eq!(job_rx.try_recv().unwrap().key, qr_key);
+        assert!(job_rx.try_recv().is_err());
+        assert_eq!(baked.waiting(), 2);
     }
 }

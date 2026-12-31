@@ -1,4 +1,4 @@
-// D2RUST's own: the market's wire messages as the window's types.
+// D2Gamma's own: the market's wire messages as the window's types.
 //! The realm's market speaks the contract's messages
 //! (`d2_net::msg::market`); the window ([`super::source`]) has its own
 //! types with the client's reading of every item record beside it. This

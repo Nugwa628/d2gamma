@@ -67,6 +67,31 @@ static NATIVE: AtomicBool = AtomicBool::new(false);
 static FLOOR_W: AtomicI32 = AtomicI32::new(MIN_UI.width);
 static FLOOR_H: AtomicI32 = AtomicI32::new(MIN_UI.height);
 
+#[cfg(test)]
+pub(crate) struct TestUiSpaceGuard {
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+impl Drop for TestUiSpaceGuard {
+    fn drop(&mut self) {
+        set_ui_scale(UI_SCALE_DEFAULT);
+        set_native(false);
+        set_ui_floor(MIN_UI);
+    }
+}
+
+/// Serializes unit tests that mutate or depend on global `ui_space` atomics and restores defaults on drop.
+#[cfg(test)]
+pub(crate) fn test_lock() -> TestUiSpaceGuard {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    set_ui_scale(UI_SCALE_DEFAULT);
+    set_native(false);
+    set_ui_floor(MIN_UI);
+    TestUiSpaceGuard { _lock }
+}
+
 /// Sets the game's UI frame floor: the smallest UI frame its layout
 /// holds ([`MIN_UI`] unless a mod game sets its own, at UI install).
 pub fn set_ui_floor(floor: FrameSize) {
@@ -323,7 +348,7 @@ mod tests {
         // The 600-row frames (1068 × 600, 800 × 600) and 640 × 480 never
         // grow their UI.
         assert!(UiSpace::new(FrameSize::WIDE, 120).is_identity());
-        assert!(UiSpace::new(FrameSize::D2RUST, 120).is_identity());
+        assert!(UiSpace::new(FrameSize::D2GAMMA, 120).is_identity());
         assert!(UiSpace::new(FrameSize::LOW, 120).is_identity());
         // Out-of-range settings are clamped to the setting's range.
         assert_eq!(UiSpace::new(VIEW, 50), UiSpace::new(VIEW, UI_SCALE_MIN));
@@ -344,7 +369,7 @@ mod tests {
             assert!(pair[1].height < pair[0].height, "{pair:?}");
         }
         assert_eq!(steps.len(), 10);
-        for frame in [VIEW, FrameSize::WIDE, FrameSize::D2RUST] {
+        for frame in [VIEW, FrameSize::WIDE, FrameSize::D2GAMMA] {
             for percent in UI_SCALE_MIN..=UI_SCALE_SAVED_MAX {
                 let ui = UiSpace::new(frame, percent).ui;
                 let screen = crate::ui::layout::Screen::for_frame(ui);
@@ -371,7 +396,7 @@ mod tests {
         // Every step below 100 % is kept as asked, on every frame that
         // scales; 100 % and larger never open the HUD rows.
         for percent in (UI_SCALE_MIN..100).step_by(5) {
-            for frame in [VIEW, FrameSize::WIDE, FrameSize::D2RUST] {
+            for frame in [VIEW, FrameSize::WIDE, FrameSize::D2GAMMA] {
                 let s = UiSpace::new(frame, percent);
                 assert!(s.is_smaller(), "{percent}% {frame:?}");
                 assert_eq!(
@@ -389,7 +414,7 @@ mod tests {
     #[test]
     fn pointer_round_trips_land_on_the_same_ui_pixel_at_every_scale() {
         for percent in (UI_SCALE_MIN..=UI_SCALE_MAX).step_by(5) {
-            for frame in [VIEW, FrameSize::WIDE, FrameSize::D2RUST] {
+            for frame in [VIEW, FrameSize::WIDE, FrameSize::D2GAMMA] {
                 let s = UiSpace::new(frame, percent);
                 for (x, y) in [
                     (0, 0),
@@ -429,6 +454,7 @@ mod tests {
 
     #[test]
     fn the_scale_only_applies_while_the_native_pass_draws() {
+        let _guard = test_lock();
         set_ui_scale(125);
         set_native(false);
         assert!(current().is_identity());
@@ -436,8 +462,6 @@ mod tests {
         assert_eq!(current(), UiSpace::new(FrameSize::play(), 125));
         set_ui_scale(500);
         assert_eq!(ui_scale(), UI_SCALE_MAX);
-        set_ui_scale(UI_SCALE_DEFAULT);
-        set_native(false);
     }
 
     /// A mod game's floor above the play frame (panels laid out for 768
@@ -479,7 +503,7 @@ mod tests {
             height: 600,
         };
         assert_eq!(
-            UiSpace::with_floor(FrameSize::D2RUST, 100, wide).ui,
+            UiSpace::with_floor(FrameSize::D2GAMMA, 100, wide).ui,
             FrameSize {
                 width: 1600,
                 height: 1200
@@ -488,17 +512,18 @@ mod tests {
         // The 640 × 480 frame keeps its own layout.
         assert!(UiSpace::with_floor(FrameSize::LOW, 100, floor).is_identity());
 
+        let _guard = test_lock();
         set_ui_floor(floor);
         assert_eq!(UiSpace::new(VIEW, 100).ui, fit);
         assert!(floor_forces_native(VIEW));
         assert_eq!(ui_scale_max(VIEW), 93);
-        set_ui_floor(MIN_UI);
     }
 
     /// D2Gamma's own floor: the same UI frames as before the floor became
     /// a setting, no forced native pass, the full slider.
     #[test]
     fn the_default_floor_is_the_800_by_600_box() {
+        let _guard = test_lock();
         assert_eq!(ui_floor(), MIN_UI);
         for frame in FrameSize::ALL {
             assert!(!floor_forces_native(frame), "{frame:?}");

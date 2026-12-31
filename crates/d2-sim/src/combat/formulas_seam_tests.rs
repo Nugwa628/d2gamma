@@ -1,7 +1,7 @@
 //! The formula hooks' views of a hit (MS3): the hireling flag, the
 //! defender's resist penalty for any unit type, the attacking weapon, the
 //! block and avoid sequence and the hit result flags. Each hook's answer
-//! is used, and D2RUST's games (and a mod game without the hook) are
+//! is used, and D2Gamma's games (and a mod game without the hook) are
 //! unchanged.
 
 use std::sync::{Arc, Mutex};
@@ -32,11 +32,11 @@ struct Hooks {
 
 impl FormulaHooks for Hooks {
     fn avoid_chance(&self, h: &mut dyn FormulaHost, kind: BlockResult) -> Option<i32> {
-        // Hirelings always evade; everyone else keeps D2RUST's chance.
+        // Hirelings always evade; everyone else keeps D2Gamma's chance.
         (kind == BlockResult::Evade && h.is_hireling(Side::Defender)).then_some(100)
     }
     fn defender_resist_penalty(&self, h: &mut dyn FormulaHost) -> Option<i32> {
-        // A penalty for monsters only (any other answer: D2RUST's).
+        // A penalty for monsters only (any other answer: D2Gamma's).
         (h.unit_type(Side::Defender) == Some(UnitType::Monster) && !h.is_hireling(Side::Defender))
             .then_some(-30)
     }
@@ -128,7 +128,7 @@ fn evader(f: &mut Fake, hireling: bool, seed: u32) -> usize {
 
 #[test]
 fn hireling_flag_reaches_the_hooks() {
-    // A draw of 80 misses D2RUST's 50% evade; the mod's hireling evades.
+    // A draw of 80 misses D2Gamma's 50% evade; the mod's hireling evades.
     for (rules, hireling, want) in [
         (Ruleset::Original, true, BlockResult::None),
         (
@@ -168,12 +168,12 @@ fn fire_after(rules: Ruleset, ty: UnitType, hireling: bool) -> i32 {
 #[test]
 fn defender_resist_penalty_reaches_monsters() {
     let m = || Ruleset::Mod(Arc::new(Game::default()));
-    // D2RUST: monsters take no penalty; players and hirelings the test
+    // D2Gamma: monsters take no penalty; players and hirelings the test
     // tables' hell penalty of -100.
     assert_eq!(fire_after(Ruleset::Original, UnitType::Monster, false), 500);
     assert_eq!(fire_after(Ruleset::Original, UnitType::Player, false), 1500);
     assert_eq!(fire_after(Ruleset::Original, UnitType::Monster, true), 1500);
-    // The mod: monsters -30; players and hirelings keep D2RUST's.
+    // The mod: monsters -30; players and hirelings keep D2Gamma's.
     assert_eq!(fire_after(m(), UnitType::Monster, false), 800);
     assert_eq!(fire_after(m(), UnitType::Player, false), 1500);
     assert_eq!(fire_after(m(), UnitType::Monster, true), 1500);
@@ -207,7 +207,7 @@ fn damage_hook_sees_the_weapon() {
     let mut rec = DamageRecord::default();
     fill(&mut f, &s, &c, a, d, &mut rec, false, 0);
     assert_eq!(rec.physical, 1100);
-    // No weapon: the view is `None` and the hook keeps D2RUST's roll.
+    // No weapon: the view is `None` and the hook keeps D2Gamma's roll.
     f.units[a].weapon = None;
     let mut rec = DamageRecord::default();
     let mut own = world(Ruleset::Original);
@@ -274,7 +274,7 @@ fn block_sequence_hook_answers_first() {
 
 #[test]
 fn block_sequence_unchanged_without_the_hook() {
-    // D2RUST's sequence for a range of seeds and modes: a mod game that
+    // D2Gamma's sequence for a range of seeds and modes: a mod game that
     // doesn't answer (or answers `None`) gives the same result and the
     // same draws.
     let c = ct();

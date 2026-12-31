@@ -5,7 +5,7 @@
 //! - `split`: the main server and one official game server, `n1`;
 //! - `split:N`: N official game servers, `n1` .. `nN`;
 //! - `host`: the main server and one player-hosted game server, started
-//!   like the game client starts it (`d2rust-node --host`, its start line
+//!   like the game client starts it (`d2gamma-node --host`, its start line
 //!   on stdin, contracts 11.12), named after its hosting bot, `b0`.
 //!
 //! Every game server reaches the main server through the setup's
@@ -13,7 +13,7 @@
 //! in a scenario), so `cut-link` can cut one link and a restarted main
 //! server is found at the same address.
 //!
-//! The setups run `d2rust-realm` and `d2rust-node`, or stand-ins that need
+//! The setups run `d2gamma-realm` and `d2gamma-node`, or stand-ins that need
 //! no game files: the synthetic `mp-test-synth` for the main server and
 //! `mp-test-stub-node`, a stand-in game server that links with a v1
 //! session handshake and speaks the ready lines and the hosting lines;
@@ -22,14 +22,14 @@
 //! **The command lines** (agreed through the lanes' STATUS files):
 //!
 //! ```text
-//! d2rust-realm --config d2rust-realm.cfg   listen, game_data, data, logs, dev = test,
+//! d2gamma-realm --config d2gamma-realm.cfg listen, game_data, data, logs, dev = test,
 //!                                          bundle_dir = bundles, test_nodes = n1,n2 (writes
 //!                                          bundles/node-ID.bundle and bundles/node-ID.identity
 //!                                          before its ready line)
-//! d2rust-node --config d2rust-node.cfg     bundle, identity, listen, game_data, logs,
+//! d2gamma-node --config d2gamma-node.cfg   bundle, identity, listen, game_data, logs,
 //!                                          realm_addr (the fabric's address for it), hostile, grace_s,
 //!                                          dev = test (dev commands on its stdin)
-//! d2rust-node --host                       stdin: start realm=ADDR realm_cert=HEX64 token=HEX32
+//! d2gamma-node --host                      stdin: start realm=ADDR realm_cert=HEX64 token=HEX32
 //!                                          version=V port=0
 //! ```
 //!
@@ -38,10 +38,10 @@
 //! and its ready line again when it relinks; an official one runs on when
 //! its stdin ends, a hosting one exits.
 //!
-//! **Upgrades** (`server upgrade`): an official `d2rust-node` fetches with
+//! **Upgrades** (`server upgrade`): an official `d2gamma-node` fetches with
 //! `update_command = test`, which stages every version at once. When it
 //! exits [`SWAP_EXIT`] with its [`SWAP_FILE`] marker, the setup starts it
-//! again as the marker's version (`D2RUST_TEST_VERSION`, read with
+//! again as the marker's version (`D2GAMMA_TEST_VERSION`, read with
 //! `dev = test`), as its supervisor would after a swap. `start-node ID
 //! version=V update=off` starts one as another version, without the
 //! updater.
@@ -74,7 +74,7 @@ const DEV_WAIT: Duration = Duration::from_secs(5);
 /// stdin (contracts 11.12: the client kills it after 10 s).
 pub const HOST_EXIT: Duration = Duration::from_secs(10);
 
-/// The exit code of a game server that staged an upgrade (d2rust-node's).
+/// The exit code of a game server that staged an upgrade (d2gamma-node's).
 pub const SWAP_EXIT: i32 = 75;
 
 /// The marker naming the staged version, in a game server's folder.
@@ -149,8 +149,8 @@ impl std::fmt::Display for Setup {
 /// The game-server program.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NodeProgram {
-    /// `d2rust-node` (plan N0b).
-    D2rustNode {
+    /// `d2gamma-node` (plan N0b).
+    D2gammaNode {
         /// The binary (a test build with the `hostile` feature for the
         /// audit scenarios).
         bin: PathBuf,
@@ -168,7 +168,7 @@ impl NodeProgram {
     /// Its name in reports.
     pub fn name(&self) -> &'static str {
         match self {
-            NodeProgram::D2rustNode { .. } => "d2rust-node",
+            NodeProgram::D2gammaNode { .. } => "d2gamma-node",
             NodeProgram::Stub { .. } => "stub",
         }
     }
@@ -176,7 +176,7 @@ impl NodeProgram {
     /// The binary.
     pub fn bin(&self) -> &Path {
         match self {
-            NodeProgram::D2rustNode { bin, .. } | NodeProgram::Stub { bin } => bin,
+            NodeProgram::D2gammaNode { bin, .. } | NodeProgram::Stub { bin } => bin,
         }
     }
 }
@@ -192,12 +192,12 @@ pub struct Nodes {
 
 impl Nodes {
     /// Adds the settings the main server needs for this setup to the
-    /// scenario's: `d2rust-realm` writes the official servers' bundles
+    /// scenario's: `d2gamma-realm` writes the official servers' bundles
     /// itself (contracts 11.10), which it takes only with `dev = test`; a
     /// stand-in needs none. A key the scenario sets stays as it is.
     pub fn add_realm_settings(&self, realm: &Target, settings: &mut Vec<(String, String)>) {
         let add: Vec<(&str, String)> = match (realm, self.setup) {
-            (Target::D2rustRealm { .. }, Setup::Split(_)) => vec![
+            (Target::D2gammaRealm { .. }, Setup::Split(_)) => vec![
                 ("dev", "test".into()),
                 ("bundle_dir", "bundles".into()),
                 ("test_nodes", self.setup.names().join(",")),
@@ -228,7 +228,7 @@ pub struct NodeOpts {
 struct RealmInfo {
     /// Its certificate's SHA-256, in hex.
     cert_hex: String,
-    /// Its folder (where `d2rust-realm` writes the bundles).
+    /// Its folder (where `d2gamma-realm` writes the bundles).
     dir: PathBuf,
     /// The hello a stand-in game server says to a v1 stand-in.
     game: String,
@@ -259,7 +259,7 @@ pub struct NodeProc {
     /// The scenario ended it (kill, stop, quit, crash): its exit is no
     /// failure.
     pub may_exit: bool,
-    /// The version it says it runs (`D2RUST_TEST_VERSION`); `None`: its
+    /// The version it says it runs (`D2GAMMA_TEST_VERSION`); `None`: its
     /// build's.
     pub version: Option<String>,
     /// It fetches upgrades (`update_command = test`).
@@ -443,7 +443,7 @@ impl TopoRun {
                 nodes.program.bin().display()
             )));
         }
-        if nodes.setup == Setup::Host && matches!(nodes.program, NodeProgram::D2rustNode { .. }) {
+        if nodes.setup == Setup::Host && matches!(nodes.program, NodeProgram::D2gammaNode { .. }) {
             return Err(StartError::NotServing(format!(
                 "the hosting bot's host token (HostStart, plan N8) is {NOT_BUILT}"
             )));
@@ -465,7 +465,7 @@ impl TopoRun {
             realm: RealmInfo {
                 cert_hex: d2_quic::fingerprint_hex(&cert),
                 dir: realm_dir.to_path_buf(),
-                game: realm.game.clone().unwrap_or_else(|| "d2rust".into()),
+                game: realm.game.clone().unwrap_or_else(|| "d2gamma".into()),
                 build: realm.build.clone().unwrap_or_else(|| "0.0.0".into()),
                 protocol: realm.protocol.unwrap_or(own.0),
                 tick: realm.tick.unwrap_or(own.1),
@@ -548,10 +548,10 @@ impl TopoRun {
                     .arg(format!("hello_tick={}", r.tick));
             }
         } else {
-            let cfg = n.dir.join("d2rust-node.cfg");
+            let cfg = n.dir.join("d2gamma-node.cfg");
             let mut text = format!("listen = 127.0.0.1:0\nlogs = logs\nrealm_addr = {ingress}\n");
             match &self.program {
-                NodeProgram::D2rustNode { game_dir, .. } => {
+                NodeProgram::D2gammaNode { game_dir, .. } => {
                     let bundles = self.realm.dir.join("bundles");
                     text.push_str(&format!(
                         "bundle = {}\nidentity = {}\ngame_data = {}\n",
@@ -587,8 +587,8 @@ impl TopoRun {
             c.arg("--config").arg(cfg);
         }
         match &n.version {
-            Some(v) => c.env("D2RUST_TEST_VERSION", v),
-            None => c.env_remove("D2RUST_TEST_VERSION"),
+            Some(v) => c.env("D2GAMMA_TEST_VERSION", v),
+            None => c.env_remove("D2GAMMA_TEST_VERSION"),
         };
         c.current_dir(&n.dir);
         Ok(c)

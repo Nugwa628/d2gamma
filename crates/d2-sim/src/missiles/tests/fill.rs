@@ -1,6 +1,6 @@
 //! A mod game's creation fill ([`crate::missiles::fill`]): it replaces
-//! D2RUST's damage setup when it answers, D2RUST's runs when it doesn't,
-//! and D2RUST's own rules keep their setup.
+//! D2Gamma's damage setup when it answers, D2Gamma's runs when it doesn't,
+//! and D2Gamma's own rules keep their setup.
 
 use std::sync::{Arc, Mutex};
 
@@ -8,7 +8,7 @@ use super::*;
 use crate::missiles::fill::FillRequest;
 use crate::rules::{MissileProvider, ModRules, Ruleset};
 
-/// Answers `bits` (none: leaves the fill to D2RUST) and logs the requests.
+/// Answers `bits` (none: leaves the fill to D2Gamma) and logs the requests.
 #[derive(Debug, Default)]
 struct ModFill {
     bits: Option<u32>,
@@ -47,7 +47,7 @@ fn params(w: &World) -> MissileParams {
 }
 
 #[test]
-fn the_mod_fill_replaces_d2rust_setup() {
+fn the_mod_fill_replaces_d2gamma_setup() {
     let mut w = World::new(row());
     let p = Arc::new(ModFill {
         bits: Some(0x10),
@@ -72,7 +72,7 @@ fn the_mod_fill_replaces_d2rust_setup() {
 }
 
 #[test]
-fn without_an_answer_d2rust_fills() {
+fn without_an_answer_d2gamma_fills() {
     let mut w = World::new(row());
     let p = Arc::new(ModFill::default());
     w.fake.rules = Ruleset::Mod(p.clone());

@@ -1,4 +1,4 @@
-//! Single player's shared stash on the real game (D2RUST's own): the
+//! Single player's shared stash on the real game (D2Gamma's own): the
 //! store's moves lift and place the character's real items and rewrite its
 //! file; a stopped move loses and duplicates nothing; a reload of both
 //! sides gives back the same goods; the softcore / hardcore and mod stores
@@ -74,7 +74,7 @@ fn key(mod_id: &str, hardcore: bool) -> EconomyKey {
 /// Starts the game of `character` saved at `file`, after the folder's
 /// recovery (as `play_start`), with the store of `key`.
 fn start(character: &Character, file: &Path, key: EconomyKey) -> Run {
-    let faults = stash::recover_folder(file.parent().unwrap(), stash::D2RUST);
+    let faults = stash::recover_folder(file.parent().unwrap(), stash::D2GAMMA);
     assert!(faults.is_empty(), "{faults:?}");
     let live = app_support::live();
     let base = save::base_save(character);
@@ -100,7 +100,7 @@ fn start(character: &Character, file: &Path, key: EconomyKey) -> Run {
 /// Starts the game again from the character's file (the store's
 /// recovery first: the file is read after it).
 fn restart(file: &Path, key: EconomyKey) -> Run {
-    let faults = stash::recover_folder(file.parent().unwrap(), stash::D2RUST);
+    let faults = stash::recover_folder(file.parent().unwrap(), stash::D2GAMMA);
     assert!(faults.is_empty(), "{faults:?}");
     let c = single_player::load_character(&app_support::game_data(), file, 0).unwrap();
     start(&c, file, key)
@@ -184,7 +184,7 @@ fn stocked(file: &Path, key: EconomyKey) -> Run {
 fn send_take_and_reload_keep_every_item() {
     let dir = temp("send");
     let file = dir.join("Stasher.d2s");
-    let run = stocked(&file, key(stash::D2RUST, false));
+    let run = stocked(&file, key(stash::D2GAMMA, false));
     let before = run.inventory();
     assert_eq!(count(&before, "r01"), 3);
     assert_eq!(count(&before, "key"), 5);
@@ -227,7 +227,7 @@ fn send_take_and_reload_keep_every_item() {
     drop(run);
 
     // Reload: the file has what the inventory had, the store the rest.
-    let run = restart(&file, key(stash::D2RUST, false));
+    let run = restart(&file, key(stash::D2GAMMA, false));
     let inv = run.inventory();
     let st = run.stacks();
     assert_eq!((count(&inv, "r01"), count(&st, "r01")), (2, 1));
@@ -242,7 +242,7 @@ fn send_take_and_reload_keep_every_item() {
 fn a_take_into_a_full_inventory_gives_what_fits() {
     let dir = temp("full");
     let file = dir.join("Stasher.d2s");
-    let run = stocked(&file, key(stash::D2RUST, false));
+    let run = stocked(&file, key(stash::D2GAMMA, false));
     run.ask(StashAsk::SendStackables { guids: run.guids() });
     // Fill the inventory but one cell with scrolls.
     let room = run.on_game(|s, p| stash_items::plain_room(s, p, "isc"));
@@ -291,7 +291,7 @@ fn a_stopped_move_loses_and_duplicates_nothing() {
         Crash::Stored(1),
         Crash::Written,
     ];
-    let k = || key(stash::D2RUST, false);
+    let k = || key(stash::D2GAMMA, false);
     for (i, (at, put)) in puts
         .iter()
         .map(|c| (*c, true))
@@ -336,11 +336,11 @@ fn a_stopped_move_loses_and_duplicates_nothing() {
 fn hardcore_softcore_and_mods_are_apart() {
     let dir = temp("apart");
     let file = dir.join("Stasher.d2s");
-    let run = stocked(&file, key(stash::D2RUST, false));
+    let run = stocked(&file, key(stash::D2GAMMA, false));
     run.ask(StashAsk::SendStackables { guids: run.guids() });
     assert_eq!(count(&run.stacks(), "r01"), 3);
     drop(run);
-    let run = restart(&file, key(stash::D2RUST, true));
+    let run = restart(&file, key(stash::D2GAMMA, true));
     assert!(run.stacks().is_empty());
     drop(run);
     // Another mod's store on this folder's softcore file is refused.
@@ -367,7 +367,7 @@ fn hardcore_softcore_and_mods_are_apart() {
     let run = restart(&mod_file, key("othermod", false));
     assert!(run.stacks().is_empty());
     drop(run);
-    let run = restart(&file, key(stash::D2RUST, false));
+    let run = restart(&file, key(stash::D2GAMMA, false));
     assert_eq!(count(&run.stacks(), "r01"), 3);
 }
 
@@ -378,7 +378,7 @@ fn hardcore_softcore_and_mods_are_apart() {
 fn a_send_past_the_cap_leaves_the_rest() {
     let dir = temp("cap");
     let file = dir.join("Stasher.d2s");
-    let run = stocked(&file, key(stash::D2RUST, false));
+    let run = stocked(&file, key(stash::D2GAMMA, false));
     let mut given = 5;
     loop {
         let room = run.on_game(|s, p| stash_items::plain_room(s, p, "key")) as u32;
@@ -411,7 +411,7 @@ fn seed_a_stash_for_the_shots() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("Stasher.d2s");
     let c = single_player::new_character("barbarian", "Stasher").unwrap();
-    let run = start(&c, &file, key(stash::D2RUST, false));
+    let run = start(&c, &file, key(stash::D2GAMMA, false));
     // The stackable pages: every rune but a few, gems, potions, keys and
     // the misc kinds, sent in batches that fit the inventory.
     let mut kinds: Vec<(String, u32)> = (1..=33)

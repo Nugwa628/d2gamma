@@ -14,7 +14,7 @@ pub struct StateStat {
 /// cleared or replaced).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum StateRemove {
-    /// D2RUST's default: the state's events go, the state goes off and
+    /// D2Gamma's default: the state's events go, the state goes off and
     /// the unit's passives and (a player's) skills are refreshed.
     #[default]
     Default,

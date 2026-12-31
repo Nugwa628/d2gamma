@@ -1,6 +1,6 @@
 //! Voice log (an exactness check): one record per voice
 //! start, stop and parameter change, written as JSON lines under the header
-//! `{"format":"d2rust-audio-log","version":1}`. The parser accepts
+//! `{"format":"d2gamma-audio-log","version":1}`. The parser accepts
 //! exactly what the writer produces and nothing else.
 //!
 //! Record line, keys in this order, no whitespace:
@@ -12,7 +12,7 @@
 use std::fmt::Write as _;
 
 /// Format name in the header.
-pub const LOG_FORMAT: &str = "d2rust-audio-log";
+pub const LOG_FORMAT: &str = "d2gamma-audio-log";
 /// Format version.
 pub const LOG_VERSION: u32 = 1;
 

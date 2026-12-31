@@ -1,6 +1,6 @@
 //! The `play` preview's hover target: which unit a world click is on.
 //!
-//! D2RUST's own, unverified. The hover model is not settled (the base
+//! D2Gamma's own, unverified. The hover model is not settled (the base
 //! game hit-tests the drawn sprites),
 //! so the preview picks the unit whose feet are nearest the mouse,
 //! inside a box standing on the feet ([`HIT_HALF_WIDTH`],
@@ -200,18 +200,18 @@ pub fn monster_hoverable(world: &ClientWorld, u: &super::world::ClientUnit) -> b
     }
 }
 
-/// Half the box width, in screen pixels. D2RUST's own, unverified.
+/// Half the box width, in screen pixels. D2Gamma's own, unverified.
 pub const HIT_HALF_WIDTH: i32 = 24;
 /// Half the box width of an object: its sprite (a waypoint stone, a chest)
 /// is wider than a unit's. The fallback of the feet box only (no drawn
 /// rectangles): the base game hit-tests the drawn frame rectangles,
 /// which the rectangle pick reproduces and which is settled (the hover
 /// pick matches the packets 310/310); the Act I waypoint click path of the scene
-/// scripts hovers the waypoint 28 px from its feet. D2RUST's own.
+/// scripts hovers the waypoint 28 px from its feet. D2Gamma's own.
 pub const HIT_HALF_WIDTH_OBJECT: i32 = 48;
-/// How far the box reaches above the feet. D2RUST's own, unverified.
+/// How far the box reaches above the feet. D2Gamma's own, unverified.
 pub const HIT_ABOVE: i32 = 96;
-/// How far the box reaches below the feet. D2RUST's own, unverified.
+/// How far the box reaches below the feet. D2Gamma's own, unverified.
 pub const HIT_BELOW: i32 = 16;
 
 /// The screen point of a unit's feet: its cell centre drawn by the unit
@@ -670,7 +670,7 @@ mod feet_tests {
     fn static_units_stand_8_rows_above_a_moving_unit_on_the_same_sub_tile() {
         use crate::rules::camera::{FrameSize, OpenMode};
         let at = moving_to_client(100 << 16, 100 << 16);
-        let cam = Camera::new(FrameSize::D2RUST, OpenMode::NONE, at, (0, 0));
+        let cam = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, at, (0, 0));
         let (mx, my) = unit_feet(&cam, 1, (103, 100));
         for t in [2, 4] {
             // static: (sx − sy)·16, (sx + sy)·8; moving: the centre
@@ -685,7 +685,7 @@ mod feet_tests {
         use crate::bridge::world::ClientUnit;
         use crate::rules::camera::{FrameSize, OpenMode};
         let at = moving_to_client(100 << 16, 100 << 16);
-        let cam = Camera::new(FrameSize::D2RUST, OpenMode::NONE, at, (0, 0));
+        let cam = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, at, (0, 0));
         let mut w = ClientWorld::default();
         let mut npc = ClientUnit::new(UnitKey::new(1, 7));
         npc.mode = 1;
@@ -711,7 +711,7 @@ mod feet_tests {
         use crate::bridge::world::ClientUnit;
         use crate::rules::camera::{FrameSize, OpenMode};
         let at = moving_to_client(100 << 16, 100 << 16);
-        let cam = Camera::new(FrameSize::D2RUST, OpenMode::NONE, at, (0, 0));
+        let cam = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, at, (0, 0));
         let mut w = ClientWorld::default();
         let key = UnitKey::new(4, 2);
         let mut item = ClientUnit::new(key);
@@ -1079,7 +1079,7 @@ mod tile_tests {
         let at = moving_to_client(100 << 16, 100 << 16);
         (
             w,
-            Camera::new(FrameSize::D2RUST, OpenMode::NONE, at, (0, 0)),
+            Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, at, (0, 0)),
             key,
         )
     }
@@ -1159,7 +1159,7 @@ mod corpse_tests {
     fn world_with_corpse(right: u16) -> (ClientWorld, Camera, UnitKey, (i32, i32)) {
         use crate::rules::camera::{FrameSize, OpenMode};
         let at = moving_to_client(100 << 16, 100 << 16);
-        let cam = Camera::new(FrameSize::D2RUST, OpenMode::NONE, at, (0, 0));
+        let cam = Camera::new(FrameSize::D2GAMMA, OpenMode::NONE, at, (0, 0));
         let mut w = ClientWorld::default();
         let p = UnitKey::new(0, 1);
         let mut player = ClientUnit::new(p);

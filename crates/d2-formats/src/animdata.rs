@@ -2,7 +2,7 @@
 //! hash buckets, with a default record for names not in the file.
 //!
 //! [`AnimData::parse`] takes the bytes of `AnimData.d2` from the player's game data.
-//! Animation code in D2RUST looks up a COF name here for its frame count, speed and
+//! Animation code in D2Gamma looks up a COF name here for its frame count, speed and
 //! frame events.
 
 use crate::cursor::{invalid, Cursor, FormatError};

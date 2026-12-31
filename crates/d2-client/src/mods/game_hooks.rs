@@ -37,7 +37,7 @@ impl ClientMods {
     /// called once for each game the app starts, and the game's bridge
     /// then speaks the mod wire, handing the hook every S→C mod message
     /// (`crate::bridge::Bridge::set_mod_messages`). Without it the bridge
-    /// stays on D2RUST's own wire and refuses mod messages. A second call
+    /// stays on D2Gamma's own wire and refuses mod messages. A second call
     /// replaces the first.
     pub fn with_mod_messages(
         mut self,

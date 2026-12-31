@@ -8,7 +8,7 @@
 //! The widths are fixed: the game reads them from the DC6 headers;
 //! multi-frame images tile at 256 px.
 //!
-//! D2RUST's own, unverified: the `pentspin` frame follows the client clock
+//! D2Gamma's own, unverified: the `pentspin` frame follows the client clock
 //! ([`PentClock`]: the game's > 50 ms rule).
 
 use d2_sim::tick::TickRate;
@@ -187,7 +187,7 @@ mod tests {
             .collect()
     }
 
-    // D2RUST's own, unverified: draw list against the spec's positions
+    // D2Gamma's own, unverified: draw list against the spec's positions
     #[test]
     fn game_menu_draws_centred_labels_and_pentspin_at_the_selected_row() {
         let f = files();
@@ -253,7 +253,7 @@ mod tests {
         assert_eq!((0..40).map(|i| c.draw(i * 60)).last(), Some(39 % 8));
     }
 
-    /// The server-tick clock runs in real time at the game's 60 Hz: a tick
+    /// The server-tick clock runs in real time at 60 Hz: a tick
     /// is 16.67 ms, not the base rate's 40 ms (which spun the pentagram
     /// 2.4× too fast), so a draw per tick steps every 4th tick.
     #[test]

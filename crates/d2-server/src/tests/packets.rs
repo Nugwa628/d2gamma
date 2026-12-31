@@ -1,7 +1,7 @@
 //! Tests of the packet recorder on the host (`crate::packets`): recording does not
 //! change the game, and the record kinds and their order are pinned. Part of the
 //! `d2-server` test suite (see `mod.rs`).
-//! The D2RUST packet recorder on the host: the game runs the same with it
+//! The D2Gamma packet recorder on the host: the game runs the same with it
 //! on, and the records come out in a fixed set of kinds and order.
 
 use super::fakes::*;

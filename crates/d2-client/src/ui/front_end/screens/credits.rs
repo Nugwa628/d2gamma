@@ -11,7 +11,7 @@
 //! no per-tick text; every glyph (font, frame, x, y, colour) is checked by
 //! the credits text check. Missing text file:
 //! spec C4 r2 is a fatal error; the preview shows an empty list instead
-//! (`// D2RUST's own`: no game run reaches it with the shipped files).
+//! (`// D2Gamma's own`: no game run reaches it with the shipped files).
 
 use crate::ui::front_end::control::{vk, Action, Control, ControlKind};
 use crate::ui::front_end::flow::Trigger;
@@ -353,7 +353,7 @@ fn layout_in(
     out
 }
 
-/// Where the text comes from: the file bytes for (expansion?). D2RUST's own: the
+/// Where the text comes from: the file bytes for (expansion?). D2Gamma's own: the
 /// default reads loose files under `D2_GAME_DIR`; the host replaces it with the
 /// archive reader (`Credits.txt` / `ExpansionCredits.txt`, C4 r1).
 pub type TextSource = Box<dyn Fn(bool) -> Option<Vec<u8>>>;
@@ -469,7 +469,7 @@ impl Screen for CreditsScreen {
 
     fn tick(&mut self, _ctx: &mut FrontCtx) -> Option<Trigger> {
         self.scroll.step(self.credits.c.len());
-        // C3 r6: no automatic return with the shipped files (D2RUST: never).
+        // C3 r6: no automatic return with the shipped files (D2Gamma: never).
         None
     }
 }

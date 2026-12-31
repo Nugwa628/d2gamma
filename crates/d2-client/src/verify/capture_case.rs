@@ -15,7 +15,7 @@
 //! the state key are complete: equal recorded state, equal frame. `--perturb N` flips one byte in
 //! each of the first N saved frames, so exactly N re-hashes differ.
 //!
-//! The source of the D2RUST scene is the seam [`SceneSource`]. The wired one is
+//! The source of the D2Gamma scene is the seam [`SceneSource`]. The wired one is
 //! [`scene_source::WorldScene`]: the recorded camera is checked against the camera rules (view
 //! rectangle, `shiftX`, tile and unit origin; a difference fails the frame), then the recorded
 //! world goes through `world_view::build` and the view rules (`rules::OriginalView`). What the
@@ -68,7 +68,7 @@ pub struct SceneJob<'a> {
 pub enum SceneOutcome {
     /// Compositor inputs for the frame; `view` must be the whole frame.
     Built(Box<Built>),
-    /// No source of the D2RUST scene is wired into this build.
+    /// No source of the D2Gamma scene is wired into this build.
     NotWired,
     /// The source stops at a seam: the recording lacks what the pipeline
     /// needs (the message names it). Reported as not wired, never a pass.
@@ -81,7 +81,7 @@ pub enum SceneOutcome {
     Error(String),
 }
 
-/// The seam from a recorded per-frame state to the D2RUST scene.
+/// The seam from a recorded per-frame state to the D2Gamma scene.
 pub trait SceneSource {
     fn scene(&mut self, job: &SceneJob<'_>) -> SceneOutcome;
 

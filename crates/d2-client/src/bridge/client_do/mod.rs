@@ -42,6 +42,7 @@
 //! and of functions 2, 94 and 95, the functions other than 2–8, 16–36, 38–41, 46–55, 57, 58, 60, 61, 62, 63, 67–70, 73–79, 81, 94 and 95 (left as they were: no effect, flag 0x40
 //! untouched; PROVISIONAL).
 
+mod events;
 mod f001_attack;
 mod f002_throw;
 mod f003_psychic_hammer;
@@ -98,6 +99,7 @@ mod f077_inferno_sentry;
 mod f078_f079_corpse_sentries;
 mod f081_baal_cold_maker;
 mod f094_f095_component;
+mod state_active;
 #[cfg(test)]
 mod test_util;
 
@@ -108,6 +110,9 @@ use super::world::{
     CastTarget, ClientWorld, KindData, ModelInputs, SkillRow, UnitKey, MONSTER, PLAYER,
 };
 use crate::rules::lighting::records::LightKind;
+
+pub use events::{client_missile_event, skill_do_event, skill_end_event, skill_event};
+pub use state_active::active_state_effects;
 
 /// Entries of the do table.
 pub const TABLE_LEN: i16 = 130;
@@ -151,140 +156,209 @@ pub fn client_do(
     skill: u16,
     level: i32,
 ) -> Result<i32, HandlerError> {
+    client_do_with_w(w, inputs, key, skill, level, 0)
+}
+
+/// The client do with (U, skill, level, w_flag). When `w_flag != 0` (item cast),
+/// `cltmissile` uses the offset from U to target and `itemclteffect > 1` overrides `cltdofunc`.
+pub fn client_do_with_w(
+    w: &mut ClientWorld,
+    inputs: &ModelInputs,
+    key: UnitKey,
+    skill: u16,
+    level: i32,
+    w_flag: u16,
+) -> Result<i32, HandlerError> {
     let Some(row) = inputs.tables.skills.get(usize::from(skill)).copied() else {
         return Ok(0);
     };
-    let f = row.cltdofunc;
+    let mut f = row.cltdofunc;
     if !(0..TABLE_LEN).contains(&f) {
         return Ok(0);
     }
-    // The `cltmissile` create (w = 0: no offsets, the
-    // target); flag 0x40 on U either way.
     let mut made = false;
     if row.cltmissile > 0 {
+        let (ox, oy) = if w_flag != 0 {
+            let (tx, ty) = cast_target_point(w, key);
+            if let (Some((ux, uy)), true) =
+                (w.units.get(&key).map(|u| u.cell()), tx != 0 && ty != 0)
+            {
+                (tx - i32::from(ux), ty - i32::from(uy))
+            } else {
+                (0, 0)
+            }
+        } else {
+            (0, 0)
+        };
         made = if row.lob {
-            // The `lob` row (byte +4 bit 0x02): with no
-            // offsets and the target, arc 0 (→ 30).
-            lob(w, inputs, key, row.cltmissile as u32, (0, 0), skill, level)?
+            lob(
+                w,
+                inputs,
+                key,
+                row.cltmissile as u32,
+                (ox, oy),
+                skill,
+                level,
+            )?
+        } else if w_flag != 0 && (ox != 0 || oy != 0) {
+            cast_missile_offset(w, inputs, key, skill, level, (ox, oy))?
         } else {
             cast_missile(w, inputs, key, skill, level)?
         };
         set_flag_40(w, key);
     }
-    // The function (w = 0: no `ItemTgtDo` replacement).
-    let mut ran = if null_entry(f) {
+    if w_flag != 0 && row.itemclteffect > 1 {
+        f = row.itemclteffect;
+    }
+    let init_seed = w
+        .units
+        .get(&key)
+        .and_then(|u| u.seed)
+        .map_or(0, |(lo, _)| lo);
+    let mut ran = if null_entry(f) || !(0..TABLE_LEN).contains(&f) {
         set_flag_40(w, key);
         1
     } else {
-        match f {
-            1 => f001_attack::attack(w, inputs, key, skill, level)?,
-            2 => f002_throw::throw(w, inputs, key, skill)?,
-            3 => f003_psychic_hammer::psychic_hammer(w, inputs, key)?,
-            5 => f005_shock_field::shock_field(w, inputs, key, skill, level)?,
-            4 => f004_dragon_talon::dragon_talon(w, key),
-            7 => f007_dragon_tail::dragon_tail(w, inputs, key, skill, level)?,
-            8 => f008_mind_blast::mind_blast(w, inputs, key, skill, level)?,
-            16 => f016_jab::jab(w, inputs, key, skill),
-            17 => f017_teeth::spread(w, inputs, key, skill, level)?,
-            18 => f018_guided::guided(w, inputs, key, skill, level)?,
-            19 => f019_charged_strike::charged_strike(w, inputs, key, skill, level)?,
-            20 => f020_strafe::strafe(w, inputs, key, skill, level)?,
-            21 => f021_melee_repeat::melee_repeat(w, inputs, key, skill)?,
-            22 => f022_lightning_strike::lightning_strike(w, inputs, key, skill, level)?,
-            23 => f023_charged_bolt::charged_bolt(w, inputs, key, skill, level)?,
-            6 => f006_blade_fury::blade_fury(w, inputs, key, skill, level)?,
-            24 => f024_inferno::inferno(w, inputs, key, skill, level)?,
-            25 => f025_nova::nova(w, inputs, key, skill, level)?,
-            26 => f026_fire_wall::fire_wall(w, inputs, key, skill, level)?,
-            27 => f027_chain_lightning::chain_lightning(w, inputs, key, skill, level)?,
-            28 => f028_meteor::meteor(w, inputs, key, skill, level)?,
-            29 => f029_frozen_orb::frozen_orb(w, inputs, key, skill, level)?,
-            30 => f030_curse::curse(w, inputs, key, skill, level)?,
-            31 => f031_raise::raise(w, inputs, key, skill, level)?,
-            32 => f032_f033_corpse_explosion::corpse_explosion(w, inputs, key, skill, level)?,
-            33 => f032_f033_corpse_explosion::poison_explosion(w, inputs, key, skill, level)?,
-            34 => f034_sacrifice::sacrifice(w, inputs, key, skill, level)?,
-            35 => f035_blessed_hammer::blessed_hammer(w, inputs, key, skill, level)?,
-            36 => f036_fist_of_heavens::fist_of_heavens(w, inputs, key, skill, level)?,
-            37 => f037_charge::charge(w, inputs, key)?,
-            44 => f044_leap_attack::leap_attack(w, inputs, key)?,
-            45 => f045_whirlwind::whirlwind(w, key),
-            38 => f038_f040_find::find_potion(w, inputs, key)?,
-            39 => f039_swing::swing(w, inputs, key)?,
-            40 => f038_f040_find::find_item(w, inputs, key)?,
-            41 => f041_grim_ward::grim_ward(w, inputs, key, skill, level)?,
-            42 => f042_double_throw::double_throw(w, inputs, key, skill, level)?,
-            46 => super::client_do_mon::maggot_egg(w, key),
-            47 | 52 => super::client_do_mon::submerge_frame(w, key),
-            48 => super::client_do_mon::andariel_spray(w, inputs, key, skill, level)?,
-            49 => super::client_do_mon::swarm_move(w, inputs, key, skill, level)?,
-            // Nest: its point is the used skill
-            // entry's params 2 and 3, which read 0 here: 0.
-            50 => 0,
-            51 => super::client_do_mon::gargoyle_trap(w, inputs, key, skill, level)?,
-            53 => super::client_do_mon::fetish_aura(w, inputs, key, skill, level)?,
-            54 => super::client_do_mon::fetish_inferno(w, inputs, key, skill, level)?,
-            55 => f055_prime_poison_nova::prime_poison_nova(w, inputs, key, skill, level)?,
-            56 => super::client_do_mon::diablo_light(w, inputs, key, skill, level)?,
-            57 => f057_finger_mage_spider::finger_mage_spider(w, inputs, key, skill, level)?,
-            58 => f058_diablo_wall::diablo_wall(w, inputs, key, skill, level)?,
-            59 => f059_diablo_run::diablo_run(w, inputs, key, skill)?,
-            60 => f060_desert_turret::desert_turret(w, inputs, key, skill, level)?,
-            61 => f061_arcane_tower::arcane_tower(w, inputs, key, skill, level)?,
-            62 => f062_mosquito::mosquito(w, inputs, key, skill)?,
-            63 => f063_regurgitator_eat::regurgitator_eat(w, inputs, key, skill, level)?,
-            64 => f064_queen_death::queen_death(w, inputs, key)?,
-            66 => f066_missile_skill::missile_skill(w, inputs, key, skill, level)?,
-            67 => f067_f069_calc1_spread::calc1_spread(
-                w,
-                inputs,
-                key,
-                skill,
-                level,
-                f067_f069_calc1_spread::FIRESTORM,
-            )?,
-            68 => f067_f069_calc1_spread::calc1_spread(
-                w,
-                inputs,
-                key,
-                skill,
-                level,
-                f067_f069_calc1_spread::TWISTER,
-            )?,
-            69 => f067_f069_calc1_spread::calc1_spread(
-                w,
-                inputs,
-                key,
-                skill,
-                level,
-                f067_f069_calc1_spread::TORNADO,
-            )?,
-            70 => f070_wake_maker::wake_maker(w, inputs, key, skill, level)?,
-            73 => f073_teleport_end::teleport_end(w, inputs, key, skill)?,
-            72 => f072_imp_fireball::imp_fireball(w, inputs, key, skill, level)?,
-            74 => f074_imp_teleport::imp_teleport(w, inputs, key, skill)?,
-            75 => f075_siege_beast_stomp::siege_beast_stomp(w, inputs, skill),
-            76 => f076_death_maul::death_maul(w, inputs, key, skill, level)?,
-            77 => f077_inferno_sentry::inferno_sentry(w, inputs, key, skill, level)?,
-            78 => f078_f079_corpse_sentries::death_sentry(w, inputs, key, skill, level)?,
-            79 => f078_f079_corpse_sentries::fenris_rage(w, inputs, key, skill, level)?,
-            81 => f081_baal_cold_maker::baal_cold_maker(w, inputs, key, skill, level)?,
-            94 => f094_f095_component::component_missile(w, inputs, key, skill, level, 10)?,
-            95 => f094_f095_component::component_missile(w, inputs, key, skill, level, 11)?,
-            // PROVISIONAL: the other functions are not modelled.
-            _ => return Ok(0),
-        }
+        dispatch_do_func(w, inputs, key, f, skill, level, init_seed)?
     };
     ran |= i32::from(made);
-    // The unit's cast light is detached and removed either way.
     super::modes::remove_unit_light(w, key);
     if ran == 0 {
         return Ok(0);
     }
-    // The sound tail.
     sound_tail(w, inputs, key, &row);
     skill_lock(w, inputs, key, skill, level, &row)?;
     Ok(1)
+}
+
+/// Shared client do-function dispatcher for casts, item casts, progressive skills, and state ticks.
+pub(super) fn dispatch_do_func(
+    w: &mut ClientWorld,
+    inputs: &ModelInputs,
+    key: UnitKey,
+    f: i16,
+    skill: u16,
+    level: i32,
+    init_seed: u32,
+) -> Result<i32, HandlerError> {
+    let ran = match f {
+        1 => f001_attack::attack(w, inputs, key, skill, level)?,
+        2 => f002_throw::throw(w, inputs, key, skill)?,
+        3 => f003_psychic_hammer::psychic_hammer(w, inputs, key)?,
+        5 => f005_shock_field::shock_field(w, inputs, key, skill, level)?,
+        4 => f004_dragon_talon::dragon_talon(w, key),
+        7 => f007_dragon_tail::dragon_tail(w, inputs, key, skill, level)?,
+        8 => f008_mind_blast::mind_blast(w, inputs, key, skill, level)?,
+        9 => events::aura_missile_at_target(w, inputs, key, skill, level)?,
+        10 => events::aura_missiles_on_target_velocity(w, inputs, key, skill, level)?,
+        11 | 83 => {
+            events::aura_clt_create_missile_at_target(w, inputs, key, skill, level, init_seed)?
+        }
+        12 => events::aura_state_overlay(w, inputs, key, skill, true)?,
+        13 => events::aura_state_overlay(w, inputs, key, skill, false)?,
+        14 => events::aura_cast_attack_at_coords(w, inputs, key, skill, level)?,
+        15 => events::aura_projectile_missile(w, inputs, key, skill, level)?,
+        16 => f016_jab::jab(w, inputs, key, skill),
+        17 => f017_teeth::spread(w, inputs, key, skill, level)?,
+        18 => f018_guided::guided(w, inputs, key, skill, level)?,
+        19 => f019_charged_strike::charged_strike(w, inputs, key, skill, level)?,
+        20 => f020_strafe::strafe(w, inputs, key, skill, level)?,
+        21 => f021_melee_repeat::melee_repeat(w, inputs, key, skill)?,
+        22 => f022_lightning_strike::lightning_strike(w, inputs, key, skill, level)?,
+        23 => f023_charged_bolt::charged_bolt(w, inputs, key, skill, level)?,
+        6 => f006_blade_fury::blade_fury(w, inputs, key, skill, level)?,
+        24 => f024_inferno::inferno(w, inputs, key, skill, level)?,
+        25 => f025_nova::nova(w, inputs, key, skill, level)?,
+        26 => f026_fire_wall::fire_wall(w, inputs, key, skill, level)?,
+        27 => f027_chain_lightning::chain_lightning(w, inputs, key, skill, level)?,
+        28 => f028_meteor::meteor(w, inputs, key, skill, level)?,
+        29 => f029_frozen_orb::frozen_orb(w, inputs, key, skill, level)?,
+        30 => f030_curse::curse(w, inputs, key, skill, level)?,
+        31 => f031_raise::raise(w, inputs, key, skill, level)?,
+        32 => f032_f033_corpse_explosion::corpse_explosion(w, inputs, key, skill, level)?,
+        33 => f032_f033_corpse_explosion::poison_explosion(w, inputs, key, skill, level)?,
+        34 => f034_sacrifice::sacrifice(w, inputs, key, skill, level)?,
+        35 => f035_blessed_hammer::blessed_hammer(w, inputs, key, skill, level)?,
+        36 => f036_fist_of_heavens::fist_of_heavens(w, inputs, key, skill, level)?,
+        37 => f037_charge::charge(w, inputs, key)?,
+        44 => f044_leap_attack::leap_attack(w, inputs, key)?,
+        45 => f045_whirlwind::whirlwind(w, key),
+        38 => f038_f040_find::find_potion(w, inputs, key)?,
+        39 => f039_swing::swing(w, inputs, key)?,
+        40 => f038_f040_find::find_item(w, inputs, key)?,
+        41 => f041_grim_ward::grim_ward(w, inputs, key, skill, level)?,
+        42 => f042_double_throw::double_throw(w, inputs, key, skill, level)?,
+        46 => super::client_do_mon::maggot_egg(w, key),
+        47 | 52 => super::client_do_mon::submerge_frame(w, key),
+        48 => super::client_do_mon::andariel_spray(w, inputs, key, skill, level)?,
+        49 => super::client_do_mon::swarm_move(w, inputs, key, skill, level)?,
+        // Nest: its point is the used skill
+        // entry's params 2 and 3, which read 0 here: 0.
+        50 => 0,
+        51 => super::client_do_mon::gargoyle_trap(w, inputs, key, skill, level)?,
+        53 => super::client_do_mon::fetish_aura(w, inputs, key, skill, level)?,
+        54 => super::client_do_mon::fetish_inferno(w, inputs, key, skill, level)?,
+        55 => f055_prime_poison_nova::prime_poison_nova(w, inputs, key, skill, level)?,
+        56 => super::client_do_mon::diablo_light(w, inputs, key, skill, level)?,
+        57 => f057_finger_mage_spider::finger_mage_spider(w, inputs, key, skill, level)?,
+        58 => f058_diablo_wall::diablo_wall(w, inputs, key, skill, level)?,
+        59 => f059_diablo_run::diablo_run(w, inputs, key, skill)?,
+        60 => f060_desert_turret::desert_turret(w, inputs, key, skill, level)?,
+        61 => f061_arcane_tower::arcane_tower(w, inputs, key, skill, level)?,
+        62 => f062_mosquito::mosquito(w, inputs, key, skill)?,
+        63 => f063_regurgitator_eat::regurgitator_eat(w, inputs, key, skill, level)?,
+        64 => f064_queen_death::queen_death(w, inputs, key)?,
+        66 => f066_missile_skill::missile_skill(w, inputs, key, skill, level)?,
+        67 => f067_f069_calc1_spread::calc1_spread(
+            w,
+            inputs,
+            key,
+            skill,
+            level,
+            f067_f069_calc1_spread::FIRESTORM,
+        )?,
+        68 => f067_f069_calc1_spread::calc1_spread(
+            w,
+            inputs,
+            key,
+            skill,
+            level,
+            f067_f069_calc1_spread::TWISTER,
+        )?,
+        69 => f067_f069_calc1_spread::calc1_spread(
+            w,
+            inputs,
+            key,
+            skill,
+            level,
+            f067_f069_calc1_spread::TORNADO,
+        )?,
+        70 => f070_wake_maker::wake_maker(w, inputs, key, skill, level)?,
+        73 => f073_teleport_end::teleport_end(w, inputs, key, skill)?,
+        72 => f072_imp_fireball::imp_fireball(w, inputs, key, skill, level)?,
+        74 => f074_imp_teleport::imp_teleport(w, inputs, key, skill)?,
+        75 => f075_siege_beast_stomp::siege_beast_stomp(w, inputs, skill),
+        76 => f076_death_maul::death_maul(w, inputs, key, skill, level)?,
+        77 => f077_inferno_sentry::inferno_sentry(w, inputs, key, skill, level)?,
+        78 => f078_f079_corpse_sentries::death_sentry(w, inputs, key, skill, level)?,
+        79 => f078_f079_corpse_sentries::fenris_rage(w, inputs, key, skill, level)?,
+        81 => f081_baal_cold_maker::baal_cold_maker(w, inputs, key, skill, level)?,
+        84 => events::thunder_storm_bolt(w, inputs, key, skill, level)?,
+        85 => state_active::state_open_wounds(w, inputs, key)?,
+        86 => state_active::pal_random_radius_missile_field(w, inputs, key, skill, level)?,
+        87 => state_active::sor_random_radius_missile(w, inputs, key, skill, level)?,
+        88 => state_active::emon_homing_to_owner(w, key),
+        89 => state_active::emon_vine_attack(w, inputs, key, skill, level)?,
+        90 => state_active::multi_missile_directed(w, inputs, key, skill, level)?,
+        91 => events::dual_missile_at_coords(w, inputs, key, skill, level, init_seed)?,
+        92 => events::dual_missile_with_z(w, inputs, key, skill, level)?,
+        93 => events::blood_and_missile_b(w, inputs, key, skill, level)?,
+        94 => f094_f095_component::component_missile(w, inputs, key, skill, level, 10)?,
+        95 => f094_f095_component::component_missile(w, inputs, key, skill, level, 11)?,
+        96 => events::offset_missile_count(w, inputs, key, skill, level)?,
+        _ => return Ok(0),
+    };
+    Ok(ran)
 }
 
 /// The do tail's skill-use lock: d := the skill's
@@ -323,6 +397,25 @@ fn skill_lock(
 /// audio layer in the client missiles' sound list, after the sounds of
 /// any missile the do made. The local player's skill-use lock follows
 /// ([`skill_lock`]).
+/// Adds a visual overlay and its optional light to `unit`.
+pub(super) fn add_unit_overlay(
+    w: &mut ClientWorld,
+    inputs: &ModelInputs,
+    unit: UnitKey,
+    id: u16,
+    kind: u8,
+) {
+    super::overlay_lights::create(w, inputs, unit, id, kind);
+    w.hit_overlays.push(super::hit_overlays::HitOverlay {
+        tick: w.server_ticks,
+        unit,
+        id,
+        kind,
+        args: [0; 3],
+        remove: false,
+    });
+}
+
 fn sound_tail(w: &mut ClientWorld, inputs: &ModelInputs, key: UnitKey, row: &SkillRow) {
     if row.dosound > 0 {
         w.objclient.missile_sounds.push(MissileSound::Request {
@@ -340,7 +433,7 @@ fn sound_tail(w: &mut ClientWorld, inputs: &ModelInputs, key: UnitKey, row: &Ski
     }
     if row.tgtoverlay > 0 {
         if let Some(t) = path_target_unit(w, key) {
-            super::overlay_lights::create(w, inputs, t, row.tgtoverlay as u16, 2);
+            add_unit_overlay(w, inputs, t, row.tgtoverlay as u16, 2);
         }
     }
 }
@@ -376,6 +469,41 @@ fn cast_missile(
         y: i32::from(y),
         tx,
         ty,
+        skill: i32::from(skill),
+        level,
+        owner_dir64: owner_dir64(w, key),
+        ..CreateRecord::default()
+    };
+    Ok(create(w, &inputs.tables.missiles, &rec, inputs.high_light_quality)?.is_some())
+}
+
+fn cast_missile_offset(
+    w: &mut ClientWorld,
+    inputs: &ModelInputs,
+    key: UnitKey,
+    skill: u16,
+    level: i32,
+    (ox, oy): (i32, i32),
+) -> Result<bool, HandlerError> {
+    let Some(row) = inputs.tables.skills.get(usize::from(skill)) else {
+        return Ok(false);
+    };
+    let Some(u) = w.units.get(&key) else {
+        return Ok(false);
+    };
+    let (ux, uy) = u.cell();
+    let (tx, ty) = cast_target_point(w, key);
+    if tx == 0 || ty == 0 {
+        return Ok(false);
+    }
+    let rec = CreateRecord {
+        flags: flag::POSITION | flag::TARGET_ABSOLUTE,
+        owner: Some(key),
+        class: row.cltmissile as u32,
+        x: i32::from(ux) + ox,
+        y: i32::from(uy) + oy,
+        tx: tx + ox,
+        ty: ty + oy,
         skill: i32::from(skill),
         level,
         owner_dir64: owner_dir64(w, key),
@@ -930,12 +1058,26 @@ fn ring(
     level: i32,
     v: i32,
 ) -> Result<(), HandlerError> {
-    let Some((x, y)) = w.units.get(&key).map(|u| u.cell()) else {
+    ring_at(w, inputs, key, key, m, skill, level, v)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn ring_at(
+    w: &mut ClientWorld,
+    inputs: &ModelInputs,
+    owner: UnitKey,
+    center: UnitKey,
+    m: u32,
+    skill: u16,
+    level: i32,
+    v: i32,
+) -> Result<(), HandlerError> {
+    let Some((x, y)) = w.units.get(&center).map(|u| u.cell()) else {
         return Ok(());
     };
     let mut rec = CreateRecord {
         flags: flag::POSITION | flag::TARGET_RELATIVE,
-        owner: Some(key),
+        owner: Some(owner),
         class: m,
         x: i32::from(x),
         y: i32::from(y),

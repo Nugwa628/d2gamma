@@ -234,6 +234,12 @@ impl QuestWorld for Fake3 {
     fn set_client_save_flags(&mut self, player: UnitId, flags: u16) {
         self.f.set_client_save_flags(player, flags)
     }
+    fn warp_to_level(&mut self, player: UnitId, level: u32, arg: u32) {
+        self.f.warp_to_level(player, level, arg)
+    }
+    fn activate_waypoint(&mut self, player: UnitId, level: u32, difficulty: u8) {
+        self.f.activate_waypoint(player, level, difficulty)
+    }
     fn frame(&self) -> i32 {
         self.f.frame()
     }
@@ -533,7 +539,7 @@ impl QuestWorld for Fake3 {
     fn special_monster(&mut self, _: UnitId) -> bool {
         self.special
     }
-    fn blocked(&mut self, _: RoomId, x: i32, y: i32, mask: u32) -> bool {
+    fn box_collides(&mut self, _: RoomId, x: i32, y: i32, _: i32, mask: u32) -> bool {
         self.f.log.push(format!("blocked? {x} {y} {mask:#x}"));
         self.blocked.contains(&(x, y))
     }
@@ -546,7 +552,7 @@ impl QuestWorld for Fake3 {
     fn is_trading(&mut self, player: UnitId) -> bool {
         self.trading.contains(&player)
     }
-    fn weapon_code(&mut self, player: UnitId) -> Option<[u8; 4]> {
+    fn wielded_weapon_code(&mut self, player: UnitId) -> Option<[u8; 4]> {
         self.weapons.get(&player).copied()
     }
 }

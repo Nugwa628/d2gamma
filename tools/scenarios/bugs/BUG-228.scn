@@ -1,0 +1,20 @@
+scenario 2
+tick_rate 25
+# BUG-228: the Moldy Tome is shown, and its answer starts the tower quest.
+name bug-228-moldy-tome
+seed 1234
+end 260
+char class 4
+char level 80
+char area 0 4
+at 0 dev god on
+at 2 poke goto preset 4 2:8
+at 100 msg InteractWithEntity type=2 id=@2:8
+at 150 check received(0x27) == 1
+at 150 check client.dialog_lines != null
+at 160 key-if 32 server.f != null
+at 170 key-if 32 server.f != null
+at 180 key-if 32 server.f != null
+at 190 key-if 32 server.f != null
+at 240 check sent(0x31) == 1
+at 240 check client.dialog_lines == null

@@ -434,7 +434,7 @@ fn player(
             let was_dead = u.is_dead();
             u.flag_2 = Some(true);
             u.mode = neutral;
-            // PROVISIONAL (D2RUST's own, unverified):
+            // PROVISIONAL (D2Gamma's own, unverified):
             // places a unit that was dead at its point, as 0x15's place
             // (without the free-point fallback).
             // The respawn's 0x0D code 7 (C→S 0x41) is the only message
@@ -886,6 +886,7 @@ fn monster(
             let row = *row;
             super::msg::lighting::monster_light(w, key, &row);
         }
+        w.units.get_mut(&key).expect("present").flag_ex &= !0x40000;
     }
     // head, pathed request: > 0 → path type :=.
     // A 0x67 walk carries its path type here (Warriv's
@@ -909,6 +910,7 @@ fn monster(
         if let Some(u) = w.units.get_mut(&key) {
             u.used_skill = None;
         }
+        umod_phase0(w, inputs, key)?;
     }
     // class gate.
     let class = w.units[&key].class;
@@ -978,6 +980,7 @@ fn monster(
         // After the get-hit mode set, the blood spray with (U, 1,
         // 0).
         0x06 => {
+            set_le_hit_flag(w, key, r[2] & 0x80 != 0);
             let life = life_byte(r[2]);
             let mut bleed = true;
             if life != 0 {
@@ -994,11 +997,11 @@ fn monster(
                 super::blood_spray::spray(w, inputs, key, 1, false)?;
             }
             arm_hit_flash(w, inputs, key);
+            umod_phase3(w, inputs, key)?;
         }
         0x07 => {
-            // code 7: flag 0x20 := not `monstats2` `shadow`
-            // (the only request that clears a held death's no-shadow
-            // flag).
+            // The unit stands: selectable (a hireling always, else by its
+            // class), its shadow and its attackable flag back.
             if let Some(s) = inputs
                 .tables
                 .monsters
@@ -1006,7 +1009,10 @@ fn monster(
                 .and_then(|c| c.as_ref())
                 .and_then(|c| c.setup.as_ref())
             {
-                w.units.get_mut(&key).expect("present").flag_20 = !s.shadow;
+                let u = w.units.get_mut(&key).expect("present");
+                u.flag_2 = Some(u.flag_200 || s.is_sel);
+                u.flag_20 = !s.shadow;
+                u.flag_4 |= s.is_att;
             }
             // A record with life byte ≠ 0 sets
             // stat 6 := << 8 (the 0x6D hireling update of a hireling
@@ -1046,6 +1052,7 @@ fn monster(
             hit(w, r[6]);
             w.units.get_mut(&key).expect("present").stats.insert(6, 0);
             death_groups(w, inputs, key, class)?;
+            super::change_class::split_at_death(w, inputs, key, class)?;
             let base_id = inputs.tables.monsters[class as usize]
                 .as_ref()
                 .map_or(0, |c| c.base_id);
@@ -1083,6 +1090,7 @@ fn monster(
         // spray with (U, 1, 1) and the hit overlays
         // with (U, 0xD).
         0x13 => {
+            set_le_hit_flag(w, key, r[1] & 0x80 != 0);
             let life = life_byte(r[1]);
             if life != 0 {
                 w.units
@@ -1095,6 +1103,7 @@ fn monster(
             super::blood_spray::spray(w, inputs, key, 1, true)?;
             arm_hit_flash(w, inputs, key);
             hit_overlays(w, inputs, key, m::KNOCKBACK);
+            umod_phase3(w, inputs, key)?;
         }
         // row 0x14: ≠ 0 → stat 6 := << 8 (no life-byte
         // transform), so the code 6 that ends the knockback compares its
@@ -1250,23 +1259,99 @@ fn monster(
     umod_phase1(w, inputs, key)
 }
 
-/// The client umod hooks of phase 1 with (U, 0, 1):
-/// only umod 22 `questcomplete` has one,
-/// by U's class and mode after the case. Class 284
-/// `maggotqueen1` in mode 14: one client missile 353
-/// `queendeathcenter` at U's cell, owner the local player
-/// (none → nothing), flags 1, skill 0, level 1.
-/// PROVISIONAL (umod 22, mode 0): the mode-0
-/// bosses' quest effects (Andariel 156 … Baal crab 544) are not modelled;
-/// settled by a check that kills one of them.
+fn set_le_hit_flag(w: &mut ClientWorld, key: UnitKey, on: bool) {
+    if let Some(u) = w.units.get_mut(&key) {
+        if let KindData::Monster(m) = &mut u.kind {
+            if on {
+                m.flags |= super::monster_anim::FLAG_LE_HIT;
+            } else {
+                m.flags &= !super::monster_anim::FLAG_LE_HIT;
+            }
+        }
+    }
+}
+
+fn umod_phase0(
+    w: &mut ClientWorld,
+    inputs: &ModelInputs,
+    key: UnitKey,
+) -> Result<(), HandlerError> {
+    const LE_GETHIT_HOOK: u32 = 0x004A_D890;
+    const LIGHT_UNIQUE: u32 = 195;
+    let Some(u) = w.units.get(&key) else {
+        return Ok(());
+    };
+    let KindData::Monster(d) = &u.kind else {
+        return Ok(());
+    };
+    if d.flags & 8 == 0 || u.mode != monster_mode::GET_HIT || u.frame >> 8 != 2 {
+        return Ok(());
+    }
+    let level = u.stat(12) >> 1;
+    let Some(hooks) = crate::rules::umod_hooks::hooks_for(&d.umods, 0) else {
+        return Ok(());
+    };
+    for (_, hook) in hooks {
+        if hook == LE_GETHIT_HOOK {
+            super::monster_anim::spawn_directional_missiles(w, inputs, key, LIGHT_UNIQUE, level)?;
+        }
+    }
+    Ok(())
+}
+
+fn umod_phase3(
+    w: &mut ClientWorld,
+    inputs: &ModelInputs,
+    key: UnitKey,
+) -> Result<(), HandlerError> {
+    const LE_SOFTHIT_HOOK: u32 = 0x004A_D8E0;
+    const LIGHT_UNIQUE: u32 = 195;
+    let Some(u) = w.units.get(&key) else {
+        return Ok(());
+    };
+    let KindData::Monster(d) = &u.kind else {
+        return Ok(());
+    };
+    if d.flags & 8 == 0 || u.mode == monster_mode::GET_HIT {
+        return Ok(());
+    }
+    let level = u.stat(12) >> 1;
+    let Some(hooks) = crate::rules::umod_hooks::hooks_for(&d.umods, 3) else {
+        return Ok(());
+    };
+    for (_, hook) in hooks {
+        if hook == LE_SOFTHIT_HOOK {
+            super::monster_anim::spawn_directional_missiles(w, inputs, key, LIGHT_UNIQUE, level)?;
+        }
+    }
+    Ok(())
+}
+
+/// Phase-1 umod hooks (`umod 22` boss death effects).
 fn umod_phase1(
     w: &mut ClientWorld,
     inputs: &ModelInputs,
     key: UnitKey,
 ) -> Result<(), HandlerError> {
+    use super::client_missiles::{create, flag, CreateRecord};
     const QUEST_COMPLETE: u32 = 0x004A_D2F0;
-    const MAGGOT_QUEEN: u32 = 284;
+    const BR_DEATH_CONTROL: u32 = 284;
+    const TOWER_MIST: u32 = 291;
+    const BR_DEATH_SMOKES1: u32 = 293;
+    const BR_DEATH_SPIRITS1: u32 = 296;
+    const MEPHISTO_DEATH_CONTROL: u32 = 299;
+    const MEPHISTO_DO_NOT_DRAW: u32 = 306;
+    const ANDY_CONTROL0: u32 = 307;
+    const TOWER_CHEST_SPAWNER: u32 = 332;
+    const RADAMENT_DEATH: u32 = 347;
     const QUEEN_DEATH_CENTRE: u32 = 353;
+    const MEPHISTO_HOLE_DELAY: u32 = 358;
+    const DURIEL_DEATH_CONTROL: u32 = 363;
+    const ORB_MIST: u32 = 368;
+    const IZUAL_CONTROL: u32 = 379;
+    const ANCIENT_DEATH_CENTER: u32 = 541;
+    const OVERSEER_CONTROL: u32 = 602;
+    const BAAL_FX_CONTROL: u32 = 625;
     let Some(u) = w.units.get(&key) else {
         return Ok(());
     };
@@ -1277,28 +1362,164 @@ fn umod_phase1(
         return Ok(());
     };
     let (class, mode, (x, y)) = (u.class, u.mode, u.cell());
-    for (_, hook) in hooks {
-        if hook != QUEST_COMPLETE || class != MAGGOT_QUEEN || mode != monster_mode::SEQUENCE {
-            continue;
-        }
-        let Some(player) = w.local_player else {
-            continue;
-        };
-        let rec = super::client_missiles::CreateRecord {
-            flags: super::client_missiles::flag::POSITION,
-            owner: Some(player),
-            class: QUEEN_DEATH_CENTRE,
-            x: i32::from(x),
-            y: i32::from(y),
+    let (ix, iy) = (i32::from(x), i32::from(y));
+    let find_object = |w: &ClientWorld, obj_class: u32| {
+        w.units
+            .values()
+            .find(|o| o.key.unit_type == OBJECT && o.class == obj_class)
+            .map(|o| (o.key, o.cell()))
+    };
+    let spawn_origin = |w: &mut ClientWorld, mclass: u32| {
+        let rec = CreateRecord {
+            owner: Some(key),
+            origin: Some(key),
+            class: mclass,
             level: 1,
             ..Default::default()
         };
-        super::client_missiles::create(
-            w,
-            &inputs.tables.missiles,
-            &rec,
-            inputs.high_light_quality,
-        )?;
+        create(w, &inputs.tables.missiles, &rec, inputs.high_light_quality)
+    };
+    let spawn_pos = |w: &mut ClientWorld, owner: UnitKey, mclass: u32, px: i32, py: i32| {
+        let rec = CreateRecord {
+            flags: flag::POSITION,
+            owner: Some(owner),
+            class: mclass,
+            x: px,
+            y: py,
+            level: 1,
+            ..Default::default()
+        };
+        create(w, &inputs.tables.missiles, &rec, inputs.high_light_quality)
+    };
+    for (_, hook) in hooks {
+        if hook != QUEST_COMPLETE {
+            continue;
+        }
+        match (class, mode) {
+            (0x9C, monster_mode::DEATH) => {
+                spawn_origin(w, ANDY_CONTROL0)?;
+            }
+            (0x2D, monster_mode::DEATH) => {
+                let (tx, ty) = find_object(w, 0x173).map_or((ix - 15, iy - 15), |(_, (ox, oy))| {
+                    (i32::from(ox), i32::from(oy))
+                });
+                let rec = CreateRecord {
+                    flags: flag::TARGET_ABSOLUTE | 0x400,
+                    owner: Some(key),
+                    origin: Some(key),
+                    class: TOWER_MIST,
+                    tx,
+                    ty,
+                    level: 1,
+                    ..Default::default()
+                };
+                create(w, &inputs.tables.missiles, &rec, inputs.high_light_quality)?;
+                if let Some(mk) = spawn_pos(w, key, TOWER_CHEST_SPAWNER, tx, ty)? {
+                    if let Some(m) = w.objclient.missiles.get_mut(&mk) {
+                        m.d2c = 0;
+                    }
+                }
+            }
+            (0xE5, monster_mode::DEATH) => {
+                if let Some(player) = w.local_player {
+                    spawn_pos(w, player, RADAMENT_DEATH, ix, iy)?;
+                }
+            }
+            (0xD3, monster_mode::DEATH) => {
+                if let Some(player) = w.local_player {
+                    spawn_pos(w, player, DURIEL_DEATH_CONTROL, ix, iy)?;
+                }
+            }
+            (0xF2, monster_mode::DEATH) => {
+                if let Some(mk) = spawn_origin(w, MEPHISTO_DEATH_CONTROL)? {
+                    if let Some(m) = w.objclient.missiles.get_mut(&mk) {
+                        m.d28 = 0x4B;
+                        m.d2c = 0x4B;
+                    }
+                }
+                spawn_origin(w, MEPHISTO_HOLE_DELAY)?;
+                spawn_origin(w, MEPHISTO_DO_NOT_DRAW)?;
+            }
+            (0x100, monster_mode::DEATH) => {
+                spawn_origin(w, IZUAL_CONTROL)?;
+            }
+            (0x16E, monster_mode::DEATH) => {
+                let target = find_object(w, 0x182);
+                let (tx, ty) = target.map_or((ix - 15, iy - 15), |(_, (ox, oy))| {
+                    (i32::from(ox), i32::from(oy))
+                });
+                let rec = CreateRecord {
+                    flags: flag::TARGET_ABSOLUTE | 0x400,
+                    owner: Some(key),
+                    origin: Some(key),
+                    class: ORB_MIST,
+                    tx,
+                    ty,
+                    level: 1,
+                    ..Default::default()
+                };
+                if let Some(mk) =
+                    create(w, &inputs.tables.missiles, &rec, inputs.high_light_quality)?
+                {
+                    if let (Some((tk, _)), Some(m)) = (target, w.objclient.missiles.get_mut(&mk)) {
+                        m.d28 = tk.guid as i32;
+                    }
+                }
+            }
+            (0x11C, monster_mode::SEQUENCE) => {
+                if let Some(player) = w.local_player {
+                    spawn_pos(w, player, QUEEN_DEATH_CENTRE, ix, iy)?;
+                }
+            }
+            (0x10B, monster_mode::DEATH) => {
+                if let Some(mk) = spawn_origin(w, BR_DEATH_CONTROL)? {
+                    if let Some(m) = w.objclient.missiles.get_mut(&mk) {
+                        m.d28 = 0x32;
+                    }
+                }
+                spawn_origin(w, BR_DEATH_SPIRITS1)?;
+                spawn_origin(w, BR_DEATH_SMOKES1)?;
+            }
+            (0x1DF, monster_mode::DEATH) => {
+                if let Some(mk) = spawn_pos(w, key, OVERSEER_CONTROL, ix, iy)? {
+                    if let Some(m) = w.objclient.missiles.get_mut(&mk) {
+                        m.d28 = 0x19;
+                    }
+                }
+            }
+            (0x220, monster_mode::DEATH) => {
+                if let Some(player) = w.local_player {
+                    spawn_pos(w, player, BAAL_FX_CONTROL, ix, iy)?;
+                }
+            }
+            (0x21C..=0x21E, monster_mode::DEATH) => {
+                let obj_class = match class {
+                    0x21C => 0x1DB,
+                    0x21D => 0x1DC,
+                    _ => 0x1DA,
+                };
+                if let Some((tk, (ox, oy))) = find_object(w, obj_class) {
+                    let rec = CreateRecord {
+                        flags: flag::TARGET_ABSOLUTE | 0x400,
+                        owner: Some(key),
+                        origin: Some(key),
+                        class: ANCIENT_DEATH_CENTER,
+                        tx: i32::from(ox),
+                        ty: i32::from(oy),
+                        level: 1,
+                        ..Default::default()
+                    };
+                    if let Some(mk) =
+                        create(w, &inputs.tables.missiles, &rec, inputs.high_light_quality)?
+                    {
+                        if let Some(m) = w.objclient.missiles.get_mut(&mk) {
+                            m.d28 = tk.guid as i32;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
     }
     Ok(())
 }
@@ -1682,5 +1903,148 @@ fn start_entry(
             true
         }
         None => false,
+    }
+}
+
+#[cfg(test)]
+mod umod_tests {
+    use super::*;
+    use crate::bridge::client_missiles::ClientMissileRow;
+    use crate::bridge::world::{ClientUnit, MonsterClass, MonsterData};
+
+    fn world_with_monster(
+        class: u32,
+        flags: u8,
+        umods: [u8; 9],
+        mode: u32,
+    ) -> (ClientWorld, ModelInputs, UnitKey) {
+        let mut inputs = ModelInputs::default();
+        inputs.tables.missiles = vec![
+            ClientMissileRow {
+                vel: 8,
+                range: 25,
+                ..Default::default()
+            };
+            700
+        ];
+        inputs.tables.monsters = vec![None; (class as usize + 1).max(600)];
+        inputs.tables.monsters[class as usize] = Some(MonsterClass::default());
+        let mut w = ClientWorld::default();
+        let player = UnitKey::new(PLAYER, 1);
+        let mut pu = ClientUnit::new(player);
+        pu.position = Some((95, 95));
+        w.units.insert(player, pu);
+        w.local_player = Some(player);
+        let key = UnitKey::new(MONSTER, 50);
+        let mut u = ClientUnit::new(key);
+        u.class = class;
+        u.mode = mode;
+        u.position = Some((100, 100));
+        u.stats.insert(12, 14);
+        u.kind = KindData::Monster(Box::new(MonsterData {
+            flags,
+            umods,
+            ..Default::default()
+        }));
+        w.units.insert(key, u);
+        (w, inputs, key)
+    }
+
+    fn missiles(w: &ClientWorld) -> Vec<u32> {
+        w.objclient
+            .set_c
+            .values()
+            .filter(|u| u.key.unit_type == MISSILE)
+            .map(|u| u.class)
+            .collect()
+    }
+
+    #[test]
+    fn soft_hit_0x13_triggers_le_phase3_only_with_hit_bit() {
+        let (mut w, inputs, key) =
+            world_with_monster(19, 8, [17, 0, 0, 0, 0, 0, 0, 0, 0], monster_mode::NEUTRAL);
+        let out = Outputs::default();
+        mode_request(&mut w, &inputs, key, 0x13, [0, 50, 0, 0, 0, 0, 0], &out).unwrap();
+        assert!(missiles(&w).is_empty(), "bit 0x80 clear: no bolts");
+
+        mode_request(
+            &mut w,
+            &inputs,
+            key,
+            0x13,
+            [0, 50 | 0x80, 0, 0, 0, 0, 0],
+            &out,
+        )
+        .unwrap();
+        let m = missiles(&w);
+        assert_eq!(m.len(), 8);
+        assert!(m.iter().all(|&c| c == 195));
+    }
+
+    #[test]
+    fn gethit_0x06_arms_le_hit_flag_for_phase0_and_phase2() {
+        let (mut w, inputs, key) =
+            world_with_monster(19, 8, [23, 0, 0, 0, 0, 0, 0, 0, 0], monster_mode::NEUTRAL);
+        let out = Outputs::default();
+        mode_request(
+            &mut w,
+            &inputs,
+            key,
+            0x06,
+            [0, 0, 40 | 0x80, 0, 0, 0, 0],
+            &out,
+        )
+        .unwrap();
+        assert!(missiles(&w).is_empty(), "phase 3 skips GETHIT mode");
+        // Advance to frame 2, then next pathed mode request fires phase 0 (umod 23).
+        w.units.get_mut(&key).unwrap().frame = 2 << 8;
+        mode_request(&mut w, &inputs, key, 0x07, [100, 100, 0, 0, 0, 0, 0], &out).unwrap();
+        let m = missiles(&w);
+        assert_eq!(m.len(), 8);
+        assert!(m.iter().all(|&c| c == 195));
+    }
+
+    #[test]
+    fn boss_death_umod22_phase1_spawns_control_missiles() {
+        let cases: &[(u32, Vec<u32>)] = &[
+            (0x9C, vec![307]),
+            (0x2D, vec![291, 332]),
+            (0xE5, vec![347]),
+            (0xD3, vec![363]),
+            (0xF2, vec![299, 358, 306]),
+            (0x100, vec![379]),
+            (0x16E, vec![368]),
+            (0x10B, vec![284, 296, 293]),
+            (0x1DF, vec![602]),
+            (0x220, vec![625]),
+        ];
+        for &(class, ref want) in cases {
+            let (mut w, inputs, key) = world_with_monster(
+                class,
+                8,
+                [22, 0, 0, 0, 0, 0, 0, 0, 0],
+                monster_mode::NEUTRAL,
+            );
+            let out = Outputs::default();
+            mode_request(&mut w, &inputs, key, 0x08, [0; 7], &out).unwrap();
+            assert_eq!(missiles(&w), *want, "boss class {class:#x}");
+        }
+        // Ancient (0x21C) spawns 541 targeting statue object 0x1DB with d28 = statue guid.
+        let (mut w, inputs, key) = world_with_monster(
+            0x21C,
+            8,
+            [22, 0, 0, 0, 0, 0, 0, 0, 0],
+            monster_mode::NEUTRAL,
+        );
+        let statue = UnitKey::new(OBJECT, 999);
+        let mut su = ClientUnit::new(statue);
+        su.class = 0x1DB;
+        su.position = Some((120, 130));
+        w.units.insert(statue, su);
+        let out = Outputs::default();
+        mode_request(&mut w, &inputs, key, 0x08, [0; 7], &out).unwrap();
+        assert_eq!(missiles(&w), vec![541]);
+        let cm = w.objclient.missiles.values().next().unwrap();
+        assert_eq!(cm.d28, 999);
     }
 }

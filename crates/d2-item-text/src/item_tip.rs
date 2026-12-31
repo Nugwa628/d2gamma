@@ -280,7 +280,7 @@ impl ItemTips {
     /// `t` = the code's `InvTrans`, `c` by quality: magic / rare affix
     /// `transformcolor` (suffix slots, then prefix slots; 0xFF none), set /
     /// unique `invtransform`; then [`crate::rules::shading::item_color`].
-    /// None: no map. Not read (D2RUST's own, unverified: the model holds
+    /// None: no map. Not read (D2Gamma's own, unverified: the model holds
     /// neither): the automagic affix and the socketed gem `transform` of
     /// qualities 1, 2, 3, 8, which give no map here.
     pub fn inv_color(&self, stream: &[u8]) -> Option<(u8, u8)> {
@@ -357,6 +357,12 @@ impl ItemTips {
         self.block_factors
             .get(class as usize)
             .map_or(0, |&b| i32::from(b))
+    }
+
+    pub fn is_shield_code(&self, code: [u8; 4]) -> bool {
+        self.lookup
+            .find_code(code)
+            .is_some_and(|i| self.lookup.is_type(i, crate::item_tip_build::ty::SHLD))
     }
 
     /// The class name of an ear (not specified: the charstats `class` text).
@@ -442,7 +448,7 @@ impl ItemTips {
             .filter(|b| !b.failed)
     }
 
-    /// D2RUST's own, unverified (the game's filler-type rule is not known): the item with
+    /// D2Gamma's own, unverified (the game's filler-type rule is not known): the item with
     /// `code` is a gem (20), rune (74) or jewel (58), as the server's
     /// socket-filler test.
     pub fn is_socket_filler(&self, code: [u8; 4]) -> bool {
@@ -534,7 +540,7 @@ impl ItemTips {
 
     /// The tip lines of `stream` without a store, unit or fillers.
     /// The base name of item `code` (its `namestr`): the shared stash's
-    /// slot names. D2RUST's own.
+    /// slot names. D2Gamma's own.
     pub fn base_name(&self, code: &str) -> Option<String> {
         let mut key = [b' '; 4];
         for (k, b) in key.iter_mut().zip(code.bytes()) {

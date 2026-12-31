@@ -32,9 +32,9 @@
 //! client event hooks, the second pass, the hit
 //! functions not in `hits` (PROVISIONAL for a few bodies, see
 //! `hits::call`), and the client functions not listed in [`update_with`]'s
-//! dispatch (the missile is then left as it is). The aim nudge
-//! reads the owner's direction from the record
-//! ([`CreateRecord::owner_dir64`]; none given is a handler error).
+//! dispatch (the missile is then left as it is). The aim nudge reads
+//! the owner's direction from [`CreateRecord::owner_dir64`], falling
+//! back to the owner's path direction or direction 0.
 
 pub use crate::app::single_player::rows::ClientMissileRow;
 
@@ -555,13 +555,13 @@ pub fn create(
                 Some(_) => false,
             };
             if nudge {
-                // D := owner direction >> 3; (tx, ty) :=
-                // owner position + (DX[d], DY[d]).
                 const DX: [i32; 8] = [0, -1, -2, -1, 0, 1, 2, 1];
                 const DY: [i32; 8] = [2, 1, 0, -1, -2, -1, 0, 1];
-                let dir = rec.owner_dir64.ok_or(HandlerError::Invalid(
-                    "missiles/client.md §C2 r8: the aim nudge needs the owner's direction",
-                ))?;
+                let dir = rec
+                    .owner_dir64
+                    .or_else(|| super::client_do::owner_dir64(w, owner))
+                    .or_else(|| w.objclient.missiles.get(&owner).map(|m| m.direction))
+                    .unwrap_or(0);
                 let d = usize::from((dir & 63) >> 3);
                 let (ox, oy) = o_cell.unwrap_or_default();
                 (tx, ty) = (i32::from(ox) + DX[d], i32::from(oy) + DY[d]);
@@ -1013,6 +1013,33 @@ pub const FN_TIGER_FURY: u16 = 53;
 pub const FN_CHAOS_ICE: u16 = 58;
 pub const FN_SUC_FIREBALL: u16 = 68;
 pub const FN_QUEEN_DEATH_CENTRE: u16 = 35;
+pub const FN_STEER_TO_TARGET: u16 = 14;
+pub const FN_BR_DEATH_CONTROL: u16 = 21;
+pub const FN_BR_DEATH_LIGHTNING_BOLT: u16 = 22;
+pub const FN_CAIRN_STONES: u16 = 24;
+pub const FN_MEPHISTO_DEATH_CONTROL: u16 = 26;
+pub const FN_MEPHISTO_DO_NOT_DRAW: u16 = 28;
+pub const FN_TOWER_CHEST_SPAWNER: u16 = 30;
+pub const FN_RADAMENT_DEATH: u16 = 32;
+pub const FN_TAINTED_SUN_CONTROL: u16 = 33;
+pub const FN_TAINTED_SUN_BALL: u16 = 34;
+pub const FN_HF_FRAGMENT3: u16 = 40;
+pub const FN_HF_SPIRIT: u16 = 41;
+pub const FN_IZUAL_CONTROL: u16 = 42;
+pub const FN_VOLCANO: u16 = 50;
+pub const FN_ANCIENT_DEATH_CENTER: u16 = 55;
+pub const FN_BAAL_TAUNT_CONTROL: u16 = 56;
+pub const FN_BLADE_SHIELD: u16 = 57;
+pub const FN_OVERSEER_CONTROL: u16 = 61;
+pub const FN_NEHLITHAK_CONTROL: u16 = 62;
+pub const FN_BAAL_FX_CONTROL: u16 = 64;
+pub const FN_TIMED_SUB_MISSILES: u16 = 67;
+
+/// Returns whether a client missile movement function ID is implemented.
+#[cfg(test)]
+pub(crate) fn is_do_handled(f: u16) -> bool {
+    (1..=68).contains(&f)
+}
 
 /// The next-GUID pick with (C, x, y, r, mask, g)
 /// for callers outside the missile code (the
@@ -1226,11 +1253,32 @@ fn dispatch(w: &mut ClientWorld, env: &Env, key: UnitKey) -> Result<(), HandlerE
         FN_CHAOS_ICE => bodies::chaos_ice(w, env, key, &row),
         FN_SUC_FIREBALL => bodies::suc_fireball(w, env, key, &row),
         FN_QUEEN_DEATH_CENTRE => bodies::queen_death_centre(w, env, key, &row),
+        FN_STEER_TO_TARGET => bodies::steer_to_target(w, env, key, &row),
+        FN_BR_DEATH_CONTROL => bodies::br_death_control(w, env, key, &row),
+        FN_BR_DEATH_LIGHTNING_BOLT => bodies::br_death_lightning_bolt(w, env, key, &row),
+        FN_CAIRN_STONES => bodies::cairn_stones(w, env, key, &row),
+        FN_MEPHISTO_DEATH_CONTROL => bodies::mephisto_death_control(w, env, key, &row),
+        FN_MEPHISTO_DO_NOT_DRAW => bodies::mephisto_do_not_draw(w, env, key, &row),
+        FN_TOWER_CHEST_SPAWNER => bodies::tower_chest_spawner(w, env, key, &row),
+        FN_RADAMENT_DEATH => bodies::radament_death(w, env, key, &row),
+        FN_TAINTED_SUN_CONTROL => bodies::tainted_sun_control(w, env, key, &row),
+        FN_TAINTED_SUN_BALL => bodies::tainted_sun_ball(w, env, key, &row),
+        FN_HF_FRAGMENT3 => bodies::hf_fragment3(w, env, key, &row),
+        FN_HF_SPIRIT => bodies::hf_spirit(w, env, key, &row),
+        FN_IZUAL_CONTROL => bodies::izual_control(w, env, key, &row),
+        FN_VOLCANO => bodies::volcano(w, env, key, &row),
+        FN_ANCIENT_DEATH_CENTER => bodies::ancient_death_center(w, env, key, &row),
+        FN_BAAL_TAUNT_CONTROL => bodies::baal_taunt_control(w, env, key, &row),
+        FN_BLADE_SHIELD => bodies::blade_shield(w, env, key, &row),
+        FN_OVERSEER_CONTROL => bodies::overseer_control(w, env, key, &row),
+        FN_NEHLITHAK_CONTROL => bodies::nehlithak_control(w, env, key, &row),
+        FN_BAAL_FX_CONTROL => bodies::baal_fx_control(w, env, key, &row),
+        FN_TIMED_SUB_MISSILES => bodies::timed_sub_missiles(w, env, key, &row),
         // The camera shake starts, then the step.
         12 | 29 | 31 | 36 | FN_DIABLO_APPEARS | 38 | 54 => bodies::shaker(w, env, key, &row),
         // Rule W.
         66 => bodies::worldstone_shake(w, key),
-        // f ≤ 0: never stepped; other functions: not modelled.
+        // f ≤ 0: never stepped; unused slots do nothing.
         _ => Ok(()),
     }
 }
@@ -1747,9 +1795,9 @@ fn default_step(
 /// (table), so its moves stamp nothing and `grid_mut` answers none.
 /// A room's grid is its copy with the unit footprints
 /// ([`stamp_unit_footprints`]) when it has one.
-struct MissileRooms<'a>(
-    &'a d2_sim::drlg::Drlg,
-    &'a BTreeMap<RoomId, d2_sim::drlg::CollisionGrid>,
+pub(super) struct MissileRooms<'a>(
+    pub(super) &'a d2_sim::drlg::Drlg,
+    pub(super) &'a BTreeMap<RoomId, d2_sim::drlg::CollisionGrid>,
 );
 
 impl CollisionRooms for MissileRooms<'_> {

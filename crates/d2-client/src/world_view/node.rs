@@ -2,10 +2,8 @@
 //! `RenderGraph` schedule of the render world, set
 //! `RenderGraphSystems::Render`, before the camera driver) that runs the
 //! compute compositor ([`Gpu::encode_rgba`]) on Bevy's own device and
-//! copies its RGBA rows into the presented image's texture, and the two
-//! presentation layers into theirs when the job has them
-//! ([`LayerTargets`], for smooth scrolling between ticks,
-//! `super::smooth`). The presented images never leave the GPU; the index
+//! copies its RGBA rows into the presented image's texture. The presented
+//! image never leaves the GPU; the index
 //! framebuffer is read back once per job ([`NodeIndices`]) because the
 //! game frame persists and is the next frame's base, which the main
 //! world's `FrameCycle` holds.
@@ -32,6 +30,10 @@
 //! `gpu_compositor::ui_pass`), the node records it right after the
 //! frame's compose, over the same atlas, map table and palette, into the
 //! pass's two output-sized images (`super::native_ui`).
+//!
+//! Between ticks a [`MotionJob`] composes the moved draw list into the same
+//! presented image, over the tick frame's inputs, and draws the UI again
+//! when it changed.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -48,7 +50,7 @@ use bevy::render::texture::GpuImage;
 use bevy::render::{Render, RenderApp, RenderSystems};
 use d2_formats::palette::Palette;
 
-use crate::frames::atlas::AtlasPage;
+use crate::frames::atlas::AtlasSync;
 use crate::gpu_compositor::device::{FrameInputs, ResidentAtlas};
 use crate::gpu_compositor::ui_pass::{UiPacked, UiPass};
 use crate::gpu_compositor::{Gpu, Packed};
@@ -61,23 +63,20 @@ pub struct ComposeJob {
     /// The bridge frame it shows (diagnostics).
     pub frame: u64,
     pub packed: Arc<Packed>,
-    /// The atlas pages; a page that did not change since the last job is
-    /// the same shared page.
-    pub pages: Arc<Vec<Arc<AtlasPage>>>,
-    /// Changes whenever `pages` changes (a frame set was added).
+    pub atlas: AtlasSync,
     pub pages_version: u64,
     pub palette: Arc<Palette>,
     /// Compose over the index output of job `n` (the job before this one),
     /// still on the GPU, instead of `packed`'s base: `n`'s indices have not
     /// come back to the main world yet. `None`: the packed base.
     pub base_after: Option<u64>,
+    /// Read composed indices back to the main world's [`NodeIndices`].
+    pub want_indices: bool,
     /// The main world waits for this job's indices before it builds the
     /// next frame (a check run's exact frame cycle): the render world waits
     /// for the GPU so they arrive in this render frame.
     pub sync_readback: bool,
     pub target: Handle<Image>,
-    /// Where the presentation layers go; `None`: not composed into images.
-    pub layers: Option<LayerTargets>,
     /// The native UI pass of this frame; `None`: the frame is presented
     /// with its own UI.
     pub ui: Option<UiJob>,
@@ -92,25 +91,10 @@ pub struct UiJob {
     pub add: Handle<Image>,
 }
 
-/// The images of the two presentation layers, each the frame's size.
-#[derive(Clone, Debug)]
-pub struct LayerTargets {
-    /// The world layer (map, units, missiles).
-    pub world: Handle<Image>,
-    /// The screen layer (UI, the local player), transparent elsewhere.
-    pub screen: Handle<Image>,
-    /// The world layer of the tick before: each tick frame copies the
-    /// world layer here before it writes its own. Between ticks the strip
-    /// the sliding world layer uncovers at the trailing edges is filled
-    /// from it (`super::smooth::prev_uv`).
-    pub prev: Handle<Image>,
-}
-
-/// A display frame between ticks for the node: the tick frame's draw list
-/// with its moving units moved ([`super::unit_motion`]), composed over
-/// that tick frame's inputs into the presentation layers only. It never
-/// writes the presented frame and is never read back, so the game frame
-/// stays the tick's.
+/// A display frame between ticks for the node: the world as it is drawn at
+/// that moment ([`super::unit_motion`]), composed over the tick frame's
+/// inputs into the presented image. It is never read back, so the game
+/// frame stays the tick's.
 #[derive(Resource, Clone)]
 pub struct MotionJob {
     /// Job number: a job is composed once.
@@ -120,9 +104,11 @@ pub struct MotionJob {
     pub tick_seq: u64,
     /// The draw list, packed with [`Packed::with_items`].
     pub packed: Arc<Packed>,
-    /// The tick job's `pages_version`.
-    pub pages_version: u64,
-    pub layers: LayerTargets,
+    pub atlas: AtlasSync,
+    /// The presented image ([`ComposeJob::target`]).
+    pub target: Handle<Image>,
+    /// The native UI pass, when the UI changed; `None`: its images stay.
+    pub ui: Option<UiJob>,
 }
 
 impl ExtractResource for MotionJob {
@@ -219,12 +205,13 @@ impl NodeIndices {
     }
 }
 
+const STAGING_POOL_CAP: usize = 3;
+
 /// The node's own GPU state (render world).
 #[derive(Resource, Default)]
 struct NodeState {
     gpu: Option<Gpu>,
-    /// The atlas array and the pages version it holds.
-    atlas: Option<(u64, ResidentAtlas)>,
+    atlas: Option<ResidentAtlas>,
     /// The last composed job's `seq`.
     last: Option<u64>,
     /// The copy of the last job's indices, to map after submission, and
@@ -240,6 +227,42 @@ struct NodeState {
     motion_last: Option<u64>,
     /// The native UI pass's pipeline, made on first use.
     ui_pass: Option<UiPass>,
+    staging_pool: Arc<Mutex<Vec<(u64, wgpu::Buffer)>>>,
+}
+
+impl NodeState {
+    fn base_for(&self, base_after: Option<u64>, pixel_count: usize) -> Option<wgpu::Buffer> {
+        base_after.and_then(|after| {
+            let found = self
+                .last_indices
+                .as_ref()
+                .filter(|(seq, b)| *seq == after && b.size() == pixel_count as u64 * 4)
+                .map(|(_, b)| b.clone());
+            if found.is_none() {
+                warn_once!(
+                    "world view: a job asked for the base of job {after}, not the last composed"
+                );
+            }
+            found
+        })
+    }
+
+    fn record_indices(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        job: &ComposeJob,
+        indices: wgpu::Buffer,
+    ) {
+        self.readback = if job.want_indices {
+            let staging = take_staging(&self.staging_pool, device, indices.size());
+            encoder.copy_buffer_to_buffer(&indices, 0, &staging, 0, indices.size());
+            Some((job.seq, staging, job.sync_readback))
+        } else {
+            None
+        };
+        self.last_indices = Some((job.seq, indices));
+    }
 }
 
 /// A game ended (`app::session`); the next one composes from
@@ -309,6 +332,7 @@ const PIXEL: u32 = 4;
 #[allow(clippy::too_many_arguments)]
 fn compose_node(
     job: Option<Res<ComposeJob>>,
+    motion_job: Option<Res<MotionJob>>,
     mut state: ResMut<NodeState>,
     runs: Res<NodeRuns>,
     composed: Res<NodeComposed>,
@@ -321,21 +345,9 @@ fn compose_node(
     if state.last == Some(job.seq) {
         return Ok(());
     }
-    // The target is uploaded during the render world's prepare step; until
-    // it is, wait (the job stays and is composed next frame).
     let Some(target) = images.get(&job.target) else {
         return Ok(());
     };
-    let state = &mut *state;
-    let gpu = state
-        .gpu
-        .get_or_insert_with(|| Gpu::from_device(device.wgpu_device().clone(), (**queue.0).clone()));
-    if state.atlas.as_ref().map(|a| a.0) != Some(job.pages_version) {
-        let mut resident = state.atlas.take().map(|(_, r)| r);
-        gpu.sync_atlas(&mut resident, &job.pages);
-        state.atlas = resident.map(|r| (job.pages_version, r));
-    }
-    let (_, atlas) = state.atlas.as_ref().ok_or("atlas missing")?;
     let p = job.packed.params;
     let size = target.texture_descriptor.size;
     if (size.width, size.height) != (p.width, p.height) {
@@ -345,125 +357,207 @@ fn compose_node(
         )
         .into());
     }
-    // A layer target not uploaded yet waits like the frame's own.
-    let layers = match &job.layers {
-        Some(l) => match (
-            images.get(&l.world),
-            images.get(&l.screen),
-            images.get(&l.prev),
-        ) {
-            (Some(w), Some(s), Some(v)) => Some((w, s, v)),
-            _ => return Ok(()),
-        },
-        None => None,
-    };
-    // So do the native UI pass's images.
-    let ui = match &job.ui {
-        Some(u) => match (images.get(&u.cover), images.get(&u.add)) {
-            (Some(c), Some(a)) => Some((u, c, a)),
-            _ => return Ok(()),
-        },
-        None => None,
-    };
-    // The job before's index output, when this job is composed over it.
-    // The main world asks for that only once it saw that job composed
-    // ([`NodeComposed`]); should it not be the last one (or not of this
-    // frame's size), the packed (older) base is used rather than a wrong
-    // buffer.
-    let base = job.base_after.and_then(|after| {
-        let found = state
-            .last_indices
-            .as_ref()
-            .filter(|(seq, b)| *seq == after && b.size() == job.packed.pixel_count() as u64 * 4)
-            .map(|(_, b)| b.clone());
-        if found.is_none() {
-            warn_once!(
-                "world view: a job asked for the base of job {after}, not the last composed"
-            );
-        }
-        found
-    });
-    let encoder = ctx.command_encoder();
-    let Some(out) = gpu.encode_rgba_over(
-        encoder,
-        &job.packed,
-        atlas.texture(),
-        atlas.pages(),
-        &job.palette,
-        base.as_ref(),
-    )?
-    else {
+    let Some(ui) = UiViews::of(job.ui.as_ref(), &images) else {
         return Ok(());
     };
-    let indices = &out.indices;
-    let staging = device.wgpu_device().create_buffer(&wgpu::BufferDescriptor {
-        label: Some("indices readback"),
-        size: indices.size(),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    encoder.copy_buffer_to_buffer(indices, 0, &staging, 0, indices.size());
-    copy_rows(encoder, &out.rgba, &target.texture, p.width, p.height);
-    if let Some((world, screen, prev)) = layers {
-        // The tick before's world layer (the last one shown) is kept for
-        // the trailing edges of the next blend.
-        let size = world.texture_descriptor.size;
-        if prev.texture_descriptor.size == size {
-            encoder.copy_texture_to_texture(
-                world.texture.as_image_copy(),
-                prev.texture.as_image_copy(),
-                size,
-            );
-        }
-        for (buffer, image) in [(&out.world, world), (&out.screen, screen)] {
-            let size = image.texture_descriptor.size;
-            if (size.width, size.height) != (p.width, p.height) {
-                return Err("a layer target differs from the frame's size".into());
-            }
-            copy_rows(encoder, buffer, &image.texture, p.width, p.height);
-        }
+    if job.packed.pixel_count() == 0 {
+        return Ok(());
     }
-    if let Some((ui, cover, add)) = ui {
-        let want = (ui.packed.params.width, ui.packed.params.height);
-        for image in [cover, add] {
-            let size = image.texture_descriptor.size;
-            if (size.width, size.height) != want {
-                return Err("a native UI target differs from the pass's size".into());
-            }
-        }
-        let palette = out.inputs.palette().ok_or("the frame has no palette")?;
-        let pass = state
-            .ui_pass
-            .get_or_insert_with(|| UiPass::new(device.wgpu_device()));
-        let view = |image: &GpuImage| image.texture.create_view(&Default::default());
-        pass.encode(
-            device.wgpu_device(),
+    let state = &mut *state;
+    let motion_ui_ready = motion_job
+        .as_deref()
+        .is_some_and(|mj| UiViews::of(mj.ui.as_ref(), &images).is_some());
+    let (skip_rgba, skip_ui) = motion_will_draw(
+        motion_job.as_deref(),
+        &job,
+        state.motion_last,
+        motion_ui_ready,
+    );
+    let base = state.base_for(job.base_after, job.packed.pixel_count());
+    let gpu = state
+        .gpu
+        .get_or_insert_with(|| Gpu::from_device(device.wgpu_device().clone(), (**queue.0).clone()));
+    let encoder = ctx.command_encoder();
+    let (atlas_tex, atlas_pages) = hold_pages(gpu, &mut state.atlas, encoder, &job.atlas)?;
+    let (indices, rgba, inputs) = if skip_rgba {
+        let Some((indices, inputs)) = gpu.encode_indices_over(
             encoder,
-            &ui.packed,
-            atlas.texture(),
-            out.inputs.maps(),
-            palette,
-            &view(cover),
-            &view(add),
-        )?;
+            &job.packed,
+            atlas_tex,
+            atlas_pages,
+            &job.palette,
+            base.as_ref(),
+        )?
+        else {
+            return Ok(());
+        };
+        (indices, None, inputs)
+    } else {
+        let Some(out) = gpu.encode_rgba_over(
+            encoder,
+            &job.packed,
+            atlas_tex,
+            atlas_pages,
+            &job.palette,
+            base.as_ref(),
+        )?
+        else {
+            return Ok(());
+        };
+        (out.indices, Some(out.rgba), out.inputs)
+    };
+    if let Some(rgba) = &rgba {
+        copy_rows(encoder, rgba, &target.texture, p.width, p.height);
     }
-    state.inputs = Some((job.seq, out.inputs));
+    if !skip_ui {
+        if let Some(ui) = ui {
+            ui.encode(&mut state.ui_pass, &device, encoder, atlas_tex, &inputs)?;
+        }
+    }
+    state.inputs = Some((job.seq, inputs));
     state.last = Some(job.seq);
-    state.readback = Some((job.seq, staging, job.sync_readback));
-    state.last_indices = Some((job.seq, out.indices));
+    state.record_indices(device.wgpu_device(), encoder, &job, indices);
     composed.0.store(job.seq, Ordering::Release);
     runs.0.fetch_add(1, Ordering::AcqRel);
     Ok(())
 }
 
-/// Composes a [`MotionJob`] into the presentation layers, over the inputs
-/// of the tick frame it moves. A job over another frame than the last
-/// composed one (a newer tick frame got there first) is skipped; the main
-/// world sends a new one.
+fn motion_will_draw(
+    motion: Option<&MotionJob>,
+    compose: &ComposeJob,
+    motion_last: Option<u64>,
+    motion_ui_ready: bool,
+) -> (bool, bool) {
+    let Some(mj) = motion else {
+        return (false, false);
+    };
+    if !motion_ui_ready
+        || mj.tick_seq != compose.seq
+        || motion_last == Some(mj.seq)
+        || mj.target != compose.target
+        || mj.packed.pixel_count() == 0
+    {
+        return (false, false);
+    }
+    let (cp, mp) = (compose.packed.params, mj.packed.params);
+    if (mp.width, mp.height) != (cp.width, cp.height)
+        || mj.packed.view.width != compose.packed.view.width
+        || mj.packed.view.height != compose.packed.view.height
+    {
+        return (false, false);
+    }
+    let motion_pages =
+        if mj.atlas.epoch == compose.atlas.epoch && mj.atlas.version <= compose.atlas.version {
+            compose.atlas.pages
+        } else {
+            mj.atlas.pages
+        };
+    if motion_pages != mp.pages {
+        return (false, false);
+    }
+    let skip_ui = match (compose.ui.as_ref(), mj.ui.as_ref()) {
+        (Some(c_ui), Some(m_ui)) => {
+            m_ui.cover == c_ui.cover
+                && m_ui.add == c_ui.add
+                && m_ui.packed.pixel_count() > 0
+                && (m_ui.packed.params.width, m_ui.packed.params.height)
+                    == (c_ui.packed.params.width, c_ui.packed.params.height)
+        }
+        _ => false,
+    };
+    (true, skip_ui)
+}
+
+fn take_staging(
+    pool: &Mutex<Vec<(u64, wgpu::Buffer)>>,
+    device: &wgpu::Device,
+    byte_len: u64,
+) -> wgpu::Buffer {
+    let mut guard = pool.lock().unwrap_or_else(|e| e.into_inner());
+    guard.retain(|(size, _)| *size == byte_len);
+    if let Some((_, buf)) = guard.pop() {
+        return buf;
+    }
+    drop(guard);
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("indices readback"),
+        size: byte_len,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// The native UI pass of a job with its two images on the GPU.
+struct UiViews<'a> {
+    packed: &'a UiPacked,
+    cover: &'a GpuImage,
+    add: &'a GpuImage,
+}
+
+impl<'a> UiViews<'a> {
+    /// `Some(None)`: the job has no UI pass; `None`: an image is not on the
+    /// GPU yet.
+    fn of(job: Option<&'a UiJob>, images: &'a RenderAssets<GpuImage>) -> Option<Option<Self>> {
+        let Some(ui) = job else { return Some(None) };
+        Some(Some(UiViews {
+            packed: &ui.packed,
+            cover: images.get(&ui.cover)?,
+            add: images.get(&ui.add)?,
+        }))
+    }
+
+    fn encode(
+        &self,
+        pass: &mut Option<UiPass>,
+        device: &RenderDevice,
+        encoder: &mut wgpu::CommandEncoder,
+        atlas: &wgpu::Texture,
+        inputs: &FrameInputs,
+    ) -> Result {
+        let want = (self.packed.params.width, self.packed.params.height);
+        for image in [self.cover, self.add] {
+            let size = image.texture_descriptor.size;
+            if (size.width, size.height) != want {
+                return Err("a native UI target differs from the pass's size".into());
+            }
+        }
+        let palette = inputs.palette().ok_or("the frame has no palette")?;
+        let view = |image: &GpuImage| image.texture.create_view(&Default::default());
+        pass.get_or_insert_with(|| UiPass::new(device.wgpu_device()))
+            .encode(
+                device.wgpu_device(),
+                encoder,
+                self.packed,
+                atlas,
+                inputs.maps(),
+                palette,
+                &view(self.cover),
+                &view(self.add),
+            )?;
+        Ok(())
+    }
+}
+
+fn hold_pages<'a>(
+    gpu: &Gpu,
+    atlas: &'a mut Option<ResidentAtlas>,
+    encoder: &mut wgpu::CommandEncoder,
+    sync: &AtlasSync,
+) -> Result<(&'a wgpu::Texture, u32)> {
+    gpu.sync_atlas_patches(atlas, encoder, sync);
+    let resident = atlas.as_ref().ok_or("atlas missing")?;
+    Ok((resident.texture(), resident.pages()))
+}
+
+/// Composes a [`MotionJob`] into the presented image, over the inputs of
+/// the tick frame it moves. A job over another frame than the last composed
+/// one (a newer tick frame got there first) is skipped; the main world sends
+/// a new one.
 fn motion_node(
     job: Option<Res<MotionJob>>,
     mut state: ResMut<NodeState>,
     images: Res<RenderAssets<GpuImage>>,
+    device: Res<RenderDevice>,
     mut ctx: RenderContext,
 ) -> Result {
     let Some(job) = job else { return Ok(()) };
@@ -471,41 +565,39 @@ fn motion_node(
         return Ok(());
     }
     let state = &mut *state;
-    let (Some(gpu), Some((seq, inputs)), Some((version, atlas))) =
-        (&state.gpu, &state.inputs, &state.atlas)
-    else {
+    let (Some(gpu), Some((seq, inputs))) = (&state.gpu, &state.inputs) else {
         return Ok(());
     };
-    if *seq != job.tick_seq || *version != job.pages_version {
+    if *seq != job.tick_seq {
         return Ok(());
     }
-    let (Some(world), Some(screen)) = (
-        images.get(&job.layers.world),
-        images.get(&job.layers.screen),
+    let (Some(target), Some(ui)) = (
+        images.get(&job.target),
+        UiViews::of(job.ui.as_ref(), &images),
     ) else {
         return Ok(());
     };
     let p = job.packed.params;
+    let size = target.texture_descriptor.size;
+    if (size.width, size.height) != (p.width, p.height) {
+        return Err("the presented image differs from the frame's size".into());
+    }
+    if job.packed.pixel_count() == 0 {
+        return Ok(());
+    }
     let encoder = ctx.command_encoder();
-    let Some((world_out, screen_out)) =
-        gpu.encode_layers(encoder, &job.packed, atlas.texture(), atlas.pages(), inputs)?
-    else {
+    let (atlas_tex, atlas_pages) = hold_pages(gpu, &mut state.atlas, encoder, &job.atlas)?;
+    let Some(rgba) = gpu.encode_over(encoder, &job.packed, atlas_tex, atlas_pages, inputs)? else {
         return Ok(());
     };
-    for (buffer, image) in [(&world_out, world), (&screen_out, screen)] {
-        let size = image.texture_descriptor.size;
-        if (size.width, size.height) != (p.width, p.height) {
-            return Err("a layer target differs from the frame's size".into());
-        }
-        copy_rows(encoder, buffer, &image.texture, p.width, p.height);
+    copy_rows(encoder, &rgba, &target.texture, p.width, p.height);
+    if let Some(ui) = ui {
+        ui.encode(&mut state.ui_pass, &device, encoder, atlas_tex, inputs)?;
     }
     state.motion_last = Some(job.seq);
     Ok(())
 }
 
-/// Copies an RGBA8 output buffer into `texture`, one copy per row: the
-/// buffer's rows are `width × 4` bytes, which need not meet the 256-byte
-/// row alignment of a multi-row copy.
 fn copy_rows(
     encoder: &mut wgpu::CommandEncoder,
     buffer: &wgpu::Buffer,
@@ -513,7 +605,35 @@ fn copy_rows(
     width: u32,
     height: u32,
 ) {
-    let row = u64::from(width * PIXEL);
+    if width == 0 || height == 0 {
+        return;
+    }
+    let row_bytes = width * PIXEL;
+    let row = u64::from(row_bytes);
+    if row % u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) == 0 {
+        encoder.copy_buffer_to_texture(
+            wgpu::TexelCopyBufferInfo {
+                buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row_bytes),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        return;
+    }
     for y in 0..height {
         encoder.copy_buffer_to_texture(
             wgpu::TexelCopyBufferInfo {
@@ -539,41 +659,33 @@ fn copy_rows(
     }
 }
 
-/// After the frame's commands were submitted: maps the copy of the last
-/// job's indices and hands them to [`NodeIndices`] (one u32 word per
-/// pixel holding 0..=255: the low byte is the index). For a job whose
-/// indices the main world waits for ([`ComposeJob::sync_readback`]) the
-/// device is then waited on (up to [`READBACK_WAIT`]) so they arrive in
-/// this render frame; a read-back left to a later poll arrives two or three
-/// display frames on. Otherwise the render world goes on at once: the main
-/// world builds the next frame over the GPU's own copy meanwhile
-/// ([`ComposeJob::base_after`]).
 fn map_indices(mut state: ResMut<NodeState>, out: Res<NodeIndices>, device: Res<RenderDevice>) {
     let Some((seq, buffer, wait)) = state.readback.take() else {
         return;
     };
     let slot = out.0.clone();
+    let pool = state.staging_pool.clone();
+    let byte_len = buffer.size();
     let mapped = buffer.clone();
     buffer.slice(..).map_async(wgpu::MapMode::Read, move |res| {
         if let Err(e) = res {
             error!("world view: index readback of job {seq} failed: {e}");
             return;
         }
-        let indices: Vec<u8> = mapped
-            .slice(..)
-            .get_mapped_range()
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|w| w[0])
-            .collect();
+        let indices: Vec<u8> = {
+            let view = mapped.slice(..).get_mapped_range();
+            view.as_chunks::<4>().0.iter().map(|w| w[0]).collect()
+        };
         mapped.unmap();
         *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some((seq, indices));
+        let mut guard = pool.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.len() < STAGING_POOL_CAP {
+            guard.push((byte_len, mapped));
+        }
     });
     if !wait {
         return;
     }
-    // A timeout leaves the mapping to Bevy's own poll on a later frame.
     let _ = device.poll(wgpu::PollType::Wait {
         submission_index: None,
         timeout: Some(READBACK_WAIT),
@@ -620,5 +732,172 @@ mod tests {
     #[test]
     fn the_readback_wait_is_shorter_than_a_tick() {
         assert!(READBACK_WAIT < Duration::from_millis(40));
+    }
+
+    #[test]
+    fn motion_skip_requires_matching_target_size_pages_and_ui() {
+        use crate::gpu_compositor::pack::Params;
+        use crate::gpu_compositor::ui_pass::UiParams;
+        use crate::scene::Rect;
+
+        let make_packed = |w, h, pages| {
+            Arc::new(Packed {
+                view: Rect::new(0, 0, w, h),
+                params: Params {
+                    width: w,
+                    height: h,
+                    pages,
+                    ..Params::default()
+                },
+                items: Vec::new(),
+                bin_ranges: Vec::new(),
+                bin_items: Vec::new(),
+                maps: Vec::new(),
+                shared_maps: None,
+                base: Vec::new(),
+            })
+        };
+        let make_ui = |w, h, cover, add| UiJob {
+            packed: Arc::new(UiPacked {
+                params: UiParams {
+                    width: w,
+                    height: h,
+                    ..UiParams::default()
+                },
+                ..UiPacked::default()
+            }),
+            cover,
+            add,
+        };
+        let mut atlas = AtlasSync::empty();
+        atlas.epoch = 1;
+        atlas.version = 5;
+        atlas.pages = 2;
+
+        let target = Handle::<Image>::default();
+        let cover = Handle::<Image>::default();
+        let add = Handle::<Image>::default();
+        let compose = ComposeJob {
+            seq: 10,
+            frame: 10,
+            packed: make_packed(800, 600, 2),
+            atlas: atlas.clone(),
+            pages_version: 5,
+            palette: Arc::new(Palette {
+                colors: [d2_formats::palette::Rgb::default(); 256],
+            }),
+            base_after: None,
+            want_indices: true,
+            sync_readback: false,
+            target: target.clone(),
+            ui: Some(make_ui(1600, 1200, cover.clone(), add.clone())),
+        };
+        let base_motion = MotionJob {
+            seq: 3,
+            tick_seq: 10,
+            packed: make_packed(800, 600, 2),
+            atlas,
+            target,
+            ui: None,
+        };
+
+        assert_eq!(motion_will_draw(None, &compose, None, true), (false, false));
+        assert_eq!(
+            motion_will_draw(Some(&base_motion), &compose, Some(3), true),
+            (false, false)
+        );
+        assert_eq!(
+            motion_will_draw(Some(&base_motion), &compose, None, false),
+            (false, false)
+        );
+        // Motion without UI still skips world RGBA but keeps compose UI encoding.
+        assert_eq!(
+            motion_will_draw(Some(&base_motion), &compose, None, true),
+            (true, false)
+        );
+        let mut with_ui = base_motion.clone();
+        with_ui.ui = Some(make_ui(1600, 1200, cover, add));
+        assert_eq!(
+            motion_will_draw(Some(&with_ui), &compose, None, true),
+            (true, true)
+        );
+        let mut wrong_tick = base_motion.clone();
+        wrong_tick.tick_seq = 9;
+        assert_eq!(
+            motion_will_draw(Some(&wrong_tick), &compose, None, true),
+            (false, false)
+        );
+        let mut wrong_size = base_motion.clone();
+        wrong_size.packed = make_packed(640, 480, 2);
+        assert_eq!(
+            motion_will_draw(Some(&wrong_size), &compose, None, true),
+            (false, false)
+        );
+        let mut wrong_pages = base_motion.clone();
+        wrong_pages.packed = make_packed(800, 600, 3);
+        assert_eq!(
+            motion_will_draw(Some(&wrong_pages), &compose, None, true),
+            (false, false)
+        );
+    }
+
+    #[test]
+    fn want_indices_false_skips_readback_while_keeping_last_indices_for_base_after() {
+        let Ok((gpu, _)) = Gpu::headless() else {
+            return;
+        };
+        let device = gpu.device();
+        let make_buf = || {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("test indices"),
+                size: 16,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            })
+        };
+        let make_job = |seq, want_indices, sync_readback| ComposeJob {
+            seq,
+            frame: seq,
+            packed: Arc::new(Packed {
+                view: crate::scene::Rect::new(0, 0, 2, 2),
+                params: crate::gpu_compositor::pack::Params {
+                    width: 2,
+                    height: 2,
+                    ..Default::default()
+                },
+                items: Vec::new(),
+                bin_ranges: Vec::new(),
+                bin_items: Vec::new(),
+                maps: Vec::new(),
+                shared_maps: None,
+                base: Vec::new(),
+            }),
+            atlas: AtlasSync::empty(),
+            pages_version: 0,
+            palette: Arc::new(Palette {
+                colors: [d2_formats::palette::Rgb::default(); 256],
+            }),
+            base_after: None,
+            want_indices,
+            sync_readback,
+            target: Handle::<Image>::default(),
+            ui: None,
+        };
+
+        let mut state = NodeState::default();
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let job1 = make_job(1, false, false);
+        state.record_indices(device, &mut encoder, &job1, make_buf());
+        assert!(state.readback.is_none());
+        assert!(state.base_for(Some(1), 4).is_some());
+        assert!(state.base_for(Some(1), 8).is_none());
+        assert!(state.base_for(Some(2), 4).is_none());
+
+        let job2 = make_job(2, true, true);
+        state.record_indices(device, &mut encoder, &job2, make_buf());
+        assert!(matches!(state.readback, Some((2, _, true))));
+        assert!(state.base_for(Some(2), 4).is_some());
+        assert!(state.base_for(Some(1), 4).is_none());
+        drop(encoder.finish());
     }
 }

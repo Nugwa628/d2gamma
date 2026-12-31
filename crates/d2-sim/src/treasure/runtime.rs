@@ -179,7 +179,7 @@ pub struct TreasureClasses {
 }
 
 /// Normalized name key: first 31 bytes, ASCII
-/// upper case folded. Bytes ≥ 0x80 are rejected (D2RUST, E11).
+/// upper case folded. Bytes ≥ 0x80 are rejected (D2Gamma, E11).
 fn name_key(s: &[u8]) -> Result<Vec<u8>, TreasureError> {
     let s = &s[..s.len().min(31)];
     if let Some(&b) = s.iter().find(|&&b| b >= 0x80) {

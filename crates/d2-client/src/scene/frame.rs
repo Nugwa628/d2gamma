@@ -1,4 +1,4 @@
-//! The persistent index framebuffer and the frame cycle of the D2RUST renderer: clear at the
+//! The persistent index framebuffer and the frame cycle of the D2Gamma renderer: clear at the
 //! start of a frame (the level's BlankScreen flag), draw, the optional post-draw clear, present
 //! through one palette.
 //!

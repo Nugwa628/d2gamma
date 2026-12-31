@@ -525,7 +525,7 @@ fn charsi_imbues_the_cursor_item_and_the_quest_reward_is_taken() {
     assert_eq!(done[0][5], 6, "done; errors: {:?}", fx.errors());
     // The buckler left the cursor and its unit is gone; a new item of the
     // same record, at the imbue's item level (base level 10 + 4), is in
-    // the backpack. D2RUST's own, unverified: the synthetic item tables carry
+    // the backpack. D2Gamma's own, unverified: the synthetic item tables carry
     // no rare affix data, so quality 6 downgrades here (the request asks
     // for 6).
     let items = fx.inventory();
@@ -617,13 +617,20 @@ fn menu_click_to_imbue_done() {
     .unwrap();
     let mut root = UiRoot::new(Box::new(NoPanelRules));
     ui.install(&mut root).unwrap();
+    let mut record = [0; 96];
+    record[6] = 1 << 1;
+    ui.apply_output(
+        &d2_client::bridge::output::Output::QuestFlags { record },
+        fx.bridge.world(),
+    )
+    .unwrap();
     ui.open_npc_menu(ng, 154, 10, fx.bridge.world());
     ui.npc_menu_poll(fx.bridge.world(), &mut root, &NoStrings);
     let menu = ui.npc_menu().expect("the menu is up");
     assert!(
         menu.rows
             .iter()
-            .any(|r| r.kind == Some(d2_client::ui::layout::OptionKind::Imbue)),
+            .any(|r| r.kind == Some(d2_client::ui::layout::OptionKind::ItemService)),
         "Charsi's menu has an Imbue row"
     );
 
@@ -650,7 +657,7 @@ fn menu_click_to_imbue_done() {
     let k = menu
         .rows
         .iter()
-        .position(|r| r.kind == Some(d2_client::ui::layout::OptionKind::Imbue))
+        .position(|r| r.kind == Some(d2_client::ui::layout::OptionKind::ItemService))
         .unwrap();
     let at = ui.npc_menu_row_point(k).expect("the Imbue row");
     assert_eq!(click(&mut fx, &mut ui, &mut root, at), 0);

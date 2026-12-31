@@ -17,7 +17,7 @@ use crate::path::coords::Point;
 use crate::path::place_seams::{
     CollisionView, LevelView, PlaceError, PlaceHost, PlaceMessage, RoomReveal,
 };
-use crate::path::search::ExpField;
+use crate::path::search::{nearest_free_point, ExpField, FreeSearch};
 use crate::path::warp::WarpOutcome;
 use crate::path::CollisionRooms;
 use crate::units::{RoomId, UnitId, UnitType};
@@ -248,6 +248,7 @@ impl<X: Pending> PlaceHost<UnitId> for Shared<'_, '_, X> {
     fn history_write(&mut self, player: UnitId, x: i32, y: i32) {
         if let Some(p) = self.0.borrow_mut().v.h.paths.as_mut() {
             p.history.entry(player).or_default().place_write(x, y);
+            p.last_placed.insert(player, (x, y));
         }
     }
     fn request_walk(&mut self, player: UnitId, x: i32, y: i32) {
@@ -352,8 +353,10 @@ pub fn place_unit<X: Pending>(
 /// is queued for the host that holds the
 /// hireling lists ([`super::super::action::ActionHooks::hireling_calls`];
 /// none → nothing).
-pub fn game_entry<X: Pending>(c: PathCtx<'_, X>, player: UnitId, act: u8) -> bool {
-    with_shared(c, |cv, host, lv| {
+///
+/// The bodies the player's save brought are laid down in the town after it.
+pub fn game_entry<X: Pending>(mut c: PathCtx<'_, X>, player: UnitId, act: u8) -> bool {
+    let placed = with_shared(PathCtx::of(&mut c.v, &mut *c.game), |cv, host, lv| {
         let r = crate::path::place::game_entry(cv, host, lv, player, act);
         let placed = log(cv, r).unwrap_or(false);
         if placed {
@@ -373,7 +376,47 @@ pub fn game_entry<X: Pending>(c: PathCtx<'_, X>, player: UnitId, act: u8) -> boo
             }
         }
         placed
-    })
+    });
+    if placed {
+        lay_saved_bodies(c, player, act);
+    }
+    placed
+}
+
+/// Collision a saved body avoids at the start point, with the size of the
+/// spot, the search distance and its step.
+const BODY_MASK: u32 = 0x9C19;
+const BODY_SIZE: i32 = 2;
+const BODY_DISTANCE: i32 = 50;
+const BODY_STEP: i32 = 4;
+
+/// Lays each body of the player's save down in the town of act `act`: at the
+/// start point, or on the nearest free spot around it.
+fn lay_saved_bodies<X: Pending>(mut c: PathCtx<'_, X>, player: UnitId, act: u8) {
+    for body in c.v.unplaced_bodies(c.game, player) {
+        let spot = with_shared(PathCtx::of(&mut c.v, &mut *c.game), |cv, _, lv| {
+            let level = lv.act_start_level(act);
+            let r = crate::path::place::level_spawn_point(cv, lv, Some(act), level, 0, BODY_SIZE);
+            let (room, start) = log(cv, r).flatten()?;
+            let mut p = start;
+            let search = FreeSearch {
+                size: BODY_SIZE,
+                mask: BODY_MASK,
+                field: None,
+                fallback: false,
+                max_distance: BODY_DISTANCE,
+                step: BODY_STEP,
+            };
+            let r = nearest_free_point(cv, Some(room), &mut p, &search);
+            Some(match log(cv, r).flatten() {
+                Some(room) => (room, p),
+                None => (room, start),
+            })
+        });
+        if let Some((room, p)) = spot {
+            c.v.lay_body(c.game, body, room, (p.x, p.y));
+        }
+    }
 }
 
 /// ByTime's base time t of act `act`: the

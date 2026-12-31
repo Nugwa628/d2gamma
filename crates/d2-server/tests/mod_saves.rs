@@ -340,7 +340,7 @@ fn a_mod_games_sections_are_saved_and_loaded_back() {
     );
 }
 
-/// D2RUST's own rules ask nothing: a new character's save has no sections
+/// D2Gamma's own rules ask nothing: a new character's save has no sections
 /// and is a `.d2s` file, and a loaded save's sections pass through.
 #[test]
 fn without_save_hooks_a_save_keeps_its_sections() {

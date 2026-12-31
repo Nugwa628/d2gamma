@@ -34,7 +34,7 @@ pub fn hud_tables(archives: &dyn TableFiles) -> Result<HudTables, String> {
         ..HudTables::default()
     };
     for (id, s) in skills.iter().enumerate() {
-        // D2RUST's own, unverified: the `skilldesc` link is read as the
+        // D2Gamma's own, unverified: the `skilldesc` link is read as the
         // skilldesc row index.
         let (Ok(id), Some(d)) = (u16::try_from(id), descs.get(usize::from(s.skilldesc))) else {
             continue;
@@ -155,7 +155,7 @@ pub fn char_tables(archives: &dyn TableFiles) -> Result<CharTables, String> {
         .collect();
     let mut skill_desc = std::collections::BTreeMap::new();
     for (id, s) in skills.iter().enumerate() {
-        // D2RUST's own, unverified: the `skilldesc` link is the row index
+        // D2Gamma's own, unverified: the `skilldesc` link is the row index
         // (as `hud_tables` reads it).
         if let (Ok(id), Some(d)) = (u16::try_from(id), descs.get(usize::from(s.skilldesc))) {
             skill_desc.insert(

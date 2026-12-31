@@ -1,4 +1,4 @@
-//! Checks D2RUST level, preset, maze and outdoor table views using the
+//! Checks D2Gamma level, preset, maze and outdoor table views using the
 //! player's MPQ set in `D2_GAME_DIR`, loaded and fixed up by `d2-data`.
 //! The tests assert table constraints and seeded placement vectors.
 //! No DS1 or DT1 files are read; the test provider rejects DS1 requests.

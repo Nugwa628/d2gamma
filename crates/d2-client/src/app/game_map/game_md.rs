@@ -202,7 +202,7 @@ impl GameInfo {
     fn game_title(&self) -> String {
         self.mod_name
             .clone()
-            .unwrap_or_else(|| "D2RUST game map".to_owned())
+            .unwrap_or_else(|| "D2Gamma game map".to_owned())
     }
 
     fn source_line(&self) -> String {

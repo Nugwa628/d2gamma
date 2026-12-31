@@ -75,7 +75,7 @@ pub fn snapshot(store: &CharacterStore, destination: &Path) -> Result<usize, Bac
         write_new(&destination.join(file_name), &bytes)?;
     }
     let marker = destination.join("BACKUP-COMPLETE.tmp");
-    write_new(&marker, b"D2RUST character backup v1\n")?;
+    write_new(&marker, b"D2Gamma character backup v1\n")?;
     std::fs::rename(marker, destination.join(COMPLETE))?;
     Ok(names.len())
 }
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn the_oldest_backups_go_beyond_keep() {
-        let dir = std::env::temp_dir().join(format!("d2rust-prune-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("d2gamma-prune-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for n in ["2026-10-01_0430", "2026-10-02_0430", "2026-10-03_0430"] {
             std::fs::create_dir_all(dir.join(n)).unwrap();

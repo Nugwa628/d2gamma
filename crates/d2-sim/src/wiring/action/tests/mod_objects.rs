@@ -21,7 +21,7 @@ const SOUND: u16 = 0x2710;
 /// A destination level past 255.
 const DEST: u32 = 300;
 
-/// Event [`EV`]: mode 1 through D2RUST's mode helper on the `dyn` host,
+/// Event [`EV`]: mode 1 through D2Gamma's mode helper on the `dyn` host,
 /// sound [`SOUND`] and a warp of the player to [`DEST`].
 #[derive(Debug)]
 struct Events(UnitId);
@@ -108,7 +108,7 @@ fn a_mod_event_runs_through_the_timer() {
     assert_eq!(fx.sim.hooks().act_changes, [(p, DEST, 2)]);
 }
 
-/// Under D2RUST's rules the event has no handler: the null-handler error,
+/// Under D2Gamma's rules the event has no handler: the null-handler error,
 /// nothing runs.
 #[test]
 fn original_rules_keep_the_null_handler() {

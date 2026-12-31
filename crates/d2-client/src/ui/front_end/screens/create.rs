@@ -7,7 +7,7 @@
 //! the host through a shared [`NewCharacterSink`]: writing the 335-byte stub
 //! save is the host's job, as the screen sees no file system.
 //!
-//! Preview fills are `// D2RUST's own, unverified`. The name filter and the click
+//! Preview fills are `// D2Gamma's own, unverified`. The name filter and the click
 //! during a walk are measured. Hover and click both use the DC6 frame-0 box of the
 //! current state's cel ([`HERO_BOXES`]; the hover box of the Barbarian at
 //! (400, 330) is x 361..446, y 198..380). PROVISIONAL (the click only): a click
@@ -1283,7 +1283,7 @@ mod adaptive_canvas_tests {
                 width: 800,
                 height: 1600,
             },
-            crate::rules::camera::FrameSize::D2RUST,
+            crate::rules::camera::FrameSize::D2GAMMA,
         ] {
             screen.canvas_changed(crate::ui::front_end::canvas::FrontCanvas::new(frame));
             let _ = screen.relayout(&mut ctx);

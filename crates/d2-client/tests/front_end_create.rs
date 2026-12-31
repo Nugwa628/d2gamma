@@ -146,7 +146,7 @@ fn duplicate_name_blocks_until_edit() {
 
 #[test]
 fn name_taken_in_folder_ignores_case() {
-    let dir = std::env::temp_dir().join(format!("d2rust-create-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("d2gamma-create-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("Bob.d2s"), b"x").unwrap();
     assert!(name_taken_in(&dir, "BOB"));

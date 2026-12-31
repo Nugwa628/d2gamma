@@ -32,7 +32,7 @@ struct Folder(PathBuf);
 impl Folder {
     fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "d2rust-games-{name}-{}-{:?}",
+            "d2gamma-games-{name}-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
@@ -1714,7 +1714,7 @@ impl d2_sim::rules::EventHooks for TinyMod {
     }
 }
 
-/// The tiny mod's save format: D2RUST's character behind a tag.
+/// The tiny mod's save format: D2Gamma's character behind a tag.
 #[derive(Debug)]
 struct TaggedCodec;
 
@@ -1785,9 +1785,9 @@ fn a_mod_games_server_plays_its_rules_and_its_save_format() {
     assert_eq!(tiny.joined.load(Ordering::SeqCst), 2);
 }
 
-/// D2RUST's own games: [`Ruleset::Original`] and `.d2s` records.
+/// D2Gamma's own games: [`Ruleset::Original`] and `.d2s` records.
 #[test]
-fn a_servers_games_play_d2rusts_rules_unless_given_others() {
+fn a_servers_games_play_d2gammas_rules_unless_given_others() {
     let own = GameRules::default();
     assert!(own.rules.is_original());
     assert_eq!(own.codec.extension(), "d2s");

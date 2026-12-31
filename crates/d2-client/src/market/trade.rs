@@ -1,4 +1,4 @@
-// D2RUST's own: offers, Deliveries and notices as the market window reads them.
+// D2Gamma's own: offers, Deliveries and notices as the market window reads them.
 //! The trading half of the market's seam (`docs/plans/server/market-contract.md`,
 //! v1): offers and counters (`OfferRow`, `MarketOffersOpen` 0xC0,
 //! `MarketAnswer` 0xBA), Deliveries and claims (`MarketDeliveryRow`,

@@ -22,7 +22,7 @@ pub const WEAPON_TRIES: u32 = 6;
 /// The quality-4 loop's random-class re-picks before it switches to the
 /// weapon pick.
 pub const MAGIC_RANDOM_REPICKS: u32 = 11;
-/// D2RUST guard for the unbounded quality-4 loop (edge case
+/// D2Gamma guard for the unbounded quality-4 loop (edge case
 /// 4): picks before [`PickError::Hang`].
 pub const MAGIC_LOOP_GUARD: u32 = 1 << 20;
 /// The gold code `gld `.
@@ -121,7 +121,7 @@ pub enum PickError {
     Code(u32),
     /// The quality-4 loop found no
     /// magic class in [`MAGIC_LOOP_GUARD`] picks (the base game never leaves it;
-    /// D2RUST stops, edge case 4).
+    /// D2Gamma stops, edge case 4).
     #[error("quality-4 class loop without a magic class")]
     Hang,
 }
@@ -201,7 +201,7 @@ pub fn pick_act(l: i32) -> i32 {
 /// the act flag `a` / `p7` (nonzero: no rarity roll), `monster` the misc
 /// pick's `m`. Draws on `seed`: one `roll(d)` per record that reaches the
 /// rarity test with d > 0, in index order, then `roll(k)`. No candidate
-/// (or no part) → −1 (D2RUST for the uninitialised slot, edge case 3).
+/// (or no part) → −1 (D2Gamma for the uninitialised slot, edge case 3).
 #[allow(clippy::too_many_arguments)]
 pub fn part_pick(
     p: &ClassPicks,
@@ -306,7 +306,7 @@ pub fn weapon_rack_pick(
 /// code's index when `code` ≠ 0 (no draw), else the random class on the
 /// unit seed; quality 4 re-picks while the record is missing or lacks
 /// `bitfield1` bit 0 (11 random-class re-picks, then weapon picks; the base game
-/// has no bound, edge case 4: D2RUST stops after [`MAGIC_LOOP_GUARD`] picks
+/// has no bound, edge case 4: D2Gamma stops after [`MAGIC_LOOP_GUARD`] picks
 /// with [`PickError::Hang`]).
 #[allow(clippy::too_many_arguments)]
 pub fn source_class(

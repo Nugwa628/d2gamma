@@ -1,4 +1,4 @@
-//! The frame limit: how many frames per seond D2RUST draws at most.
+//! The frame limit: how many frames per seond D2Gamma draws at most.
 //!
 //! The player picks Off or 30, 60, 120, 144, 165, 240 or 360 frames per
 //! second (`[video] frame_limit`, [`super::config::FRAME_LIMITS`]; 360 is

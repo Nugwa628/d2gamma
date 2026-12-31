@@ -1,11 +1,11 @@
 //! Rendering facts (`facts/render/`): the tab-separated format of `draws.tsv`, `frame.tsv` and
-//! `sprites.tsv`, the D2RUST exporter ([`export`]) and the first-difference compare
+//! `sprites.tsv`, the D2Gamma exporter ([`export`]) and the first-difference compare
 //! ([`compare`]).
 //!
 //! A "fact set" is a directory with those three files. `draws.tsv` lists every draw call of one
 //! frame in order, `frame.tsv` holds the inputs the frame was drawn from and the outputs it
 //! presented, and `sprites.tsv` holds the measured size and offset of each sprite frame. The
-//! exporter writes this from D2RUST's own frame; the compare reads two sets (D2RUST's and a
+//! exporter writes this from D2Gamma's own frame; the compare reads two sets (D2Gamma's and a
 //! reference one) and reports the first difference.
 //!
 //! Plain Rust, no Bevy types: the exporter reads a built [`crate::world_view::WorldFrame`] and

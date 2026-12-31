@@ -32,18 +32,47 @@ const ICE_BREAK_SMALL: i32 = 344;
 const ICE_BREAK_LARGE: i32 = 345;
 const FLYING_ROCKS: u32 = 456;
 const METEOR_LIGHT: i32 = 12;
-/// Hit 9's fixed class 204 `teethexplode`.
 const TEETH_EXPLODE: u32 = 204;
+const OVERLAY_STEAL_LIFE: i32 = 151;
+const MISSILE_FIRE_WALL: i32 = 69;
+const MISSILE_FREEZING_ARROW_EXP1: i32 = 88;
+const MISSILE_FREEZING_ARROW_EXP2: i32 = 89;
+const MISSILE_FIRE_SMALL: i32 = 104;
+const MISSILE_FIRE_MEDIUM: i32 = 105;
+const MISSILE_RADAMENT_HOLY_BOLT: i32 = 349;
+const MISSILE_TAINTED_SUN_BALL: i32 = 352;
+const MISSILE_DURIEL_DEATH_DEBRIS: i32 = 365;
+const MISSILE_DURIEL_DEATH_SMOKE: i32 = 366;
+const MISSILE_HF_RANGE_ROW: usize = 373;
+const MISSILE_HF_FRAGMENT2: i32 = 375;
+const MISSILE_HF_FRAGMENT3: i32 = 376;
+const MISSILE_CATAPULT_COLD_EXP: i32 = 417;
+const FAN_X: [i32; 8] = [16, 16, 0, -16, -16, -16, 0, 16];
+const FAN_Y: [i32; 8] = [0, 16, 16, 16, 0, -16, -16, -16];
 
-/// The hit function `h` of m (0 < h < 81 with a non-null slot; the
-/// null slots and h ≤ 0 call nothing and read as non-zero).
-///
-/// The bodies not modelled yet read as their known result without their
-/// effects: 0 on a unit for 36, 37, 38, 41, 57, 61 (and 40 unless its
-/// owner test passes), else non-zero (explosion, light, removal); 53 as
-/// non-zero. The bodies of 37, 38 and 57 each return 0 when a unit is
-/// given. PROVISIONAL: the bodies of 36, 40, 41 and 61 are not known
-/// yet; settled by porting each.
+/// Returns whether `h` is an implemented client hit function id.
+#[cfg(test)]
+pub(crate) fn is_handled(h: i16) -> bool {
+    matches!(
+        h,
+        1..=4
+            | 9
+            | 10
+            | 12..=14
+            | 16
+            | 18
+            | 19
+            | 24..=26
+            | 28..=34
+            | 36..=44
+            | 46..=48
+            | 50..=57
+            | 60..=64
+    )
+}
+
+/// Runs client hit function `h` on missile `m` and optional hit target `u`.
+/// Returning `false` keeps the missile alive and skips hit sound and explosion.
 pub(super) fn call(
     w: &mut ClientWorld,
     env: &Env,
@@ -489,13 +518,404 @@ pub(super) fn call(
                 }
             }
         }
-        // Not modelled: the RE-read result. With U given, 36,
-        // 37, 38, 41,
-        // 57 and 61 return 0 (m flies on); 40
-        // returns 0 unless its owner test passes (a player
-        // owner, U a monster, U's pet owner = the owner's +0xC),
-        // which the model cannot read: 0.
-        36 | 37 | 38 | 40 | 41 | 57 | 61 if u.is_some() => return Ok(false),
+        4 => {
+            if let (true, Some(o)) = (h1 >= 0, mm.owner) {
+                let k = c1.max(1) as usize;
+                for i in (0..64).step_by(k) {
+                    let (ox, oy) = super::bodies::orb_offset(i);
+                    let rec = CreateRecord {
+                        flags: flag::TARGET_RELATIVE,
+                        owner: Some(o),
+                        origin: Some(m),
+                        class: h1 as u32,
+                        tx: ox,
+                        ty: oy,
+                        skill: mm.skill,
+                        level: mm.level,
+                        ..CreateRecord::default()
+                    };
+                    if let Some(c) = create_from(w, env, m, &rec)? {
+                        if let Some(cm) = w.objclient.missiles.get_mut(&c) {
+                            (cm.d28, cm.d2c) = (ox, oy);
+                        }
+                    }
+                }
+            }
+        }
+        32 => {
+            if h1 >= 0 {
+                create_at_xy(w, env, m, &mm, h1, 0, 0)?;
+            }
+            if h2 >= 0 {
+                super::bodies::disc(w, env, m, c1, h2, c2, 1)?;
+            }
+            if let (Some(target), Some(inputs)) = (u, env.model) {
+                super::super::state_overlays::create(
+                    w,
+                    inputs,
+                    target,
+                    OVERLAY_STEAL_LIFE,
+                    2,
+                    [0; 3],
+                );
+                if let Some(o) = mm.owner {
+                    if row.prog_overlay > 0 {
+                        super::super::state_overlays::create(
+                            w,
+                            inputs,
+                            o,
+                            i32::from(row.prog_overlay),
+                            2,
+                            [0; 3],
+                        );
+                    }
+                }
+            }
+        }
+        33 => {
+            if let (true, Some(o)) = (h1 >= 0, mm.owner) {
+                let range = c1.max(3);
+                let count = mm.d28.max(0);
+                for _ in 0..count {
+                    let level = (seed_step(w, m) % 5) as i32 + 1;
+                    let mut tx = rnd(w, m, range * 2 + 1) - range;
+                    let ty = rnd(w, m, range * 2 + 1) - range;
+                    if tx == 0 && ty == 0 {
+                        tx = rnd(w, m, range) + 1;
+                    }
+                    let rec = CreateRecord {
+                        flags: flag::TARGET_RELATIVE | flag::ARC,
+                        owner: Some(o),
+                        origin: Some(m),
+                        class: h1 as u32,
+                        tx,
+                        ty,
+                        skill: mm.skill,
+                        level,
+                        ..CreateRecord::default()
+                    };
+                    create_from(w, env, m, &rec)?;
+                }
+            }
+        }
+        34 => {
+            if let Some(o) = mm.owner {
+                if let Some(ou) = w.units.get_mut(&o) {
+                    ou.flag_ex |= super::FLAG_EX_NOT_DRAWN;
+                }
+            }
+        }
+        36 => {
+            if u.is_some() {
+                return Ok(false);
+            }
+            let blocked = w
+                .drlg
+                .as_ref()
+                .and_then(|d| d.drlg.collision_at(x, y))
+                .is_some_and(|mask| mask & 1 != 0);
+            if !blocked {
+                fire_patch(
+                    w,
+                    env,
+                    m,
+                    &[MISSILE_FIRE_WALL, MISSILE_FIRE_SMALL, MISSILE_FIRE_MEDIUM],
+                    row.param[0],
+                    25,
+                    75,
+                )?;
+            }
+        }
+        37 => {
+            if u.is_some() {
+                return Ok(false);
+            }
+            if let Some(unit) = w.objclient.set_c.get_mut(&m) {
+                let s = d2_sim::rng::Seed::init_low(mm.d2c as u32);
+                unit.seed = Some((s.lo, s.hi));
+            }
+            let count = mm.d28.max(0);
+            let mut spawned = 0;
+            let mut attempts = 0;
+            while spawned < count && attempts < count.saturating_mul(16).max(16) {
+                attempts += 1;
+                let tx = x + (seed_step(w, m) % 20) as i32 - 10;
+                let ty = y + (seed_step(w, m) % 20) as i32 - 10;
+                if tx == x && ty == y {
+                    continue;
+                }
+                spawned += 1;
+                let rec = CreateRecord {
+                    flags: flag::POSITION | flag::TARGET_ABSOLUTE,
+                    owner: mm.owner,
+                    class: MISSILE_RADAMENT_HOLY_BOLT as u32,
+                    x,
+                    y,
+                    tx,
+                    ty,
+                    skill: mm.skill,
+                    level: mm.level,
+                    ..CreateRecord::default()
+                };
+                if let Some(c) = create_from(w, env, m, &rec)? {
+                    super::bolt_init(w, c, tx);
+                }
+            }
+        }
+        38 => {
+            if u.is_some() {
+                return Ok(false);
+            }
+            let sun_key = UnitKey::new(MISSILE, mm.d28 as u32);
+            let sun_info = w
+                .objclient
+                .missiles
+                .get(&sun_key)
+                .map(|sm| (cell_of(sm), w.tick_rate.base_ticks(sm.current)))
+                .or_else(|| {
+                    w.units.get(&sun_key).map(|su| {
+                        let (sx, sy) = su.cell();
+                        ((i32::from(sx), i32::from(sy)), su.frame)
+                    })
+                });
+            if let Some(((sx, sy), sun_frames)) = sun_info {
+                let rec = CreateRecord {
+                    flags: flag::POSITION
+                        | flag::TARGET_ABSOLUTE
+                        | flag::RANDOM_DIRECTION
+                        | flag::RANGE,
+                    owner: mm.owner,
+                    class: MISSILE_TAINTED_SUN_BALL as u32,
+                    x,
+                    y,
+                    tx: sx,
+                    ty: sy,
+                    range: sun_frames,
+                    skill: mm.skill,
+                    level: mm.level,
+                    ..CreateRecord::default()
+                };
+                if let Some(c) = create_from(w, env, m, &rec)? {
+                    if let Some(cm) = w.objclient.missiles.get_mut(&c) {
+                        cm.d28 = mm.d28;
+                    }
+                }
+            }
+        }
+        40 => {
+            let Some(target) = u else {
+                return Ok(true);
+            };
+            let Some(owner) = mm.owner else {
+                return Ok(true);
+            };
+            if owner.unit_type != PLAYER || target.unit_type != MONSTER {
+                return Ok(false);
+            }
+            let is_pet = w
+                .pets
+                .iter()
+                .any(|p| p.pet == target.guid && p.owner == owner.guid);
+            return Ok(is_pet);
+        }
+        41 => {
+            if u.is_some() {
+                return Ok(false);
+            }
+            spawn_random_in_area(w, env, m, &mm, MISSILE_DURIEL_DEATH_DEBRIS, 3, 6)?;
+            create_at_xy(w, env, m, &mm, MISSILE_DURIEL_DEATH_SMOKE, 0, 0)?;
+        }
+        42 => {
+            if let Some(o) = mm.owner {
+                let rec = CreateRecord {
+                    owner: Some(o),
+                    origin: Some(m),
+                    class: MISSILE_HF_FRAGMENT2 as u32,
+                    skill: mm.skill,
+                    level: mm.level,
+                    ..CreateRecord::default()
+                };
+                if let Some(c) = create_from(w, env, m, &rec)? {
+                    if let Some(cm) = w.objclient.missiles.get_mut(&c) {
+                        cm.d28 = mm.d28;
+                    }
+                }
+            }
+        }
+        43 => {
+            if let Some(o) = mm.owner {
+                let range = env
+                    .rows
+                    .get(MISSILE_HF_RANGE_ROW)
+                    .map_or(0, |r| i32::from(r.range));
+                let rec = CreateRecord {
+                    flags: flag::POSITION | flag::VELOCITY | flag::RANGE,
+                    owner: Some(o),
+                    class: MISSILE_HF_FRAGMENT3 as u32,
+                    x,
+                    y,
+                    velocity: 0,
+                    range,
+                    skill: mm.skill,
+                    level: mm.level,
+                    ..CreateRecord::default()
+                };
+                if let Some(c) = create_from(w, env, m, &rec)? {
+                    let wait = (seed_step(w, m) % 35) as i32 + 10;
+                    if let Some(cm) = w.objclient.missiles.get_mut(&c) {
+                        cm.d28 = mm.d28;
+                        cm.d2c = wait;
+                    }
+                }
+            }
+        }
+        46 => {
+            if let (true, Some(o)) = (row.hit_sub1_server >= 0, mm.owner) {
+                let count = catapult_count(w, env, o, &mm, c1, c2);
+                if count > 0 {
+                    spiral_grid(w, env, m, &mm, i32::from(row.hit_sub1_server), count, true)?;
+                }
+            }
+        }
+        47 => {
+            if let (true, Some(o)) = (h1 >= 0, mm.owner) {
+                let count = catapult_count(w, env, o, &mm, c1, c2);
+                if count > 0 {
+                    spawn_random_in_area(w, env, m, &mm, h1, count, count / 4)?;
+                }
+                if h2 >= 0 {
+                    create_at_xy(w, env, m, &mm, h2, x, y)?;
+                }
+            }
+        }
+        48 => {
+            create_at_xy(w, env, m, &mm, MISSILE_FREEZING_ARROW_EXP1, 0, 0)?;
+            let rate = w.tick_rate;
+            for i in 0..8 {
+                let (tx, ty) = (x + DX8[i], y + DY8[i]);
+                if let Some(sub) = create_at_xy(w, env, m, &mm, MISSILE_FREEZING_ARROW_EXP2, 0, 0)?
+                {
+                    face(w, sub, (x_of(w, sub), (tx, ty)));
+                }
+                if let Some(exp) = create_at_xy(w, env, m, &mm, MISSILE_CATAPULT_COLD_EXP, tx, ty)?
+                {
+                    let (base_frames, vel) = w
+                        .objclient
+                        .missiles
+                        .get(&exp)
+                        .map_or((0, 0), |em| (rate.base_ticks(em.total), em.velocity));
+                    let dec = rnd(w, m, base_frames / 2);
+                    let next_frames = (base_frames - dec).max(1);
+                    let next_vel = rnd(w, m, vel);
+                    if let Some(em) = w.objclient.missiles.get_mut(&exp) {
+                        em.total = rate.ticks(next_frames);
+                        em.current = em.total;
+                        em.velocity = next_vel;
+                        em.motion.timed_arc(30, next_frames);
+                    }
+                }
+            }
+        }
+        50 => rocks(w, env, m, &mm, c1, c2, h1, h2)?,
+        51 => {
+            if h1 >= 0 && c1 > 0 {
+                spiral_grid(w, env, m, &mm, h1, c1, c2 != 0)?;
+            }
+        }
+        57 => {
+            if h1 >= 0 {
+                if u.is_some() {
+                    return Ok(false);
+                }
+                super::bodies::disc(w, env, m, c1, h1, c2, 1)?;
+            }
+        }
+        60 => {
+            if h1 >= 0 {
+                let rec = CreateRecord {
+                    owner: mm.owner,
+                    origin: Some(m),
+                    class: h1 as u32,
+                    skill: mm.skill,
+                    level: mm.level,
+                    ..CreateRecord::default()
+                };
+                create_from(w, env, m, &rec)?;
+            }
+            if h2 >= 0 {
+                let rec = CreateRecord {
+                    owner: mm.owner,
+                    origin: Some(m),
+                    class: h2 as u32,
+                    skill: mm.skill,
+                    level: mm.level,
+                    ..CreateRecord::default()
+                };
+                if let Some(c) = create_from(w, env, m, &rec)? {
+                    if let Some(cm) = w.objclient.missiles.get_mut(&c) {
+                        cm.motion.pos = [0, 0, c1.wrapping_shl(11)];
+                    }
+                }
+            }
+        }
+        61 => {
+            if u.is_some() {
+                return Ok(false);
+            }
+            w.shake = None;
+        }
+        62 => {
+            if let (true, Some(o)) = (h1 >= 0, mm.owner) {
+                if let Some(unit) = w.objclient.set_c.get_mut(&m) {
+                    let s = d2_sim::rng::Seed::init_low(x as u32);
+                    unit.seed = Some((s.lo, s.hi));
+                }
+                let half = c1.max(1);
+                let tx = (x - half) + rnd(w, m, half * 2 + 1);
+                let ty = (y - half) + rnd(w, m, half * 2 + 1);
+                let rec = CreateRecord {
+                    flags: flag::TARGET_ABSOLUTE,
+                    owner: Some(o),
+                    origin: Some(m),
+                    class: h1 as u32,
+                    tx,
+                    ty,
+                    skill: mm.skill,
+                    level: mm.level,
+                    ..CreateRecord::default()
+                };
+                create_from(w, env, m, &rec)?;
+            }
+        }
+        63 => {
+            if h1 >= 0 {
+                ring(w, env, m, h1, c1.max(1), 2, 0)?;
+            }
+        }
+        64 => {
+            if let (true, Some(o)) = (h1 >= 0, mm.owner) {
+                let k = c1.max(1) as usize;
+                for i in (0..8).step_by(k) {
+                    let (ox, oy) = (FAN_X[i], FAN_Y[i]);
+                    let rec = CreateRecord {
+                        flags: flag::TARGET_RELATIVE,
+                        owner: Some(o),
+                        origin: Some(m),
+                        class: h1 as u32,
+                        tx: ox,
+                        ty: oy,
+                        skill: mm.skill,
+                        level: mm.level,
+                        ..CreateRecord::default()
+                    };
+                    if let Some(c) = create_from(w, env, m, &rec)? {
+                        if let Some(cm) = w.objclient.missiles.get_mut(&c) {
+                            (cm.d28, cm.d2c) = (ox, oy);
+                        }
+                    }
+                }
+            }
+        }
         _ => {}
     }
     Ok(true)
@@ -1598,4 +2018,163 @@ fn retarget(w: &mut ClientWorld, env: &Env, m: UnitKey, o: UnitKey) -> Result<bo
         }
     }
     Ok(false)
+}
+
+fn create_at_xy(
+    w: &mut ClientWorld,
+    env: &Env,
+    m: UnitKey,
+    mm: &ClientMissile,
+    class: i32,
+    tx: i32,
+    ty: i32,
+) -> Result<Option<UnitKey>, HandlerError> {
+    let Some(o) = mm.owner else {
+        return Ok(None);
+    };
+    let rec = CreateRecord {
+        flags: flag::TARGET_ABSOLUTE,
+        owner: Some(o),
+        origin: Some(m),
+        class: class as u32,
+        tx,
+        ty,
+        skill: mm.skill,
+        level: mm.level,
+        ..CreateRecord::default()
+    };
+    create_from(w, env, m, &rec)
+}
+
+fn catapult_count(
+    w: &mut ClientWorld,
+    env: &Env,
+    owner: UnitKey,
+    mm: &ClientMissile,
+    c1: i32,
+    c2: i32,
+) -> i32 {
+    let count = (mm.level - 1) * c2 + c1;
+    if count > 0 {
+        return count;
+    }
+    let Some(t) = env.skills else {
+        return 0;
+    };
+    let Some(skill) = usize::try_from(mm.skill).ok().and_then(|s| t.skills.get(s)) else {
+        return 0;
+    };
+    let mut units = super::super::passive::ClientSkills::new(w, owner);
+    d2_sim::skills::levels::eval_skill(&mut units, t, Some(owner), skill.calc4, mm.skill, mm.level)
+        .max(1)
+}
+
+fn spiral_grid(
+    w: &mut ClientWorld,
+    env: &Env,
+    m: UnitKey,
+    mm: &ClientMissile,
+    class: i32,
+    count: i32,
+    bolt: bool,
+) -> Result<(), HandlerError> {
+    const TAIL_X: [i32; 8] = [20, -20, 0, 0, 14, -14, -14, 14];
+    const TAIL_Y: [i32; 8] = [0, 0, 20, -20, 14, 14, -14, -14];
+    const A: [i32; 7] = [8, 2, 11, 4, 13, 6, 9];
+    const B: [i32; 7] = [18, 20, 17, 20, 15, 19, 18];
+    const SX: [i32; 4] = [-1, 1, 1, -1];
+    const SY: [i32; 4] = [-1, -1, 1, 1];
+    if count <= 0 {
+        return Ok(());
+    }
+    let (x, y) = cell_of(mm);
+    let mut rec = CreateRecord {
+        flags: flag::POSITION | flag::TARGET_RELATIVE,
+        owner: mm.owner,
+        class: class as u32,
+        x,
+        y,
+        skill: mm.skill,
+        level: mm.level,
+        ..CreateRecord::default()
+    };
+    let mut emit = |w: &mut ClientWorld, tx: i32, ty: i32| -> Result<(), HandlerError> {
+        (rec.tx, rec.ty) = (tx, ty);
+        if let Some(c) = create_from(w, env, m, &rec)? {
+            if bolt {
+                super::bolt_init(w, c, 0);
+            }
+        }
+        Ok(())
+    };
+    emit(w, 14, -14)?;
+    let mut rem = count - 1;
+    for ring in 0..A.len() {
+        if rem <= 0 {
+            return Ok(());
+        }
+        for q in 0..4 {
+            if rem <= 0 {
+                return Ok(());
+            }
+            emit(w, SX[q] * B[ring], SY[q] * A[ring])?;
+            rem -= 1;
+            if rem <= 0 {
+                return Ok(());
+            }
+            emit(w, SX[q] * A[ring], SY[q] * B[ring])?;
+            rem -= 1;
+        }
+        if rem <= 0 {
+            return Ok(());
+        }
+        emit(w, TAIL_X[ring], TAIL_Y[ring])?;
+        rem -= 1;
+    }
+    Ok(())
+}
+
+fn spawn_random_in_area(
+    w: &mut ClientWorld,
+    env: &Env,
+    m: UnitKey,
+    mm: &ClientMissile,
+    class: i32,
+    count: i32,
+    radius: i32,
+) -> Result<(), HandlerError> {
+    let Some(o) = mm.owner else {
+        return Ok(());
+    };
+    let (x, y) = cell_of(mm);
+    if let Some(unit) = w.objclient.set_c.get_mut(&m) {
+        let s = d2_sim::rng::Seed::init_low(x as u32);
+        unit.seed = Some((s.lo, s.hi));
+    }
+    let span = (radius * 2).max(1);
+    for _ in 0..count.max(0) {
+        let tx = x + rnd(w, m, span) - radius;
+        let ty = y + rnd(w, m, span) - radius;
+        let (dx, dy) = (tx - x, ty - y);
+        if dx * dx + dy * dy >= 4 {
+            let rec = CreateRecord {
+                flags: flag::POSITION
+                    | flag::TARGET_ABSOLUTE
+                    | flag::ARC
+                    | flag::FRAMES_FROM_DISTANCE,
+                owner: Some(o),
+                class: class as u32,
+                x,
+                y,
+                tx,
+                ty,
+                arc_height: 30,
+                skill: mm.skill,
+                level: mm.level,
+                ..CreateRecord::default()
+            };
+            create_from(w, env, m, &rec)?;
+        }
+    }
+    Ok(())
 }

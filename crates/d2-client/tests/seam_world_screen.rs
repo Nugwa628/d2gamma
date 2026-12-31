@@ -25,8 +25,8 @@ fn cameras() -> Vec<Camera> {
                 x: player.0,
                 y: player.1,
             };
-            out.push(Camera::new(FrameSize::D2RUST, mode, at, (0, 0)));
-            out.push(Camera::new(FrameSize::D2RUST, mode, at, (-3, 2)));
+            out.push(Camera::new(FrameSize::D2GAMMA, mode, at, (0, 0)));
+            out.push(Camera::new(FrameSize::D2GAMMA, mode, at, (-3, 2)));
         }
     }
     out
@@ -66,7 +66,7 @@ fn every_pixel_of_a_subtile_diamond_picks_that_subtile() {
     // and 16 high (× 16, × 8): the pixels of one diamond
     // map to one subtile and no pixel is lost.
     let cam = Camera::new(
-        FrameSize::D2RUST,
+        FrameSize::D2GAMMA,
         OpenMode::NONE,
         ClientPos::default(),
         (0, 0),
@@ -93,7 +93,7 @@ fn local_player_draws_mid_play_area_and_picks_the_subtile_below() {
     for mode in 0..=3 {
         let mode = OpenMode::new(mode).unwrap();
         let at = moving_to_client(centre(5000), centre(4000));
-        let cam = Camera::new(FrameSize::D2RUST, mode, at, (0, 0));
+        let cam = Camera::new(FrameSize::D2GAMMA, mode, at, (0, 0));
         let (x, y) = cam.unit_draw(at, (0, 0));
         assert_eq!((x, y), (400 + cam.view.shift_x, 292));
         assert_eq!(screen_to_world(&cam, x, y), (5001, 4001));
@@ -165,7 +165,7 @@ fn a_units_pick_anchor_is_its_draw_anchor() {
     use d2_client::bridge::hover::unit_feet as feet;
     use d2_client::bridge::world::{ITEM, MONSTER, OBJECT};
     let cam = Camera::new(
-        FrameSize::D2RUST,
+        FrameSize::D2GAMMA,
         OpenMode::NONE,
         ClientPos { x: 0, y: 0 },
         (0, 0),

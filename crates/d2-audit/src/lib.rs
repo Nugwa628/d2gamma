@@ -84,7 +84,7 @@ pub enum GameKind {
 /// Why an audit was queued. One audit may have several.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Reason {
-    /// The owner asked (`d2rust-audit queue`, `--audit-game`).
+    /// The owner asked (`d2gamma-audit queue`, `--audit-game`).
     OnDemand = 1,
     /// A player reported the game (`ReportGame`).
     Report = 2,
@@ -139,7 +139,7 @@ impl Reason {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GameStart {
     pub game: GameId,
-    /// The mod realm (`d2rust`, `pd2`, ...).
+    /// The mod realm (`d2gamma`, `sample-mod`, ...).
     pub realm: String,
     /// The game server's id.
     pub node: String,

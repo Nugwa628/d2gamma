@@ -1,6 +1,6 @@
 //! A mod game's operate functions (`docs/plans/mods/seams.md` MS8b): a
 //! synthetic provider on the object fake. The numbers it claims run first;
-//! everything it leaves alone runs D2RUST's code.
+//! everything it leaves alone runs D2Gamma's code.
 
 use std::sync::Arc;
 
@@ -10,14 +10,14 @@ use crate::rules::{ModRules, Ruleset};
 
 const O: UnitId = UnitId(1);
 const P: UnitId = UnitId(2);
-/// A torch row (D2RUST's operate 11).
+/// A torch row (D2Gamma's operate 11).
 const TORCH: u16 = 100;
 /// A torch row the mod takes over.
 const MOD_TORCH: u16 = 101;
 /// A refused class with a claimed function.
 const REFUSED: u16 = REFUSED_CLASSES[0];
 
-/// The mod's own slot past D2RUST's bound: stores mode 3, returns 7.
+/// The mod's own slot past D2Gamma's bound: stores mode 3, returns 7.
 const FN_OWN: u8 = 150;
 /// Claimed past the bound, answered with `None`.
 const FN_DECLINED: u8 = 151;
@@ -25,9 +25,9 @@ const FN_DECLINED: u8 = 151;
 const FN_UNCLAIMED: u8 = 152;
 /// Claimed past the bound, a fatal error.
 const FN_FATAL: u8 = 153;
-/// D2RUST's torch.
+/// D2Gamma's torch.
 const FN_TORCH: u8 = 11;
-/// A quest function of D2RUST's the mod runs itself.
+/// A quest function of D2Gamma's the mod runs itself.
 const FN_QUEST: u8 = 6;
 /// A quest function the mod leaves alone.
 const FN_OTHER_QUEST: u8 = 9;
@@ -131,7 +131,7 @@ fn op(class: u16, n: u8) -> Operate {
 fn mod_slot_past_the_bound_runs() {
     let (r, mode) = run(200, FN_OWN, mod_rules());
     assert_eq!((r, mode), (Ok(Dispatch::Done(7)), 3));
-    // The same row is fatal under D2RUST's rules.
+    // The same row is fatal under D2Gamma's rules.
     let (r, mode) = run(200, FN_OWN, Ruleset::Original);
     assert_eq!((r, mode), (Err(ObjectError::OperateFn(FN_OWN)), 0));
 }
@@ -144,7 +144,7 @@ fn unclaimed_numbers_past_the_bound_stay_fatal() {
 
 #[test]
 fn declined_slot_falls_through_to_nothing() {
-    // Claimed past the bound but answered `None`: D2RUST has no function
+    // Claimed past the bound but answered `None`: D2Gamma has no function
     // there, so nothing runs and the dispatch returns 0.
     let (r, mode) = run(200, FN_DECLINED, mod_rules());
     assert_eq!((r, mode), (Ok(Dispatch::Done(0)), 0));
@@ -158,10 +158,10 @@ fn mod_errors_come_back() {
 
 #[test]
 fn mod_takes_over_one_torch_and_leaves_the_other() {
-    // The mod's torch row: its function, D2RUST's torch doesn't run.
+    // The mod's torch row: its function, D2Gamma's torch doesn't run.
     let (r, mode) = run(MOD_TORCH, FN_TORCH, mod_rules());
     assert_eq!((r, mode), (Ok(Dispatch::Done(5)), 0));
-    // The plain torch row: the mod answers `None`, D2RUST's torch lights.
+    // The plain torch row: the mod answers `None`, D2Gamma's torch lights.
     let (r, mode) = run(TORCH, FN_TORCH, mod_rules());
     assert_eq!((r.clone(), mode), (Ok(Dispatch::Done(1)), 1));
     assert_eq!(run(TORCH, FN_TORCH, Ruleset::Original), (r, mode));
@@ -179,7 +179,7 @@ fn mod_runs_a_quest_function_itself() {
 }
 
 #[test]
-fn d2rust_checks_run_before_the_mod() {
+fn d2gamma_checks_run_before_the_mod() {
     // A busy player is refused before the mod's function.
     let t = tables(200, FN_OWN);
     let (mut ctl, mut f) = world(200, mod_rules(), &t);

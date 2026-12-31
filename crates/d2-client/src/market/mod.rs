@@ -1,4 +1,4 @@
-// D2RUST's own: the client's side of the realm's market.
+// D2Gamma's own: the client's side of the realm's market.
 //! The market's data side in the client: the seam the window talks to
 //! ([`source::MarketSource`]) and the in-process fake market tests and
 //! offscreen shots run against ([`fake::FakeSource`]); a price check's

@@ -10,9 +10,11 @@
 //! runs over the client DRLG's collision grids ([`ClientRooms`]);
 //! a unit it cannot place (no client DRLG, no local player or room, no
 //! grid cell, a class without a size row) leaves `sight_hidden` `None`,
-//! which the draw order refuses in a `LOSDraw` level. D2RUST's own,
+//! which the draw order refuses in a `LOSDraw` level. D2Gamma's own,
 //! unverified: the positions are the model's cells (no walk
 //! prediction), an unplaced unit is at (0, 0).
+
+use std::collections::BTreeMap;
 
 use d2_data::tables::{decode_all, Leveldefs, Missiles, Monstats, Monstats2, Objects, Record};
 use d2_sim::drlg::{CollisionGrid, Drlg, TileRect};
@@ -253,6 +255,30 @@ pub fn sight_with<R: CollisionRooms + ?Sized>(
     sight_hidden(los_draw, &a, &b, rooms).ok()
 }
 
+struct UnitGridRooms<'a>(&'a Drlg, &'a BTreeMap<RoomId, CollisionGrid>);
+
+impl CollisionRooms for UnitGridRooms<'_> {
+    fn subtile_rect(&self, room: RoomId) -> Option<TileRect> {
+        ClientRooms(self.0).subtile_rect(room)
+    }
+    fn adjacent_count(&self, room: RoomId) -> usize {
+        ClientRooms(self.0).adjacent_count(room)
+    }
+    fn adjacent(&self, room: RoomId, i: usize) -> Option<RoomId> {
+        ClientRooms(self.0).adjacent(room, i)
+    }
+    fn grid(&self, room: RoomId) -> Option<&CollisionGrid> {
+        if let Some(g) = self.1.get(&room) {
+            return Some(g);
+        }
+        let r = self.0.drlg_room_of(room)?;
+        self.0.active_room(r).map(|a| &a.collision)
+    }
+    fn grid_mut(&mut self, _room: RoomId) -> Option<&mut CollisionGrid> {
+        None
+    }
+}
+
 /// The sight test's answer for `unit` in the
 /// local player's level: `Some(false)` when its `LOSDraw` is 0, else the
 /// line test over the client DRLG ([`sight_with`]); `None` when it cannot
@@ -265,7 +291,14 @@ pub fn sight_gate(world: &ClientWorld, unit: &ClientUnit, t: &UnitFactTables) ->
     let drlg = &world.drlg.as_ref()?.drlg;
     let local = world.units.get(&world.local_player?)?;
     let room = drlg.active_room(world.local_room()?.room)?.id;
-    sight_with(&ClientRooms(drlg), true, Some(room), local, unit, t)
+    sight_with(
+        &UnitGridRooms(drlg, &world.objclient.unit_grids),
+        true,
+        Some(room),
+        local,
+        unit,
+        t,
+    )
 }
 
 /// The facts of a room unit from the model alone.
@@ -457,5 +490,122 @@ mod tests {
         let mut unknown = unknown;
         unknown.class = 2;
         assert_eq!(sight_with(&rooms, true, r, &player, &unknown, &t), None);
+    }
+
+    #[test]
+    fn a_closed_door_in_unit_grids_hides_a_monster_behind_it() {
+        use crate::bridge::drlg::{ClientDrlg, DrlgSource};
+        use d2_sim::drlg::room::LinkAt;
+        use d2_sim::drlg::tiles::cell;
+        use d2_sim::drlg::{
+            CellGrid, DrlgData, DrlgError, DrlgRoomId, GridPass, LevelDef, LevelIdx, LevelTypes,
+            RoomGrids, RoomKind, TileInfo,
+        };
+        use std::sync::Arc;
+
+        struct OneRoom;
+        impl LevelTypes for OneRoom {
+            fn generate(
+                &mut self,
+                drlg: &mut Drlg,
+                _: &DrlgData,
+                level: LevelIdx,
+            ) -> Result<(), DrlgError> {
+                if drlg.level(level).id == 1 {
+                    let r = drlg.alloc_room(level, RoomKind::Preset, TileRect::new(16, 16, 8, 8));
+                    drlg.room_mut(r).dt1_mask = 1;
+                    drlg.link_room(r, LinkAt::Tail);
+                }
+                Ok(())
+            }
+            fn room_grids(
+                &mut self,
+                drlg: &mut Drlg,
+                _: &DrlgData,
+                room: DrlgRoomId,
+            ) -> Result<RoomGrids, DrlgError> {
+                let r = drlg.room(room).rect;
+                let mut g = CellGrid::new(r.w as usize + 1, r.h as usize + 1);
+                for y in 0..=r.h as usize {
+                    for x in 0..=r.w as usize {
+                        g.set(x, y, cell::FLOOR);
+                    }
+                }
+                Ok(RoomGrids {
+                    passes: vec![GridPass {
+                        cells: g,
+                        orientation: None,
+                        fill_blanks: false,
+                    }],
+                    ..RoomGrids::default()
+                })
+            }
+        }
+        struct FloorTiles(Vec<TileInfo>);
+        impl d2_sim::drlg::TileSource for FloorTiles {
+            fn dt1(&self, _: &[u8]) -> Option<&[TileInfo]> {
+                Some(&self.0)
+            }
+        }
+        let mut data = DrlgData {
+            levels: vec![LevelDef::default(); 2],
+            ..DrlgData::default()
+        };
+        data.levels[1].drlg_type = 2;
+        data.levels[1].level_type = 1;
+        data.levels[1].size = [(8, 8); 3];
+        let mut files = vec![Vec::new(); 32];
+        files[0] = b"floor.dt1".to_vec();
+        data.lvltypes = vec![vec![Vec::new(); 32], files];
+        let tile = |orientation: u32, rarity: u32| TileInfo {
+            orientation,
+            main: 0,
+            sub: 0,
+            rarity,
+            material: 0x10,
+            subtile_flags: [0; 25],
+            roof_height: 0,
+            height: 0,
+            light_direction: 3,
+        };
+        let src = DrlgSource {
+            data: Arc::new(data),
+            tiles: Arc::new(FloorTiles(vec![tile(0, 1), tile(1, 0), tile(10, 0)])),
+            types: Arc::new(|| Box::new(OneRoom)),
+        };
+        let mut drlg = ClientDrlg::build(&src, 0, 1, 0).unwrap();
+        drlg.set_in_sight(1, 16, 16, None).unwrap();
+        drlg.client_update(false).unwrap();
+        let (room_id, drlg_room) = drlg.drlg.active_rooms()[0];
+        let sub = drlg.drlg.active_room(drlg_room).unwrap().subtiles;
+
+        let mut w = ClientWorld {
+            drlg: Some(drlg),
+            active_rooms: Some(vec![crate::bridge::world::ActiveRoom {
+                x0: sub.x,
+                y0: sub.y,
+                w: sub.w,
+                h: sub.h,
+                level: 1,
+                room: drlg_room,
+            }]),
+            ..ClientWorld::default()
+        };
+        let player = placed(PLAYER, 1, (100, 102));
+        let monster = placed(MONSTER, 2, (104, 102));
+        w.local_player = Some(player.key);
+        w.units.insert(player.key, player);
+        w.units.insert(monster.key, monster.clone());
+        w.room_units.place(UnitKey::new(PLAYER, 1), Some(drlg_room));
+        w.room_units.place(monster.key, Some(drlg_room));
+
+        let t = tables();
+        assert_eq!(sight_gate(&w, &monster, &t), Some(false));
+        let mut grid = CollisionGrid::new(sub);
+        *grid.get_mut(102, 102).unwrap() |= bits::VISIBLE | bits::DOOR | bits::MISSILE_BARRIER;
+        w.objclient.unit_grids.insert(room_id, grid);
+        assert_eq!(sight_gate(&w, &monster, &t), Some(true));
+        w.objclient.unit_grids.remove(&room_id);
+        assert_eq!(sight_gate(&w, &monster, &t), Some(false));
     }
 }

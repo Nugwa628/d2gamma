@@ -1,4 +1,4 @@
-//! The three static tables of the sound triggers, read from D2RUST's own
+//! The three static tables of the sound triggers, read from D2Gamma's own
 //! TSVs with a strict parser: an unknown header, a bad cell or an
 //! out-of-range value is an error naming its line and column.
 

@@ -684,7 +684,7 @@ pub(super) fn audio_frame(
 }
 
 /// The sound layer's settings from the app's (kept as the game's
-/// integers): mixer mode 0 (the only one D2RUST has), `Master
+/// integers): mixer mode 0 (the only one D2Gamma has), `Master
 /// Volume`, `Music Volume`, `Positional Bias`, `NPC Speech`; `Options Music`
 /// and the game-loaded flag are not app settings and keep `prev`'s.
 pub fn sound_settings(s: &Settings, prev: SoundSettings) -> SoundSettings {

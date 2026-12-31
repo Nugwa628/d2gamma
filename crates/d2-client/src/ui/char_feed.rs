@@ -195,7 +195,7 @@ impl CharTables {
         if self.state_flags.is_empty() {
             return None;
         }
-        // D2RUST's own, unverified: the shield test (item type 51) is not
+        // D2Gamma's own, unverified: the shield test (item type 51) is not
         // read; `holyshield` alone stands for it.
         Some(u16::from(char_inputs::defense_color(
             self.has(states, ValueState::ArmBlue),
@@ -305,7 +305,7 @@ pub(super) fn hand(
 
 /// The weapon in use as the client model knows it: the
 /// `weapons.txt` row of the item at body location 4 (right arm), else 5.
-/// D2RUST's own, unverified: the weapon-switch slot and a shield in location 4
+/// D2Gamma's own, unverified: the weapon-switch slot and a shield in location 4
 /// are not told apart.
 fn weapon_in_use(world: &ClientWorld, key: UnitKey, tables: &CharTables) -> Option<WeaponRow> {
     use crate::bridge::items::{items, mode};
@@ -332,9 +332,10 @@ pub fn damage_block(
     s: &Screen,
     measure: &dyn TextMeasure,
     out: &mut dyn UiDrawSink,
-) {
+) -> [i32; 2] {
+    let mut hand_ar = [0i32; 2];
     let Some(list) = world.units.get(&key).and_then(|u| u.skills.as_ref()) else {
-        return;
+        return hand_ar;
     };
     let stat = |id: u16| world.total(key, id, 0);
     let class = world.units.get(&key).map_or(0, |u| u.class);
@@ -347,7 +348,10 @@ pub fn damage_block(
     let mut once = false;
     let desc = tables.desc.skills.clone();
     let mut units = super::char_desc::DescUnits::new(world, key, &tables.desc);
-    for (p, entry) in [(0usize, list.left_entry()), (6, list.right_entry())] {
+    for (idx, (p, entry)) in [(0usize, list.left_entry()), (6, list.right_entry())]
+        .into_iter()
+        .enumerate()
+    {
         let Some(e) = entry else { continue };
         let Some(row) = tables.skill_desc.get(&e.skill) else {
             continue;
@@ -385,6 +389,9 @@ pub fn damage_block(
             } else {
                 (h.v1, h.v2) = (0, 0);
             }
+        }
+        if h.attack && h.v1 != 0 {
+            hand_ar[idx] = h.v1;
         }
         for item in char_details::hand_block(&h, p, s, false, &mut once) {
             match item {
@@ -432,6 +439,172 @@ pub fn damage_block(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+    hand_ar
+}
+
+fn scaled_monster(
+    row: &d2_data::tables::Monstats,
+    monlvl: &[d2_data::tables::Monlvl],
+    l_flag: bool,
+    diff: u8,
+) -> (char_details::MonsterFacts, [i32; 3]) {
+    let d = usize::from(diff).min(2);
+    let level = i32::from([row.level, row.level_n, row.level_h][d] as i16);
+    let stats = d2_sim::monsters::init::stats_by_level(row, monlvl, l_flag, d, level);
+    let raw_th = [
+        i32::from([row.a1th, row.a1th_n, row.a1th_h][d] as i16),
+        i32::from([row.a2th, row.a2th_n, row.a2th_h][d] as i16),
+        i32::from([row.s1th, row.s1th_n, row.s1th_h][d] as i16),
+    ];
+    let to_hits = if row.noratio || level < 0 || monlvl.is_empty() {
+        raw_th
+    } else {
+        let ml = &monlvl[(level as usize).min(monlvl.len() - 1)];
+        let lth = if l_flag {
+            [ml.l_th, ml.l_th_n, ml.l_th_h][d] as i32
+        } else {
+            [ml.th, ml.th_n, ml.th_h][d] as i32
+        };
+        raw_th.map(|v| pct(lth, v, 100))
+    };
+    (
+        char_details::MonsterFacts {
+            level,
+            ac: stats.ac,
+            align_not_1: row.align != 1,
+        },
+        to_hits,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_popups(
+    world: &ClientWorld,
+    key: UnitKey,
+    tables: &CharTables,
+    hover: &super::original::skill_hover_lines::HoverTables,
+    hovered: char_details::HoveredClasses,
+    block_factor: i32,
+    has_shield: bool,
+    hand_ar: [i32; 2],
+    mouse: super::geom::Point,
+    s: &Screen,
+    fonts: Option<&super::original::FontMeasure>,
+    strings: &dyn StringLookup,
+    out: &mut dyn UiDrawSink,
+) {
+    use super::draw::{RectRequest, UiDraw};
+    use super::wformat::{format, Arg};
+    let classic = world.expansion == 0;
+    let l_flag = !classic;
+    let diff = world.difficulty;
+    let player_level = world.total(key, 12, 0).max(1);
+    let class = world.units.get(&key).map_or(0, |u| u.class);
+    let tohit_factor = tables
+        .tohit_factor
+        .get(class as usize)
+        .copied()
+        .unwrap_or(0);
+
+    if let Some(hand) = char_details::to_hit_hand(s, mouse) {
+        let ar = hand_ar[hand];
+        if ar != 0 {
+            if let Some(row) = hover.monstats.get(hovered.to_hit as usize) {
+                let (mf, _) = scaled_monster(row, &hover.monlvl, l_flag, diff);
+                let chance =
+                    char_details::chance_to_hit(ar, &mf, classic, diff, tohit_factor, player_level);
+                let ((x0, y0, x1, y1), l1, l2) = char_details::to_hit_popup(s, hand);
+                let (color, mode) = char_details::POPUP_FILL;
+                out.push(UiDraw::Rect(RectRequest {
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                    color,
+                    mode,
+                }));
+                if let Some(head) = strings.get_id(char_details::STR_AVG_HIT) {
+                    out.push(text(head.to_vec(), l1.x, l1.y, 0, 0));
+                }
+                if let (Some(fmt), Some(name)) = (
+                    strings.get_id(char_details::STR_MONSTER_X),
+                    strings.get_id(row.namestr),
+                ) {
+                    if let Ok(line) = format(
+                        128,
+                        Some(fmt),
+                        &[Arg::Str(name), Arg::Int(chance), Arg::Int(0)],
+                    ) {
+                        out.push(text(line, l2.x, l2.y, 0, 0));
+                    }
+                }
+            }
+        }
+    }
+
+    if char_details::to_be_hit_hit(s, mouse) {
+        if let Some(row) = hover.monstats.get(hovered.to_be_hit as usize) {
+            let (mf, to_hits) = scaled_monster(row, &hover.monlvl, l_flag, diff);
+            let dex = world.total(key, DEX, 0);
+            let defense = (world.total(key, 31, 0) + dex / 4).max(0);
+            let stat33 = world.total(key, 33, 0);
+            let chance = char_details::popup_clamp(char_details::chance_to_be_hit(
+                Some(&mf),
+                defense,
+                stat33,
+                to_hits,
+                classic,
+                diff,
+                player_level,
+            ));
+            let shield_block = if has_shield {
+                let mut b = world.total(key, 20, 0) + block_factor;
+                if !classic {
+                    b = (dex - 15) * b / (player_level * 2);
+                }
+                b.clamp(0, 75)
+            } else {
+                0
+            };
+            let block = if shield_block > 0 {
+                shield_block
+            } else {
+                let wb = world.total(key, 348, 0);
+                if wb > 0 {
+                    char_details::block_value(0, &[(0, wb)], [None, None], true)
+                } else {
+                    0
+                }
+            };
+            let str_id = char_details::to_be_hit_text_id(block);
+            if let (Some(fmt), Some(name)) = (strings.get_id(str_id), strings.get_id(row.namestr)) {
+                let args: Vec<Arg<'_>> = if block != 0 {
+                    vec![
+                        Arg::Int(block),
+                        Arg::Int(chance),
+                        Arg::Str(name),
+                        Arg::Int(chance),
+                        Arg::Int(0),
+                    ]
+                } else {
+                    vec![Arg::Str(name), Arg::Int(chance), Arg::Int(0)]
+                };
+                if let Ok(msg) = format(128, Some(fmt), &args) {
+                    super::original::hud_tips::push_popup_with_font(
+                        msg,
+                        char_details::to_be_hit_text_at(s),
+                        0,
+                        0,
+                        false,
+                        (s.w, s.h),
+                        fonts,
+                        None,
+                        out,
+                    );
                 }
             }
         }

@@ -1,0 +1,14 @@
+scenario 2
+tick_rate 25
+# BUG-245: Izual's spirit appears where he died.
+name bug-245-izuals-spirit
+seed 1234
+end 500
+char class 4
+char level 80
+char area 3 105
+at 0 dev god on
+at 2 poke goto preset 105 1:256
+at 200 dev kill screen
+at 260 check unit(monster, 256).mode == dead
+at 490 check count(monster, 406) == 1

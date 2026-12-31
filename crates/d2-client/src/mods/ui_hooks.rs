@@ -541,14 +541,7 @@ impl GamePanel {
     /// Whether the game draws a panel of its own here (one to replace);
     /// else the mod game's panel is added and follows the UI state.
     pub fn is_built_in(self) -> bool {
-        !matches!(
-            self,
-            GamePanel::Party
-                | GamePanel::HirelingSheet
-                | GamePanel::ChatPrompt
-                | GamePanel::ScrollPanel
-                | GamePanel::ReferencePanel
-        )
+        !matches!(self, GamePanel::Party)
     }
 }
 
@@ -595,6 +588,7 @@ mod tests {
     /// the 1280 × 720 frame lays its UI out on 1366 × 768.
     #[test]
     fn the_mod_games_floor_sets_the_ui_frame() {
+        let _guard = crate::ui::ui_space::test_lock();
         let mods = ClientMods::new().with_ui_frame_min(FLOOR);
         assert!(!mods.is_empty());
         assert_eq!(mods.ui_frame_min(), Some(FLOOR));
@@ -614,6 +608,7 @@ mod tests {
     /// No hook: D2Gamma's floor and UI frames.
     #[test]
     fn no_floor_keeps_d2gammas_ui_frame() {
+        let _guard = crate::ui::ui_space::test_lock();
         let mods = ClientMods::new();
         assert!(mods.is_empty());
         assert_eq!(mods.ui_frame_min(), None);

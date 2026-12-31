@@ -1,0 +1,16 @@
+scenario 2
+tick_rate 25
+# BUG-301: Scroll of Resistance grants +10 to all four resistances
+# Stat 39 is fire resistance; it comes before stat 67 in the list.
+name bug-301-resistance
+seed 1234
+end 60
+char class 4
+char level 80
+char area 4 109
+at 1 dev item tr2
+at 2 dev quest 37 8 on
+at 10 msg UseGridItem item=@4:646 x=@x y=@y
+at 50 check count(item, 646) == 0
+at 51 check quest(37, 7) == true
+at 52 check server.units.0.fs.16.0 == 39

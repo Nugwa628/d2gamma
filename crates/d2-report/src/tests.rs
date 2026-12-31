@@ -68,7 +68,7 @@ fn a_bundle_round_trips_through_a_folder_and_through_parts() {
         b
     );
     let json = String::from_utf8(b.manifest().to_json()).unwrap();
-    assert!(json.contains("\"format\": \"d2rust-bug-report\""));
+    assert!(json.contains("\"format\": \"d2gamma-bug-report\""));
     assert!(json.contains("\"version\": 1"));
     assert!(json.contains("\"name\": \"screenshot.png\""));
 }
@@ -175,7 +175,7 @@ fn malformed_manifests_are_rejected_with_a_reason() {
     let cases: [(&str, String); 8] = [
         ("not json", "{".into()),
         ("not an object", "[]".into()),
-        ("other format", good.replace("d2rust-bug-report", "zip")),
+        ("other format", good.replace("d2gamma-bug-report", "zip")),
         (
             "newer version",
             good.replace("\"version\": 1", "\"version\": 2"),
@@ -297,10 +297,10 @@ fn state_dumps_parse_strictly() {
         state::MAX_STATE_LINES
     );
     for bad in [
-        &b"d2rust-state 2\n"[..],
-        b"d2rust-state 1",
-        b"d2rust-state 1\na\rb\n",
-        b"d2rust-state 1\n\xff\n",
+        &b"d2gamma-state 2\n"[..],
+        b"d2gamma-state 1",
+        b"d2gamma-state 1\na\rb\n",
+        b"d2gamma-state 1\n\xff\n",
     ] {
         assert!(StateDump::parse(bad).is_err(), "{bad:?}");
     }

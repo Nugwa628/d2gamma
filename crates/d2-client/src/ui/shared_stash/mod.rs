@@ -1,4 +1,4 @@
-// D2RUST's own: the shared stash on the stash panel.
+// D2Gamma's own: the shared stash on the stash panel.
 //! The shared stash (multiplayer v2 plan E1, modules N28a-c; single player
 //! too) drawn on the game's stash panel (ui 0x19):
 //! - page tabs across the top: P, the character's own stash (the game's

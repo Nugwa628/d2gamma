@@ -1,7 +1,7 @@
 //! The field lists (`fields.tsv`) and loader calls (`tables.tsv`) that describe
 //! every data table of the game.
 //!
-//! Both files are D2RUST's own tables (they hold no game data), embedded in the
+//! Both files are D2Gamma's own tables (they hold no game data), embedded in the
 //! crate and parsed on first use by [`schema()`]. The layouts are data-driven: the
 //! `.txt` compiler, the `.bin` loader, the fix-ups and the code generator
 //! (`codegen`, which writes `tables::generated`) all read column names, types,
@@ -9,9 +9,9 @@
 
 use std::sync::OnceLock;
 
-/// `tables/data/fields.tsv` (D2RUST's own file; no game data).
+/// `tables/data/fields.tsv` (D2Gamma's own file; no game data).
 pub const FIELDS_TSV: &str = include_str!("../../../tables/data/fields.tsv");
-/// `tables/data/tables.tsv` (D2RUST's own file; no game data).
+/// `tables/data/tables.tsv` (D2Gamma's own file; no game data).
 pub const TABLES_TSV: &str = include_str!("../../../tables/data/tables.tsv");
 
 /// Field type IDs 1–26: how one `.txt` column is converted and where it lands in the

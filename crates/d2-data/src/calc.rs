@@ -8,7 +8,7 @@
 //! evaluator, which needs unit context, belongs to `d2-sim`.
 //!
 //! A mod game adds function keywords per family through a [`CalcRegistry`]
-//! ([`compile_with`]); D2RUST's own loader compiles with an empty one ([`compile`]).
+//! ([`compile_with`]); D2Gamma's own loader compiles with an empty one ([`compile`]).
 
 use crate::schema::CalcBuffer;
 
@@ -149,7 +149,7 @@ pub enum CalcDiag {
     OpenFunction,
 }
 
-/// A formula D2RUST refuses to compile.
+/// A formula D2Gamma refuses to compile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CalcError {
     /// A byte ≥ 0x80 in the formula text.

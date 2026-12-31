@@ -9,6 +9,7 @@
 
 use super::geom::{Point, Rect};
 use super::text::TextOpts;
+use crate::bridge::world::UnitKey;
 
 /// A UI image: a frame of a file the panel registry names. Both are
 /// opaque ids here; the panels' files and frames are
@@ -225,6 +226,10 @@ impl UiDraw {
 /// Receives a panel's draw requests in order.
 pub trait UiDrawSink {
     fn push(&mut self, d: UiDraw);
+
+    /// The draws that follow belong to `unit` and stay with it between
+    /// ticks; `None`: they are fixed on screen again.
+    fn follow(&mut self, _unit: Option<UnitKey>) {}
 }
 
 /// A sink that moves every draw `dx` pixels across before passing it on.
@@ -237,6 +242,10 @@ impl UiDrawSink for ShiftSink<'_> {
     fn push(&mut self, mut d: UiDraw) {
         d.shift_x(self.1);
         self.0.push(d);
+    }
+
+    fn follow(&mut self, unit: Option<UnitKey>) {
+        self.0.follow(unit);
     }
 }
 

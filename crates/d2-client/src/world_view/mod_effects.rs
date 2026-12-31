@@ -3,6 +3,7 @@ use super::missiles::Missiles;
 use crate::assets::path::FileSource;
 use crate::bridge::world::{ClientWorld, UnitKey};
 use crate::rules::lighting::records::{LightId, LightKind, LightList, Owner};
+use crate::scene::Rect;
 use d2_modkit::effects::Effect;
 use std::collections::BTreeMap;
 #[derive(Clone)]
@@ -220,8 +221,41 @@ impl ModEffects {
         assets: &mut super::ViewAssets,
         frame: &mut super::WorldFrame,
     ) -> Result<(), String> {
+        let screen = Rect::world_clip();
+        self.place_particles(world, assets, frame, |x, y| screen.contains(x, y))
+    }
+
+    /// Adds the particles in the margin around the frame to `wide`, the
+    /// picture between ticks, which takes the others from the frame.
+    pub fn add_to_wide(
+        &mut self,
+        world: &ClientWorld,
+        assets: &mut super::ViewAssets,
+        wide: &mut super::WorldFrame,
+    ) -> Result<(), String> {
+        let screen = Rect::world_clip();
+        let margin = super::smooth::SNAP_PX;
+        let around = Rect::new(
+            screen.x - margin,
+            screen.y - margin,
+            screen.width + 2 * margin as u32,
+            screen.height + 2 * margin as u32,
+        );
+        self.place_particles(world, assets, wide, |x, y| {
+            around.contains(x, y) && !screen.contains(x, y)
+        })
+    }
+
+    /// Adds the particles whose pixel is `wanted` to `frame`.
+    fn place_particles(
+        &mut self,
+        world: &ClientWorld,
+        assets: &mut super::ViewAssets,
+        frame: &mut super::WorldFrame,
+        wanted: impl Fn(i64, i64) -> bool,
+    ) -> Result<(), String> {
         use crate::frames::{FramePart, FrameSet, FrameSetKey, IndexFrame};
-        use crate::scene::{DrawItem, DrawKey, Rect, ShadeChain};
+        use crate::scene::{DrawItem, DrawKey, ShadeChain};
         let Some(camera) = frame.camera else {
             return Ok(());
         };
@@ -270,7 +304,7 @@ impl ModEffects {
                 }
                 let (x, y) = d2_modkit::effects::particle_position(p, i, age);
                 let (x, y) = (at.0 + x, at.1 + y);
-                if !Rect::world_clip().contains(i64::from(x), i64::from(y)) {
+                if !wanted(i64::from(x), i64::from(y)) {
                     continue;
                 }
                 let mut item = DrawItem::new(assets.id(&key, 0).map_err(|e| e.to_string())?, x, y);
@@ -348,6 +382,9 @@ mod tests {
         let mut f = frame(&w);
         e.add_particles(&w, &mut assets, &mut f).unwrap();
         assert_eq!(f.items.len(), 16);
+        let mut wide = frame(&w);
+        e.add_to_wide(&w, &mut assets, &mut wide).unwrap();
+        assert!(wide.items.is_empty(), "the frame has them all");
         assert_eq!(w.units[&KEY].position, before);
         w.server_ticks = 9;
         e.prepare(&w, &mut lights, &mut m);
@@ -361,6 +398,25 @@ mod tests {
         assert!(e.trigger("ember", KEY, (0, 0), false, 0, &w, &mut m));
         e.prepare(&w, &mut lights, &mut m);
         assert!(lights.is_empty());
+    }
+    #[test]
+    fn particles_beside_the_frame_are_only_in_the_wider_picture() {
+        let (mut e, w, mut m, mut lights, mut assets) = setup();
+        assert!(e.trigger("ember", KEY, (100 << 16, 100 << 16), true, 10, &w, &mut m));
+        e.prepare(&w, &mut lights, &mut m);
+        let mut beside = 0;
+        for d in (0..1000).step_by(8) {
+            let slid = |mut f: WorldFrame| {
+                f.camera = f.camera.map(|c| c.slid((d, 0)));
+                f
+            };
+            let (mut f, mut wide) = (slid(frame(&w)), slid(frame(&w)));
+            e.add_particles(&w, &mut assets, &mut f).unwrap();
+            e.add_to_wide(&w, &mut assets, &mut wide).unwrap();
+            assert!(f.items.is_empty() || wide.items.is_empty(), "{d}: twice");
+            beside += usize::from(wide.items.len() == 16);
+        }
+        assert_eq!(beside, 8, "64 px beside the frame");
     }
     #[test]
     fn mod_effects_replace_cap_and_act_changes_clean_old_instances() {

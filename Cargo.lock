@@ -2959,7 +2959,7 @@ name = "d2-verify"
 version = "0.0.0"
 
 [[package]]
-name = "d2rust-audit"
+name = "d2gamma-audit"
 version = "0.0.0"
 dependencies = [
  "d2-accounts",
@@ -2967,7 +2967,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "d2rust-node"
+name = "d2gamma-node"
 version = "0.0.0"
 dependencies = [
  "d2-base-data",
@@ -2985,7 +2985,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "d2rust-realm"
+name = "d2gamma-realm"
 version = "0.0.0"
 dependencies = [
  "d2-accounts",

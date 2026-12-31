@@ -1,7 +1,7 @@
 //! How command lines reach a controlled game and its replies leave it:
 //! the process's own stdin / stdout (`--control stdio`, for a tool that
 //! starts the game itself), or a local named pipe
-//! `\\.\pipe\d2rust-<pid>` (`--control pipe`, to attach to a game that is
+//! `\\.\pipe\d2gamma-<pid>` (`--control pipe`, to attach to a game that is
 //! already running). Never a network port: the pipe refuses remote
 //! clients, and nothing here opens a socket.
 //!
@@ -16,7 +16,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 pub enum Transport {
     /// The process's stdin and stdout. The game ends when stdin closes.
     Stdio,
-    /// A named pipe `\\.\pipe\d2rust-<pid>` (Windows). One client at a
+    /// A named pipe `\\.\pipe\d2gamma-<pid>` (Windows). One client at a
     /// time; when it leaves, the game keeps running and the pipe waits
     /// for the next one.
     Pipe,
@@ -146,7 +146,7 @@ fn stdio() -> Channel {
 
 /// The pipe name of this process.
 pub fn pipe_name() -> String {
-    format!(r"\\.\pipe\d2rust-{}", std::process::id())
+    format!(r"\\.\pipe\d2gamma-{}", std::process::id())
 }
 
 #[cfg(not(windows))]
@@ -299,6 +299,6 @@ mod tests {
         assert_eq!(Transport::parse("stdio"), Ok(Transport::Stdio));
         assert_eq!(Transport::parse("pipe"), Ok(Transport::Pipe));
         assert!(Transport::parse("tcp").is_err());
-        assert!(pipe_name().starts_with(r"\\.\pipe\d2rust-"));
+        assert!(pipe_name().starts_with(r"\\.\pipe\d2gamma-"));
     }
 }

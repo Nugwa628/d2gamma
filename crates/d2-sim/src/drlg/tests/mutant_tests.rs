@@ -1113,7 +1113,7 @@ fn corner_c5_adds_a_pair_to_this_room() {
 }
 
 /// Chain case C4: R first in its chain (R +0x20
-/// null) with m ≠ 3: D2RUST fails the fill.
+/// null) with m ≠ 3: D2Gamma fails the fill.
 #[test]
 fn corner_c4_without_a_next_record_is_fatal() {
     let (_, _, _, out) = corner_vector(&[(2, 3)], Some((2, 12)));

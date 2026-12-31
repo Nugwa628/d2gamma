@@ -38,10 +38,11 @@ impl ViewSource for Feed {
                     set: key.clone(),
                     index: 0,
                 },
-                blocks: Vec::new(),
+                blocks: std::sync::Arc::default(),
                 shade: ShadeChain::EMPTY,
                 blend: BlendOp::Opaque,
                 key: DrawKey::default(),
+                look: crate::rules::TileLook::default(),
             })
             .collect())
     }
@@ -136,7 +137,7 @@ fn camera_from_the_feed() {
     assert_eq!(
         cam,
         Camera::new(
-            FrameSize::D2RUST,
+            FrameSize::D2GAMMA,
             OpenMode::new(1).unwrap(),
             ClientPos { x: 1000, y: 2000 },
             (0, 0)

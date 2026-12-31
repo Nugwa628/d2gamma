@@ -1,4 +1,4 @@
-// D2RUST's own: single player's shared stash in the running game.
+// D2Gamma's own: single player's shared stash in the running game.
 //! The single-player store of the shared stash ([`LocalStash`], next to
 //! the characters in the save folder) bound to the in-process game. Each
 //! whole move runs on the server thread between two frames
@@ -30,8 +30,8 @@ use crate::bridge::mirror::BridgeResource;
 use crate::ui::shared_stash::{StashAsk, StashView};
 use crate::world_view::WorldViewUi;
 
-/// The mod name of D2RUST's own game's stash files.
-pub const D2RUST: &str = "d2rust";
+/// The mod name of D2Gamma's own game's stash files.
+pub const D2GAMMA: &str = "d2gamma";
 
 /// A game's single-player shared stash: whose stash files it opens (the
 /// name the files carry), the item pages' shape, the count one stackable
@@ -52,7 +52,7 @@ pub struct StashSettings {
 impl Default for StashSettings {
     fn default() -> StashSettings {
         StashSettings {
-            mod_id: D2RUST.to_owned(),
+            mod_id: D2GAMMA.to_owned(),
             shape: StashShape::DEFAULT,
             cap: STACK_CAP,
             categories: Vec::new(),
@@ -643,7 +643,7 @@ mod tests {
     #[test]
     fn d2gammas_stash_settings_are_the_defaults() {
         let d = StashSettings::default();
-        assert_eq!(d.mod_id, D2RUST);
+        assert_eq!(d.mod_id, D2GAMMA);
         assert_eq!(d.shape, StashShape::DEFAULT);
         assert_eq!(d.cap, STACK_CAP);
         let base = Catalog::base(|c| Some(c.to_owned()));
@@ -685,7 +685,7 @@ mod tests {
             .unwrap(),
         );
         // D2Gamma's start recovers the folder without the mod's settings.
-        assert_eq!(recover_folder(&dir, D2RUST), Vec::<String>::new());
+        assert_eq!(recover_folder(&dir, D2GAMMA), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
