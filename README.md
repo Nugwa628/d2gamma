@@ -13,6 +13,11 @@
 
 </div>
 
+> [!WARNING]
+> **Sanity Disclaimer:** This repository is strictly a tech test for running Diablo II 1.14d in **100% safe Rust**. No sane mortal should use this over **[Redivivus](https://github.com/jaenster/redivivus)**—go use Redivivus if you value your sanity, your loot, and your free time.
+>
+> *(That said, Rust is still objectively superior to C++. Sure, Redivivus actually matches the original binary—whereas we had to argue with the borrow checker just to render a Fallen—but at least our Fallen will never dereference a null pointer, smash the stack, or summon undefined behavior straight from the Burning Hells. `#![forbid(unsafe_code)]` supremacy. 🦀)*
+
 > [!IMPORTANT]
 > **You need your own legally owned copy of Diablo II: Lord of Destruction.**
 > This repository contains **zero** Blizzard game files, art, audio, or tables. D2Gamma reads the `.mpq` archives (`d2data.mpq`, `d2exp.mpq`, `patch_d2.mpq`, …) from your own install at run time. **1.14d** is recommended (1.13c/1.13d also work). See [docs/REQUIRED_FILES.md](docs/REQUIRED_FILES.md).
